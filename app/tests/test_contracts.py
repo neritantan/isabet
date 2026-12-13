@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 
 import pytest
-from isabet.contracts import Event, FrameMeasures
+from isabet.contracts import Event, FrameMeasures, Point
 from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
 SHARED = Path(__file__).resolve().parents[2] / "shared"
 CONTRACTS = SHARED / "contracts"
@@ -17,9 +18,16 @@ def load(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# Schemas refer to each other by relative $ref (scenario -> frame_log).
+REGISTRY = Registry().with_resources(
+    (load(p)["$id"], Resource.from_contents(load(p))) for p in SCHEMAS
+)
+
+
 def validator(name: str) -> Draft202012Validator:
     return Draft202012Validator(
         load(CONTRACTS / f"{name}.schema.json"),
+        registry=REGISTRY,
         format_checker=Draft202012Validator.FORMAT_CHECKER,
     )
 
@@ -38,6 +46,7 @@ def test_all_schemas_exist():
         "session_result",
         "scenario",
         "recording_meta",
+        "run",
     }
 
 
@@ -138,6 +147,10 @@ FRAME = {
     "iris_px": 41.0,
     "mm_per_px": 0.285,
     "dist_mm": 391,
+    "eye_l": {"x": 1012.5, "y": 498.0},
+    "eye_r": {"x": 868.0, "y": 501.25},
+    "blink_score_l": 0.04,
+    "blink_score_r": 0.05,
     "tip": {"x": 812, "y": 455, "score": 0.81},
     "p_drop": None,
     "events": [],
@@ -217,12 +230,186 @@ def test_frame_measures_fields_in_schema():
 
 
 def test_frame_measures_to_line():
-    m = FrameMeasures(
-        **{k: FRAME[k] for k in (f.name for f in dataclasses.fields(FrameMeasures))}
-    )
+    values = {k: FRAME[k] for k in (f.name for f in dataclasses.fields(FrameMeasures))}
+    values["eye_l"] = Point(**FRAME["eye_l"])
+    values["eye_r"] = Point(**FRAME["eye_r"])
+    m = FrameMeasures(**values)
     line = {
         **FRAME,
         **dataclasses.asdict(m),
         "events": [dataclasses.asdict(Event("DROP", 1533, 0.9))],
     }
     assert errors("frame_log", line) == []
+
+
+# Measures that depend on a face; with face: false all of them must be null.
+FACE_MEASURES = [
+    f.name
+    for f in dataclasses.fields(FrameMeasures)
+    if f.name not in {"t_ms", "i", "face"}
+]
+
+
+def _no_face_line(**over):
+    line = {
+        **FRAME,
+        **{m: None for m in FACE_MEASURES},
+        "face": False,
+        "tip": None,
+        "state": None,
+        "alerts": [],
+    }
+    return {**line, **over}
+
+
+def test_frame_log_line_without_face():
+    assert errors("frame_log", _no_face_line()) == []
+
+
+def test_frame_log_perception_only_line():
+    """A line from a run without a state machine or tip model."""
+    line = {**FRAME, "tip": None, "state": None, "alerts": [], "dist_mm": None}
+    assert errors("frame_log", line) == []
+
+
+def test_face_measures_cover_schema():
+    props = load(CONTRACTS / "frame_log.schema.json")["properties"]
+    not_measures = {"schema_version", "t_ms", "i", "face", "tip", "p_drop", "events"}
+    assert set(FACE_MEASURES) == set(props) - not_measures - {"state", "alerts"}
+
+
+@pytest.mark.parametrize("field", FACE_MEASURES)
+def test_no_face_requires_null_measures(field):
+    assert errors("frame_log", _no_face_line(**{field: FRAME[field]}))
+
+
+def test_no_face_frame_measures_are_null():
+    m = FrameMeasures(t_ms=0, i=0, face=False)
+    assert all(getattr(m, f) is None for f in FACE_MEASURES)
+    line = {**_no_face_line(), **dataclasses.asdict(m)}
+    assert errors("frame_log", line) == []
+
+
+@pytest.mark.parametrize(
+    "point", [{"x": 1.0}, {"x": 1.0, "y": 2.0, "z": 0.0}, [1.0, 2.0]]
+)
+def test_eye_centre_must_be_xy(point):
+    assert errors("frame_log", {**FRAME, "eye_l": point})
+
+
+@pytest.mark.parametrize("score", [-0.01, 1.01])
+def test_blink_score_range(score):
+    assert errors("frame_log", {**FRAME, "blink_score_r": score})
+
+
+def test_state_rejects_unknown():
+    assert errors("frame_log", {**FRAME, "state": "WAITING"})
+
+
+def test_scenario_frames_share_frame_log_fields():
+    scenario = {
+        "schema_version": 1,
+        "name": "eye_centres",
+        "frames": [
+            {"t_ms": 0, "i": 0, "face": True, "eye_l": {"x": 1.0, "y": 2.0}},
+            {"t_ms": 33, "i": 1, "face": True, "blink_score_l": 0.9},
+            {"t_ms": 66, "i": 2, "face": False},
+        ],
+        "expected": {"alerts": []},
+    }
+    assert errors("scenario", scenario) == []
+    scenario["frames"][0]["eye_l"] = {"x": 1.0}
+    assert errors("scenario", scenario)
+
+
+def test_scenario_no_face_requires_null_measures():
+    scenario = {
+        "schema_version": 1,
+        "name": "bad",
+        "frames": [{"t_ms": 0, "i": 0, "face": False, "ear_l": 0.3}],
+        "expected": {"alerts": []},
+    }
+    assert errors("scenario", scenario)
+
+
+RUN = {
+    "schema_version": 1,
+    "app_version": "0.1.0",
+    "git_commit": "dc2b37a",
+    "rules_version": "0.2.0",
+    "started_at": "2026-12-13T20:30:00.123+03:00",
+    "model": {"name": "face_landmarker.task", "sha256": "6" * 64},
+    "video": {
+        "path": "/data/raw/dev/x.mp4",
+        "width": 1080,
+        "height": 1920,
+        "fps": 29.97,
+        "frames_total": 900,
+        "rotation_applied": 90,
+        "mirrored": True,
+        "mirror_source": "cli",
+    },
+    "processing": {"width": 540, "height": 960},
+    "f_px": 1371.0,
+    "f_source": "cli",
+    "timestamps": {"source": "container", "fixes": 0},
+    "frames_processed": 900,
+    "faces_found": 871,
+}
+
+
+def test_run_sample():
+    assert errors("run", RUN) == []
+
+
+def test_run_without_focal_length():
+    run = {**RUN, "f_px": None, "f_source": "none", "git_commit": None}
+    run["video"] = {
+        **RUN["video"],
+        "fps": None,
+        "rotation_applied": 0,
+        "mirrored": None,
+        "mirror_source": "unknown",
+    }
+    run["timestamps"] = {"source": "frames_csv", "fixes": 3}
+    assert errors("run", run) == []
+
+
+@pytest.mark.parametrize("f_source", ["meta", "cli", "assumed"])
+def test_run_focal_sources(f_source):
+    assert errors("run", {**RUN, "f_source": f_source}) == []
+
+
+@pytest.mark.parametrize("field", ["mirrored", "mirror_source"])
+def test_run_video_requires_mirror_fields(field):
+    video = {k: v for k, v in RUN["video"].items() if k != field}
+    assert errors("run", {**RUN, "video": video})
+
+
+@pytest.mark.parametrize("field", sorted(RUN))
+def test_run_requires_field(field):
+    run = {k: v for k, v in RUN.items() if k != field}
+    assert errors("run", run)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"extra": 1},
+        {"f_source": "guess"},
+        {"f_px": 0},
+        {"git_commit": "not-a-sha"},
+        {"started_at": "2026-12-13T20:30:00"},
+        {"timestamps": {"source": "wallclock", "fixes": 0}},
+        {"timestamps": {"source": "fps", "fixes": -1}},
+        {"model": {"name": "face_landmarker.task", "sha256": "xyz"}},
+        {"video": {**RUN["video"], "rotation_applied": 45}},
+        {"video": {**RUN["video"], "codec": "h264"}},
+        {"video": {**RUN["video"], "mirror_source": "guess"}},
+        {"video": {**RUN["video"], "mirrored": "yes"}},
+        {"processing": {"width": 0, "height": 960}},
+    ],
+    ids=lambda c: next(iter(c)),
+)
+def test_run_rejects(change):
+    assert errors("run", {**RUN, **change})

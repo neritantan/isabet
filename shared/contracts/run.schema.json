@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isabet.local/contracts/run.schema.json",
+  "title": "<out-dir>/run.json: how one `isabet run` processed one video",
+  "description": "Written once per run next to frames.jsonl. Pixel sizes and f_px refer to the corrected frame: original resolution, rotation and mirror correction applied, upright (video.width x video.height), the same space frames.jsonl uses.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version; goes up on an incompatible schema change."
+    },
+    "app_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+"
+    },
+    "git_commit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{7,40}(-dirty)?$",
+      "description": "Commit of the app; -dirty if it had uncommitted changes; null if unknown"
+    },
+    "rules_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "rules_version of the rules.json used"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "ISO 8601 with a time zone, when processing started"
+    },
+    "model": {
+      "type": "object",
+      "description": "Face landmark model file",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File name, e.g. face_landmarker.task"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "name",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "video": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Input video path as given on the command line"
+        },
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "description": "Frame width in pixels after rotation_applied and mirror correction (upright); the x range of every pixel coordinate in frames.jsonl"
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "fps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "Nominal frame rate from the container; null if it reports none. Not used for time unless timestamps.source is fps"
+        },
+        "frames_total": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Frames decoded from the file"
+        },
+        "rotation_applied": {
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ],
+          "description": "Clockwise degrees the decoded frames were rotated (by the decoder or the app, once) to make them upright, from the container's rotation metadata"
+        },
+        "mirrored": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "true: the file is a horizontal mirror image (e.g. a front camera) and each frame was flipped back before the landmark model, so the person's left eye is on the image's right; false: not mirrored, no flip; null: unknown, frames used as they are and L/R may be swapped"
+        },
+        "mirror_source": {
+          "enum": [
+            "cli",
+            "meta",
+            "unknown"
+          ],
+          "description": "cli: --mirrored; meta: mirrored in <name>.meta.json; unknown: neither (mirrored is null)"
+        }
+      },
+      "required": [
+        "path",
+        "width",
+        "height",
+        "fps",
+        "frames_total",
+        "rotation_applied",
+        "mirrored",
+        "mirror_source"
+      ],
+      "additionalProperties": false
+    },
+    "processing": {
+      "type": "object",
+      "description": "Size of the frames given to the landmark model; results are converted back to video.width x video.height before writing",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "f_px": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Focal length in pixels at video.width; null if unknown (then dist_mm is null in every frame). Only meta and cli are measurements"
+    },
+    "f_source": {
+      "enum": [
+        "meta",
+        "cli",
+        "assumed",
+        "none"
+      ],
+      "description": "meta: focal_px from <name>.meta.json, scaled to video.width; cli: --focal-px, a real measurement given by hand; assumed: --assume-focal-px, not a measurement (distances unvalidated); none: unknown"
+    },
+    "timestamps": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "frames_csv",
+            "container",
+            "fps"
+          ],
+          "description": "frames_csv: <name>.frames.csv t_ns; container: the file's presentation timestamps; fps: frame index x 1000 / fps"
+        },
+        "fixes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Frames whose t_ms was not above the previous one and was set to previous + 1 ms"
+        }
+      },
+      "required": [
+        "source",
+        "fixes"
+      ],
+      "additionalProperties": false
+    },
+    "frames_processed": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Lines written to frames.jsonl"
+    },
+    "faces_found": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Lines of frames.jsonl with face: true"
+    }
+  },
+  "required": [
+    "schema_version",
+    "app_version",
+    "git_commit",
+    "rules_version",
+    "started_at",
+    "model",
+    "video",
+    "processing",
+    "f_px",
+    "f_source",
+    "timestamps",
+    "frames_processed",
+    "faces_found"
+  ],
+  "additionalProperties": false
+}

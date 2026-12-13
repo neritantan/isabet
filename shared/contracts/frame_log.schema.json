@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isabet.local/contracts/frame_log.schema.json",
   "title": "frames.jsonl: a single line (one frame)",
+  "description": "Every pixel quantity (coordinates, iris_px, mm_per_px) is in pixels of the corrected frame: original resolution, rotation and mirror correction applied, upright (run.json video.width x video.height), origin top-left, x right, y down. Frames processed at a smaller size are converted back before writing.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -25,14 +26,16 @@
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "description": "Eye aspect ratio of the person's left eye (anatomical side, not image side)"
     },
     "ear_r": {
       "type": [
         "number",
         "null"
       ],
-      "minimum": 0
+      "minimum": 0,
+      "description": "Eye aspect ratio of the person's right eye"
     },
     "blink": {
       "type": [
@@ -63,21 +66,64 @@
         "number",
         "null"
       ],
-      "exclusiveMinimum": 0
+      "exclusiveMinimum": 0,
+      "description": "Horizontal iris diameter in pixels of the corrected frame: original resolution, rotation and mirror correction applied, upright (run.json video.width x video.height), origin top-left, x right, y down"
     },
     "mm_per_px": {
       "type": [
         "number",
         "null"
       ],
-      "exclusiveMinimum": 0
+      "exclusiveMinimum": 0,
+      "description": "Millimetres per pixel at the eye: iris_diameter_mm / iris_px, in the same pixel space, so it also converts tip-to-eye pixel distances"
     },
     "dist_mm": {
       "type": [
         "number",
         "null"
       ],
-      "exclusiveMinimum": 0
+      "exclusiveMinimum": 0,
+      "description": "Eye-to-camera distance: f_px x iris_diameter_mm / iris_px; null when f_px is unknown"
+    },
+    "eye_l": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/point"
+        }
+      ],
+      "description": "Centre of the person's left iris (landmark 473), in pixels of the corrected frame: original resolution, rotation and mirror correction applied, upright (run.json video.width x video.height), origin top-left, x right, y down"
+    },
+    "eye_r": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/point"
+        }
+      ],
+      "description": "Centre of the person's right iris (landmark 468), in pixels of the corrected frame: original resolution, rotation and mirror correction applied, upright (run.json video.width x video.height), origin top-left, x right, y down"
+    },
+    "blink_score_l": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Blink blendshape score of the person's left eye, 0 open to 1 closed. MediaPipe names it eyeBlinkLeft or eyeBlinkRight; the app maps it to the anatomical side"
+    },
+    "blink_score_r": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Blink blendshape score of the person's right eye, 0 open to 1 closed"
     },
     "tip": {
       "oneOf": [
@@ -106,7 +152,8 @@
           ],
           "additionalProperties": false
         }
-      ]
+      ],
+      "description": "Centre of the bottle tip box from Model 2, in pixels of the corrected frame: original resolution, rotation and mirror correction applied, upright (run.json video.width x video.height), origin top-left, x right, y down; null when no tip is found"
     },
     "p_drop": {
       "type": [
@@ -130,8 +177,10 @@
         "DROP",
         "EYE_CLOSED",
         "RESULT",
-        "SECOND_DRUG_WAIT"
-      ]
+        "SECOND_DRUG_WAIT",
+        null
+      ],
+      "description": "State machine state; null while no state machine runs (perception-only runs)"
     },
     "alerts": {
       "type": "array",
@@ -155,6 +204,10 @@
     "iris_px",
     "mm_per_px",
     "dist_mm",
+    "eye_l",
+    "eye_r",
+    "blink_score_l",
+    "blink_score_r",
     "tip",
     "p_drop",
     "events",
@@ -188,6 +241,83 @@
         "t_ms"
       ],
       "additionalProperties": false
+    },
+    "point": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "additionalProperties": false
+    },
+    "no_face_no_measures": {
+      "description": "With face: false every face measurement is null",
+      "if": {
+        "properties": {
+          "face": {
+            "const": false
+          }
+        },
+        "required": [
+          "face"
+        ]
+      },
+      "then": {
+        "properties": {
+          "ear_l": {
+            "type": "null"
+          },
+          "ear_r": {
+            "type": "null"
+          },
+          "blink": {
+            "type": "null"
+          },
+          "pitch_deg": {
+            "type": "null"
+          },
+          "yaw_deg": {
+            "type": "null"
+          },
+          "roll_deg": {
+            "type": "null"
+          },
+          "iris_px": {
+            "type": "null"
+          },
+          "mm_per_px": {
+            "type": "null"
+          },
+          "dist_mm": {
+            "type": "null"
+          },
+          "eye_l": {
+            "type": "null"
+          },
+          "eye_r": {
+            "type": "null"
+          },
+          "blink_score_l": {
+            "type": "null"
+          },
+          "blink_score_r": {
+            "type": "null"
+          }
+        }
+      }
     }
-  }
+  },
+  "allOf": [
+    {
+      "$ref": "#/$defs/no_face_no_measures"
+    }
+  ]
 }

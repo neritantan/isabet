@@ -32,7 +32,7 @@ check: lint test
 > $(RUN) isabet check-audio
 
 run-file:
-> $(RUN) isabet run --source file --video $(VIDEO) --audio log --out-dir $(ISABET_DATA)/derived
+> $(RUN) isabet run --source file --video $(VIDEO) --audio log --out-dir $(ISABET_DATA)/derived/$(basename $(notdir $(VIDEO))) $(if $(FOCAL_PX),--focal-px $(FOCAL_PX))
 
 t1-report:
 > $(RUN) python tools/t1_report.py $(DIR)

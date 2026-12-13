@@ -1,0 +1,152 @@
+"""File-mode pipeline with a fake face tracker on a synthetic video."""
+
+import itertools
+import json
+import shutil
+
+import pytest
+from isabet.cli import main
+from isabet.contracts import FrameMeasures
+from isabet.perception.face import FaceResult
+from isabet.pipeline import Focal, frame_line, resolve_focal, run_file
+from synthetic import face_points, write_video
+
+
+class FakeTracker:
+    """A face on odd frames, none on even frames."""
+
+    def __init__(self):
+        self.calls = []
+
+    def detect(self, bgr, t_ms):
+        self.calls.append(t_ms)
+        if len(self.calls) % 2 == 0:
+            return None
+        return FaceResult(
+            points=face_points(),
+            blendshapes={"eyeBlinkLeft": 0.2, "eyeBlinkRight": 0.3},
+            matrix=None,
+        )
+
+
+def test_resolve_focal_cli_wins(tmp_path):
+    video = tmp_path / "T1_P01_A30.mp4"
+    (tmp_path / "T1_P01_A30.meta.json").write_text(
+        json.dumps({"focal_px": 1371, "focal_px_width": 1920})
+    )
+    assert resolve_focal(1000.0, video, 1080) == Focal(1000.0, "cli")
+
+
+def test_resolve_focal_from_meta_scaled(tmp_path):
+    video = tmp_path / "T1_P01_A30.mp4"
+    (tmp_path / "T1_P01_A30.meta.json").write_text(
+        json.dumps({"focal_px": 1371, "focal_px_width": 1920})
+    )
+    f = resolve_focal(None, video, 960)
+    assert f.source == "meta"
+    assert f.f_px == pytest.approx(1371 * 960 / 1920)
+
+
+def test_resolve_focal_unknown(tmp_path):
+    (tmp_path / "v.meta.json").write_text(json.dumps({"id": "x"}))
+    assert resolve_focal(None, tmp_path / "v.mp4", 1080) == Focal(None, "none")
+    with pytest.raises(ValueError):
+        resolve_focal(0.0, tmp_path / "v.mp4", 1080)
+
+
+def test_frame_line_valid(schema_errors):
+    assert schema_errors("frame_log", frame_line(FrameMeasures(0, 0, False))) == []
+
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg")
+
+
+@needs_ffmpeg
+def test_run_file_outputs(tmp_path, schema_errors):
+    video = write_video(tmp_path / "in.avi", n=10, size=(800, 600))
+    model = tmp_path / "face_landmarker.task"
+    model.write_bytes(b"not a model")
+    out = tmp_path / "out"
+    tracker = FakeTracker()
+    run = run_file(
+        video, out, tracker=tracker, model=model, focal_px=1371, log=lambda _: None
+    )
+
+    lines = [json.loads(s) for s in (out / "frames.jsonl").read_text().splitlines()]
+    assert len(lines) == 10
+    for line in lines:
+        assert schema_errors("frame_log", line) == []
+    assert [x["face"] for x in lines] == [True, False] * 5
+    assert lines[0]["dist_mm"] == pytest.approx(1371 * 11.7 / 40)
+    assert lines[0]["state"] is None and lines[0]["alerts"] == []
+    t = [x["t_ms"] for x in lines]
+    assert all(b > a for a, b in itertools.pairwise(t))
+    assert tracker.calls == t
+
+    assert schema_errors("run", run) == []
+    assert json.loads((out / "run.json").read_text()) == run
+    assert run["frames_processed"] == 10 and run["faces_found"] == 5
+    assert run["video"]["frames_total"] == 10
+    assert (run["f_px"], run["f_source"]) == (1371, "cli")
+    assert (out / "annotated.avi").stat().st_size > 0
+    assert (out / "annotated.mp4").stat().st_size > 0
+    import numpy as np
+
+    pts = np.load(out / "landmarks.npy")
+    assert pts.shape == (10, 478, 3)
+    assert np.isnan(pts[1]).all() and not np.isnan(pts[0]).any()
+
+
+@needs_ffmpeg
+def test_run_file_max_frames(tmp_path, schema_errors):
+    video = write_video(tmp_path / "in.avi", n=10)
+    model = tmp_path / "m.task"
+    model.write_bytes(b"x")
+    run = run_file(
+        video,
+        tmp_path / "o",
+        tracker=FakeTracker(),
+        model=model,
+        max_frames=4,
+        log=lambda _: None,
+    )
+    assert run["frames_processed"] == 4
+    assert run["video"]["frames_total"] == 4
+    assert run["f_px"] is None and run["f_source"] == "none"
+    assert schema_errors("run", run) == []
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["run", "--source", "camera"],
+        ["run", "--source", "file", "--video", "x.mp4", "--out-dir", "o", "--show"],
+        [
+            "run",
+            "--source",
+            "file",
+            "--video",
+            "x",
+            "--out-dir",
+            "o",
+            "--audio",
+            "speaker",
+        ],
+        [
+            "run",
+            "--source",
+            "file",
+            "--video",
+            "x",
+            "--out-dir",
+            "o",
+            "--tip-model",
+            "fake-marker",
+        ],
+        ["run", "--source", "file", "--out-dir", "o"],
+    ],
+    ids=["camera", "show", "speaker", "tip-model", "no-video"],
+)
+def test_cli_run_not_implemented_or_incomplete(argv, capsys):
+    assert main(argv) == 2
+    assert "isabet run" in capsys.readouterr().err

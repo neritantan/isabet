@@ -13,6 +13,7 @@ PR, with `[CONTRACT]` in its title.
 | `session_result.schema.json` | `result.json` |
 | `scenario.schema.json` | `shared/fixtures/scenarios/*.json` |
 | `recording_meta.schema.json` | `<ID>.meta.json` written by `isabet record` |
+| `run.schema.json` | `<out-dir>/run.json` written by `isabet run` |
 
 ## Recordings (`isabet record`)
 
@@ -43,3 +44,34 @@ frame_idx,t_ns
   container's presentation timestamps (ffprobe), sorted.
 - A dropped frame leaves no row; it shows as a larger step in `t_ns`. The
   file's own frame rate (AVI header) is nominal; always use `t_ns` for time.
+
+## Runs (`isabet run`)
+
+`isabet run --source file --video <path> --out-dir <dir>` writes, in `<dir>`:
+
+- `frames.jsonl`: one line per frame, see `frame_log.schema.json`.
+- `run.json`: how the video was processed, see `run.schema.json`.
+
+### Pixel coordinate space
+
+Every pixel quantity in `frames.jsonl` (`eye_l`, `eye_r`, `tip`, `iris_px`,
+`mm_per_px`) is in pixels of the **corrected frame**: original resolution, with
+the rotation and the mirror correction applied, so the image is upright and
+un-mirrored. Origin top-left, x right, y down; size `video.width` x
+`video.height` in `run.json`. Frames processed at a smaller size are converted
+back before writing, so `mm_per_px` also converts tip-to-eye pixel distances.
+`tip.x/y` is the centre of the tip box.
+
+- `video.mirrored` (`run.json`): `true` means the file is a mirror image (e.g. a
+  front camera) and each frame was flipped horizontally before the landmark
+  model; `null` means unknown: frames are used as they are and left/right may
+  be swapped. `video.mirror_source` says where it came from: `cli`
+  (`--mirrored`), `meta` (`mirrored` in `<ID>.meta.json`) or `unknown`.
+- `_l` / `_r` fields are always the person's anatomical left/right.
+
+### Focal length
+
+`f_source` in `run.json`: `meta` (`focal_px` from `<ID>.meta.json`, scaled to
+`video.width`), `cli` (`--focal-px`, a real measurement typed in by hand),
+`assumed` (`--assume-focal-px`, not a measurement: distances are unvalidated)
+or `none` (`f_px` and every `dist_mm` are null).

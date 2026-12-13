@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isabet.local/contracts/run.schema.json",
   "title": "<out-dir>/run.json: how one `isabet run` processed one video",
-  "description": "Written once per run next to frames.jsonl. Pixel sizes and f_px refer to the full-resolution, upright frame (video.width x video.height), the same space frames.jsonl uses.",
+  "description": "Written once per run next to frames.jsonl. Pixel sizes and f_px refer to the corrected frame: original resolution, rotation and mirror correction applied, upright (video.width x video.height), the same space frames.jsonl uses.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -64,7 +64,7 @@
         "width": {
           "type": "integer",
           "exclusiveMinimum": 0,
-          "description": "Frame width in pixels after rotation_applied (upright); the x range of every pixel coordinate in frames.jsonl"
+          "description": "Frame width in pixels after rotation_applied and mirror correction (upright); the x range of every pixel coordinate in frames.jsonl"
         },
         "height": {
           "type": "integer",
@@ -91,6 +91,21 @@
             270
           ],
           "description": "Clockwise degrees the decoded frames were rotated (by the decoder or the app, once) to make them upright, from the container's rotation metadata"
+        },
+        "mirrored": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "true: the file is a horizontal mirror image (e.g. a front camera) and each frame was flipped back before the landmark model, so the person's left eye is on the image's right; false: not mirrored, no flip; null: unknown, frames used as they are and L/R may be swapped"
+        },
+        "mirror_source": {
+          "enum": [
+            "cli",
+            "meta",
+            "unknown"
+          ],
+          "description": "cli: --mirrored; meta: mirrored in <name>.meta.json; unknown: neither (mirrored is null)"
         }
       },
       "required": [
@@ -99,7 +114,9 @@
         "height",
         "fps",
         "frames_total",
-        "rotation_applied"
+        "rotation_applied",
+        "mirrored",
+        "mirror_source"
       ],
       "additionalProperties": false
     },
@@ -128,15 +145,16 @@
         "null"
       ],
       "exclusiveMinimum": 0,
-      "description": "Focal length in pixels at video.width; null if unknown (then dist_mm is null in every frame)"
+      "description": "Focal length in pixels at video.width; null if unknown (then dist_mm is null in every frame). Only meta and cli are measurements"
     },
     "f_source": {
       "enum": [
-        "cli",
         "meta",
+        "cli",
+        "assumed",
         "none"
       ],
-      "description": "cli: --focal-px; meta: focal_px from <name>.meta.json, scaled to video.width; none: unknown"
+      "description": "meta: focal_px from <name>.meta.json, scaled to video.width; cli: --focal-px, a real measurement given by hand; assumed: --assume-focal-px, not a measurement (distances unvalidated); none: unknown"
     },
     "timestamps": {
       "type": "object",

@@ -44,8 +44,9 @@ class FrameMeasures:
 
     Without a face (face=False) every other field is None (the schema enforces it).
     Pixel quantities (eye_l/eye_r, iris_px, mm_per_px) are in pixels of the
-    full-resolution, upright video frame: origin top-left, x right, y down. If the
-    frame was processed downscaled, they are converted back before they get here.
+    corrected frame: original resolution, rotation and mirror correction applied,
+    upright; origin top-left, x right, y down. If the frame was processed
+    downscaled, they are converted back before they get here.
     _l/_r are the person's anatomical left/right, not the image side.
     """
 

@@ -346,6 +346,8 @@ RUN = {
         "fps": 29.97,
         "frames_total": 900,
         "rotation_applied": 90,
+        "mirrored": True,
+        "mirror_source": "cli",
     },
     "processing": {"width": 540, "height": 960},
     "f_px": 1371.0,
@@ -362,9 +364,26 @@ def test_run_sample():
 
 def test_run_without_focal_length():
     run = {**RUN, "f_px": None, "f_source": "none", "git_commit": None}
-    run["video"] = {**RUN["video"], "fps": None, "rotation_applied": 0}
+    run["video"] = {
+        **RUN["video"],
+        "fps": None,
+        "rotation_applied": 0,
+        "mirrored": None,
+        "mirror_source": "unknown",
+    }
     run["timestamps"] = {"source": "frames_csv", "fixes": 3}
     assert errors("run", run) == []
+
+
+@pytest.mark.parametrize("f_source", ["meta", "cli", "assumed"])
+def test_run_focal_sources(f_source):
+    assert errors("run", {**RUN, "f_source": f_source}) == []
+
+
+@pytest.mark.parametrize("field", ["mirrored", "mirror_source"])
+def test_run_video_requires_mirror_fields(field):
+    video = {k: v for k, v in RUN["video"].items() if k != field}
+    assert errors("run", {**RUN, "video": video})
 
 
 @pytest.mark.parametrize("field", sorted(RUN))
@@ -386,6 +405,8 @@ def test_run_requires_field(field):
         {"model": {"name": "face_landmarker.task", "sha256": "xyz"}},
         {"video": {**RUN["video"], "rotation_applied": 45}},
         {"video": {**RUN["video"], "codec": "h264"}},
+        {"video": {**RUN["video"], "mirror_source": "guess"}},
+        {"video": {**RUN["video"], "mirrored": "yes"}},
         {"processing": {"width": 0, "height": 960}},
     ],
     ids=lambda c: next(iter(c)),

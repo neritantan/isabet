@@ -8,7 +8,14 @@ import pytest
 from isabet.cli import main
 from isabet.contracts import FrameMeasures
 from isabet.perception.face import FaceResult
-from isabet.pipeline import Focal, frame_line, resolve_focal, run_file
+from isabet.pipeline import (
+    Focal,
+    Mirror,
+    frame_line,
+    resolve_focal,
+    resolve_mirror,
+    run_file,
+)
 from synthetic import face_points, write_video
 
 
@@ -54,6 +61,28 @@ def test_resolve_focal_unknown(tmp_path):
         resolve_focal(0.0, tmp_path / "v.mp4", 1080)
 
 
+def test_resolve_focal_assumed(tmp_path):
+    video = tmp_path / "v.mp4"
+    (tmp_path / "v.meta.json").write_text(
+        json.dumps({"focal_px": 1371, "focal_px_width": 1920})
+    )
+    assert resolve_focal(None, video, 1080, assumed_f_px=900) == Focal(900.0, "assumed")
+    with pytest.raises(ValueError):
+        resolve_focal(1000, video, 1080, assumed_f_px=900)
+    with pytest.raises(ValueError):
+        resolve_focal(None, video, 1080, assumed_f_px=-1)
+
+
+def test_resolve_mirror(tmp_path):
+    video = tmp_path / "v.mp4"
+    assert resolve_mirror(None, video) == Mirror(None, "unknown")
+    (tmp_path / "v.meta.json").write_text(json.dumps({"mirrored": True}))
+    assert resolve_mirror(None, video) == Mirror(True, "meta")
+    assert resolve_mirror(False, video) == Mirror(False, "cli")
+    (tmp_path / "v.meta.json").write_text(json.dumps({"mirrored": "yes"}))
+    assert resolve_mirror(None, video) == Mirror(None, "unknown")
+
+
 def test_frame_line_valid(schema_errors):
     assert schema_errors("frame_log", frame_line(FrameMeasures(0, 0, False))) == []
 
@@ -88,6 +117,8 @@ def test_run_file_outputs(tmp_path, schema_errors):
     assert run["frames_processed"] == 10 and run["faces_found"] == 5
     assert run["video"]["frames_total"] == 10
     assert (run["f_px"], run["f_source"]) == (1371, "cli")
+    assert run["video"]["mirrored"] is None
+    assert run["video"]["mirror_source"] == "unknown"
     assert (out / "annotated.avi").stat().st_size > 0
     assert (out / "annotated.mp4").stat().st_size > 0
     import numpy as np
@@ -108,11 +139,13 @@ def test_run_file_max_frames(tmp_path, schema_errors):
         tracker=FakeTracker(),
         model=model,
         max_frames=4,
+        mirrored=True,
         log=lambda _: None,
     )
     assert run["frames_processed"] == 4
     assert run["video"]["frames_total"] == 4
     assert run["f_px"] is None and run["f_source"] == "none"
+    assert (run["video"]["mirrored"], run["video"]["mirror_source"]) == (True, "cli")
     assert schema_errors("run", run) == []
 
 
@@ -150,3 +183,17 @@ def test_run_file_max_frames(tmp_path, schema_errors):
 def test_cli_run_not_implemented_or_incomplete(argv, capsys):
     assert main(argv) == 2
     assert "isabet run" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--focal-px", "1000", "--assume-focal-px", "1371"],
+        ["--mirrored", "yes"],
+    ],
+    ids=["both-focal", "bad-mirrored"],
+)
+def test_cli_run_rejects_bad_flags(extra):
+    argv = ["run", "--source", "file", "--video", "x", "--out-dir", "o", *extra]
+    with pytest.raises(SystemExit):
+        main(argv)

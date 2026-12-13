@@ -82,3 +82,22 @@ def test_source_frames_csv_row_count_must_match(tmp_path):
 def test_source_missing_file(tmp_path):
     with pytest.raises(FileNotFoundError):
         VideoFileSource(tmp_path / "nope.mp4")
+
+
+def test_source_mirrored_flips_horizontally(tmp_path):
+    import cv2
+    import numpy as np
+
+    path = tmp_path / "half.avi"
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 30, (64, 48))
+    img = np.zeros((48, 64, 3), np.uint8)
+    img[:, :32] = 255  # left half white
+    for _ in range(3):
+        w.write(img)
+    w.release()
+    for mirrored, bright_left in ((None, True), (False, True), (True, False)):
+        with VideoFileSource(path, mirrored=mirrored) as src:
+            f = next(iter(src.frames())).bgr
+            assert src.info.mirrored is mirrored
+        left, right = float(f[:, :16].mean()), float(f[:, 48:].mean())
+        assert (left > right) is bright_left

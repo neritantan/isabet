@@ -95,9 +95,17 @@ def cmd_run(args: argparse.Namespace) -> int:
             tracker=tracker,
             model=model,
             focal_px=args.focal_px,
+            assume_focal_px=args.assume_focal_px,
+            mirrored=args.mirrored,
             out_video=Path(args.out_video) if args.out_video else None,
         )
     return 0
+
+
+def _bool(text: str) -> bool:
+    if text not in ("true", "false"):
+        raise argparse.ArgumentTypeError("expected true or false")
+    return text == "true"
 
 
 def add_run_arguments(run: argparse.ArgumentParser) -> None:
@@ -107,10 +115,22 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         "--out-dir", help="exact output folder: frames.jsonl, run.json, video"
     )
     run.add_argument("--out-video", help="annotated .mp4 path (default in --out-dir)")
-    run.add_argument(
+    focal = run.add_mutually_exclusive_group()
+    focal.add_argument(
         "--focal-px",
         type=float,
-        help="focal length in pixels at the upright full-resolution frame width",
+        help="measured focal length in pixels at the corrected full-resolution width",
+    )
+    focal.add_argument(
+        "--assume-focal-px",
+        type=float,
+        help="assumed (not measured) focal length; distances are unvalidated",
+    )
+    run.add_argument(
+        "--mirrored",
+        type=_bool,
+        help="true|false: is the video a mirror image (front camera)? "
+        "default: mirrored in <stem>.meta.json, else unknown",
     )
     run.add_argument("--audio", choices=("speaker", "log", "none"), default="log")
     run.add_argument("--show", action="store_true", help="show a window (live)")

@@ -40,30 +40,60 @@ class FaceTracker(Protocol):
 @dataclass(frozen=True)
 class Focal:
     f_px: float | None
-    source: str  # "cli" | "meta" | "none"
+    source: str  # "meta" | "cli" | "assumed" | "none"
+
+
+@dataclass(frozen=True)
+class Mirror:
+    mirrored: bool | None
+    source: str  # "cli" | "meta" | "unknown"
 
 
 def meta_path(video: Path) -> Path:
     return video.with_name(video.stem + ".meta.json")
 
 
-def resolve_focal(cli_f_px: float | None, video: Path, width: int) -> Focal:
-    """f in pixels at `width` (the upright full-resolution frame width).
-
-    --focal-px wins (given at that width); else focal_px from <stem>.meta.json,
-    scaled from focal_px_width to `width`; else unknown.
-    """
-    if cli_f_px is not None:
-        if not cli_f_px > 0:
-            raise ValueError(f"--focal-px must be > 0, got {cli_f_px}")
-        return Focal(float(cli_f_px), "cli")
+def _meta(video: Path) -> dict:
     path = meta_path(video)
-    if path.is_file():
-        meta = load_json(path)
-        f = scale_focal(meta.get("focal_px"), meta.get("focal_px_width") or 0, width)
-        if f is not None:
-            return Focal(f, "meta")
-    return Focal(None, "none")
+    return load_json(path) if path.is_file() else {}
+
+
+def resolve_focal(
+    cli_f_px: float | None,
+    video: Path,
+    width: int,
+    *,
+    assumed_f_px: float | None = None,
+) -> Focal:
+    """f in pixels at `width` (the corrected full-resolution frame width).
+
+    --focal-px (a real measurement, "cli") or --assume-focal-px ("assumed"),
+    both given at that width; else focal_px from <stem>.meta.json scaled from
+    focal_px_width to `width` ("meta"); else unknown ("none").
+    """
+    if cli_f_px is not None and assumed_f_px is not None:
+        raise ValueError("give --focal-px or --assume-focal-px, not both")
+    for value, source, flag in (
+        (cli_f_px, "cli", "--focal-px"),
+        (assumed_f_px, "assumed", "--assume-focal-px"),
+    ):
+        if value is not None:
+            if not value > 0:
+                raise ValueError(f"{flag} must be > 0, got {value}")
+            return Focal(float(value), source)
+    meta = _meta(video)
+    f = scale_focal(meta.get("focal_px"), meta.get("focal_px_width") or 0, width)
+    return Focal(f, "meta") if f is not None else Focal(None, "none")
+
+
+def resolve_mirror(cli_mirrored: bool | None, video: Path) -> Mirror:
+    """--mirrored wins; else a boolean `mirrored` in <stem>.meta.json; else unknown."""
+    if cli_mirrored is not None:
+        return Mirror(bool(cli_mirrored), "cli")
+    value = _meta(video).get("mirrored")
+    if isinstance(value, bool):
+        return Mirror(value, "meta")
+    return Mirror(None, "unknown")
 
 
 def frame_line(m: FrameMeasures) -> dict:
@@ -92,6 +122,7 @@ def build_run_json(
     info: VideoInfo,
     processing: tuple[int, int],
     focal: Focal,
+    mirror: Mirror,
     model: Path,
     model_sha256: str,
     started_at: str,
@@ -116,6 +147,8 @@ def build_run_json(
             "fps": info.fps,
             "frames_total": info.frames_total,
             "rotation_applied": info.rotation_applied,
+            "mirrored": mirror.mirrored,
+            "mirror_source": mirror.source,
         },
         "processing": {"width": processing[0], "height": processing[1]},
         "f_px": focal.f_px,
@@ -137,6 +170,8 @@ def run_file(
     tracker: FaceTracker,
     model: Path,
     focal_px: float | None = None,
+    assume_focal_px: float | None = None,
+    mirrored: bool | None = None,
     out_video: Path | None = None,
     max_frames: int | None = None,
     log=print,
@@ -156,14 +191,23 @@ def run_file(
     rules = load_rules()
     iris_mm = rules["measures"]["iris_diameter_mm"]
 
-    with VideoFileSource(video) as src:
+    mirror = resolve_mirror(mirrored, video)
+    if mirror.mirrored is None:
+        log(
+            "WARNING: unknown whether the video is mirrored (no --mirrored, no "
+            "mirrored in meta.json); frames are used as they are and L/R may be "
+            "swapped"
+        )
+    with VideoFileSource(video, mirrored=mirror.mirrored) as src:
         info = src.info
-        focal = resolve_focal(focal_px, video, info.width)
+        focal = resolve_focal(focal_px, video, info.width, assumed_f_px=assume_focal_px)
         log(
             f"video {info.width}x{info.height}, rotation applied "
-            f"{info.rotation_applied} deg, fps {info.fps}, f_px {focal.f_px} "
-            f"({focal.source})"
+            f"{info.rotation_applied} deg, mirrored {mirror.mirrored} "
+            f"({mirror.source}), fps {info.fps}, f_px {focal.f_px} ({focal.source})"
         )
+        if focal.source == "assumed":
+            log("WARNING: f_px is assumed, not measured: every dist_mm is unvalidated")
         writer = MjpgWriter(
             avi, _half(info.width), _half(info.height), info.fps or 30.0
         )
@@ -216,6 +260,7 @@ def run_file(
         info=info,
         processing=(info.width, info.height),
         focal=focal,
+        mirror=mirror,
         model=model,
         model_sha256=sha256_file(model),
         started_at=started_at,

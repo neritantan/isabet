@@ -28,7 +28,7 @@ def _text(img, text, org, scale, color=_WHITE) -> None:
 
 def measure_lines(m: FrameMeasures, f_source: str = "none") -> list[str]:
     dist = _fmt(m.dist_mm, ".0f") + " mm"
-    if m.dist_mm is not None and f_source == "cli":
+    if m.dist_mm is not None and f_source == "assumed":
         dist += " (f assumed, unvalidated)"
     return [
         f"frame {m.i}  t {m.t_ms} ms  face {'yes' if m.face else 'no'}",

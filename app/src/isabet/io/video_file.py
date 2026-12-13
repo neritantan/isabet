@@ -9,8 +9,10 @@ strictly increasing integer millisecond timestamps. Timestamp sources, in order:
 3. frame index x 1000 / fps.
 
 A timestamp that is not above the previous one is set to previous + 1 ms and
-counted (`fixes`). The image is never assumed to be un-mirrored: this module
-does not flip anything, and nothing here can tell a mirrored video apart.
+counted (`fixes`). Mirroring cannot be detected from the file: the caller
+says whether it is mirrored (`mirrored=True` flips every frame horizontally
+after the rotation, before anything else sees it); None leaves frames as they
+are.
 """
 
 from __future__ import annotations
@@ -79,6 +81,7 @@ class VideoInfo:
     height: int
     fps: float | None
     rotation_applied: int  # clockwise degrees, applied once
+    mirrored: bool | None  # True: flipped back horizontally; None: unknown
     ts_source: str  # "frames_csv" | "container" | "fps"
     frames_total: int = 0  # frames decoded so far
     ts_fixes: int = 0
@@ -108,8 +111,9 @@ def _raw_size(path: str) -> tuple[int, int] | None:
 class VideoFileSource:
     """FrameSource for a video file. Read `info` after iterating for totals."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, mirrored: bool | None = None) -> None:
         self.path = Path(path)
+        self._mirrored = mirrored
         if not self.path.is_file():
             raise FileNotFoundError(self.path)
         self._cap = cv2.VideoCapture(str(self.path))
@@ -132,6 +136,7 @@ class VideoFileSource:
             height=int(first.shape[0]),
             fps=self._fps,
             rotation_applied=self._rotation,
+            mirrored=mirrored,
             ts_source="frames_csv" if self._csv is not None else "container",
         )
 
@@ -161,7 +166,9 @@ class VideoFileSource:
         raise ValueError(f"{self.path}: decoded size {decoded} vs coded {raw}")
 
     def _upright(self, bgr: np.ndarray) -> np.ndarray:
-        return cv2.rotate(bgr, _ROTATE[self._rotation]) if self._own_rotate else bgr
+        if self._own_rotate:
+            bgr = cv2.rotate(bgr, _ROTATE[self._rotation])
+        return cv2.flip(bgr, 1) if self._mirrored else bgr
 
     def frames(self) -> Iterator[Frame]:
         clock = MonotonicMs()

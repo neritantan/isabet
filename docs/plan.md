@@ -268,7 +268,7 @@ isabet/
 │   ├── contracts/          JSON schemas: rules, alerts, model_card, frame_log, session_result, scenario
 │   ├── rules/rules.json    thresholds and durations (A writes the first version, B tunes it)
 │   ├── alerts/alerts.json  alert catalogue: id, text, audio file, priority, cooldown
-│   ├── audio/tr/*.wav      prerecorded Turkish alerts
+│   ├── audio/<lang>/*.wav  prerecorded spoken alerts per language (tr, en)
 │   └── fixtures/scenarios/ synthetic scenarios (no images, no personal data)
 ├── app/                    PC app = the PDF's "isabet-app" environment (uv project)
 │   ├── pyproject.toml  uv.lock  .python-version
@@ -333,7 +333,7 @@ Every JSON file has a JSON Schema (under `shared/contracts/`). A JSON Schema is 
 | `scenario.json` | A (both people) | Measurement time series + expected alerts and result | As tests are added |
 | `isabet` command | A writes, B uses | `isabet run --source file --video <path> --out-dir <folder>` | With the app version |
 
-Every file carries a required `schema_version` field (integer, currently 1); it goes up when a schema changes incompatibly. Identifiers and enum values are English; only the spoken alert texts are Turkish.
+Every file carries a required `schema_version` field (integer, currently 1); it goes up when a schema changes incompatibly. All repository content is in English; only alert texts carry translations. Each alert has `"text": {"tr": "...", "en": "..."}`, and `rules.json` names the default spoken language (`"language": "tr"`).
 
 ### rules.json initial values and where they come from
 
@@ -350,19 +350,18 @@ Every file carries a required `schema_version` field (integer, currently 1); it 
 | `aim.tip_over_eye_tolerance_mm` | 5 | Placeholder \[Estimate\]; B tunes it on recorded videos |
 | `alerts.default_cooldown_s` | 4 | Placeholder \[Estimate\]: the same alert does not play again within 4 seconds |
 | `alerts.default_min_persist_ms` | 300 | Placeholder \[Estimate\]: an alert does not play until the condition has lasted 0.3 seconds |
+| `language` | "tr" | Default spoken language; every alert must have a text in it (ISO 639-1) |
 | `safety.redrop_prompt_enabled` | false | PDF safety rule: no "put in one more drop" alert in the first version |
 
 Cooldown and the latency target are linked: the 0.5-second target also covers this 0.3-second wait. That is why urgent alerts (tip too close to the eye) get their own `min_persist_ms`, e.g. 100 ms \[Estimate\]; the calculation is in §11.
 
 ### Sample records
 
-Two entries from `alerts.json`. Adjustable durations are never written into the spoken text; otherwise when the duration grows to 3 minutes the recorded audio would keep saying "two minutes".
+Two entries from `alerts.json`. The `text` object holds one spoken text per language; `audio` is the file name, found under `shared/audio/<lang>/`. Adjustable durations are never written into the spoken text; otherwise when the duration grows to 3 minutes the recorded audio would keep saying "two minutes".
 
 ```json
-{"id": "TIP_TOO_CLOSE", "phase": "aiming", "text": "Şişenin ucu gözüne çok yakın. Biraz uzaklaştır.",
- "audio": "tr/tip_too_close.wav", "priority": 90, "cooldown_s": 2, "min_persist_ms": 100}
-{"id": "CLOSE_EYE_GENTLY", "phase": "after_drop", "text": "Gözünü yavaşça kapat. Süre bitince haber vereceğim.",
- "audio": "tr/close_eye_gently.wav", "priority": 60, "cooldown_s": 0, "min_persist_ms": 0}
+{"id": "TIP_TOO_CLOSE", "phase": "aiming", "text": {"tr": "Şişenin ucu gözüne çok yakın. Biraz uzaklaştır.", "en": "The bottle tip is too close to your eye. Move it away a little."}, "audio": "tip_too_close.wav", "priority": 90, "cooldown_s": 2, "min_persist_ms": 100}
+{"id": "CLOSE_EYE_GENTLY", "phase": "after_drop", "text": {"tr": "Gözünü yavaşça kapat. Süre bitince haber vereceğim.", "en": "Close your eye gently. I will tell you when the time is up."}, "audio": "close_eye_gently.wav", "priority": 60, "cooldown_s": 0, "min_persist_ms": 0}
 ```
 
 One line from `frames.jsonl` (one line per frame). The numbers match the example in §11: with a 41-pixel iris the scale is 11.7 / 41 = 0.285 mm/pixel and the distance is 1371 × 11.7 / 41 ≈ 391 mm.
@@ -540,8 +539,8 @@ It watches eye drop use from a camera feed and guides the user by voice. Full pl
 10. tests/test_safety.py is never deleted or loosened: when the result is uncertain,
     the "put in one more drop" alert must never be produced.
 11. Never write secret keys, passwords or tokens to files; .env never enters the repo.
-12. Everything that goes to GitHub is in English: commit messages, branch names, PR titles and bodies,
-    comments, code, docs. Only the spoken alert texts in shared/alerts/alerts.json are Turkish.
+12. All repository content is in English; only alert texts carry translations.
+    Commit messages, branch names, PR titles and bodies are English too.
 
 ## Commands
 make setup · make doctor · make check · make test · make run-file VIDEO=<path> · make t1-report DIR=<folder>
@@ -666,28 +665,31 @@ The alert manager (P2) applies four rules:
 
 The safety rule is guarded by a test: `tests/test_safety.py` checks that in no scenario does a "one more drop" alert follow an uncertain result. In the first version this alert is not in the catalogue at all (`safety.redrop_prompt_enabled = false`).
 
-Initial alert catalogue (the spoken texts are drafts, in Turkish for the users; short sentences that ask for one thing, for elderly users):
+Initial alert catalogue (the spoken texts are drafts; short sentences that ask for one thing, for elderly users). `alerts.json` is the source of truth; this table mirrors it:
 
-| ID | Phase | Spoken text (Turkish, draft) | Meaning |
+| ID | Phase | Spoken text (tr) | Spoken text (en) |
 | --- | --- | --- | --- |
 | `FACE_NOT_VISIBLE` | setup | Yüzün görünmüyor. Kameraya doğru bak. | Your face is not visible. Look at the camera. |
-| `EYE_NOT_VISIBLE` | setup | Gözün görünmüyor. Elini ya da saçını gözünün önünden çek. | Your eye is not visible. Move your hand or hair away from it. |
+| `EYE_NOT_VISIBLE` | setup | Gözün görünmüyor. Elini ya da saçını gözünün önünden çek. | Your eye is not visible. Move your hand or hair away from your eye. |
 | `BOTTLE_NOT_VISIBLE` | setup | Şişe görünmüyor. Şişeyi kameranın görebileceği yerde tut. | The bottle is not visible. Hold it where the camera can see it. |
 | `LOW_LIGHT` | setup | Ortam karanlık. Işığı aç. | It is dark. Turn on the light. |
-| `TOO_CLOSE`, `TOO_FAR` | setup | Kameraya biraz fazla yakınsın, biraz geri çekil. / Kameraya biraz yaklaş. | You are a bit too close, move back. / Move a bit closer. |
-| `TILT_HEAD_BACK`, `HEAD_TILTED_TOO_FAR` | setup | Başını biraz daha geriye yatır. / Başını biraz öne getir. | Tilt your head back a bit more. / Bring your head forward a little. |
+| `TOO_CLOSE` | setup | Kameraya biraz fazla yakınsın, biraz geri çekil. | You are a bit too close to the camera. Move back a little. |
+| `TOO_FAR` | setup | Kameraya biraz yaklaş. | Move a little closer to the camera. |
+| `TILT_HEAD_BACK` | setup | Başını biraz daha geriye yatır. | Tilt your head back a little more. |
+| `HEAD_TILTED_TOO_FAR` | setup | Başını biraz öne getir. | Bring your head forward a little. |
 | `HOLD_PHONE_STEADY` | setup (Android) | Telefonu sabit tut. | Hold the phone steady. |
 | `TIP_NOT_OVER_EYE` | aiming | Şişenin ucu gözünün tam üstünde değil. | The bottle tip is not right above your eye. |
 | `TIP_TOO_CLOSE` | aiming | Şişenin ucu gözüne çok yakın. Biraz uzaklaştır. | The bottle tip is too close to your eye. Move it away a little. |
-| `CLOSE_EYE_GENTLY` | after_drop | Gözünü yavaşça kapat. Süre bitince haber vereceğim. | Close your eye gently. I will tell you when time is up. |
-| `DONT_SQUEEZE_EYE` | after_drop | Gözünü sıkma, hafifçe kapalı tut. | Do not squeeze your eye, keep it gently closed. |
+| `CLOSE_EYE_GENTLY` | after_drop | Gözünü yavaşça kapat. Süre bitince haber vereceğim. | Close your eye gently. I will tell you when the time is up. |
+| `DONT_SQUEEZE_EYE` | after_drop | Gözünü sıkma, hafifçe kapalı tut. | Do not squeeze your eye. Keep it gently closed. |
 | `TIME_UP` | after_drop | Süre doldu. Gözünü açabilirsin. | Time is up. You can open your eye. |
-| `WAIT_SECOND_DRUG`, `SECOND_DRUG_READY` | second_drug | İkinci ilaç için biraz bekle, ben haber vereceğim. / Şimdi ikinci ilacı damlatabilirsin. | Wait a little for the second drug, I will tell you. / You can put in the second drug now. |
+| `WAIT_SECOND_DRUG` | second_drug | İkinci ilaç için biraz bekle, ben haber vereceğim. | Wait a little for the second drug. I will tell you when. |
+| `SECOND_DRUG_READY` | second_drug | Şimdi ikinci ilacı damlatabilirsin. | You can put in the second drug now. |
 
 Audio files (P1):
 
-- **Quick draft:** Piper is an offline text-to-speech tool; the Python package is `piper-tts`, Turkish voices are under `tr_TR` (e.g. `tr_TR-dfki-medium`). The package is now imported as `piper_tts`; the old `import piper` is being deprecated.
-- **Automation:** `tools/make_audio.py` writes each text in alerts.json to `shared/audio/tr/<id lowercase>.wav` with `PiperVoice.load(...)` and `synthesize_wav(...)`. `make audio` runs it; when a text changes, the audio is regenerated with one command.
+- **Quick draft:** Piper is an offline text-to-speech tool; the Python package is `piper-tts`, Turkish voices are under `tr_TR` (e.g. `tr_TR-dfki-medium`), English ones under `en_US` / `en_GB`. The package is now imported as `piper_tts`; the old `import piper` is being deprecated.
+- **Automation:** `tools/make_audio.py` writes each language's text in alerts.json to `shared/audio/<lang>/<id lowercase>.wav`, with one Piper voice per language, with `PiperVoice.load(...)` and `synthesize_wav(...)`. `make audio` runs it; when a text changes, the audio is regenerated with one command.
 - **License:** The license of the dataset the `tr_TR-dfki` voice was trained on (CC BY-NC-SA 4.0) does not allow commercial use; the voice is also not on Piper's list of voices suitable for commercial use. Not a blocker for the competition; a product would need a human voice.
 - **Final version:** A human voice (PDF: prerecorded audio is the most reliable path). Quiet room, same person, same distance.
 - **Format:** WAV, mono, 16-bit; PC and Android play the same files.
@@ -752,7 +754,7 @@ In Block 0 the two people start on separate jobs and meet at the SSH door. Once 
 
 ```bash
 gh repo clone <repo-owner>/isabet ~/isabet && cd ~/isabet
-mkdir -p shared/{contracts,rules,alerts,audio/tr,fixtures/scenarios} mobile models tools \
+mkdir -p shared/{contracts,rules,alerts,audio/{tr,en},fixtures/scenarios} mobile models tools \
   docs/{decisions,feasibility,journal,notes}
 uv init --package --name isabet --python 3.12 --vcs none app
 cd app
@@ -813,7 +815,7 @@ The backbone of automation is single-command jobs: humans and agents run the sam
 | `make run-file VIDEO=<path>` | Processes a recorded video: `frames.jsonl`, annotated video, `result.json` | Yes |
 | `make t1-report DIR=<folder>` | T1 report | Yes |
 | `make test-data` | Tests on real videos (`pytest -m data`) | Yes, only on this machine |
-| `make audio` | Generates Turkish WAV files from `alerts.json` | Yes |
+| `make audio` | Generates WAV files for every language in `alerts.json` | Yes |
 | `make android` | Copies model files into assets (outside git), `./gradlew :core:test :app:assembleDebug` | Yes |
 | `make record ID=<name>` | Recording tool | No, human |
 | `make live` | Live mode: camera, window, speaker | No, human |

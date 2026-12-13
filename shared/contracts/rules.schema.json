@@ -13,6 +13,11 @@
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$"
     },
+    "language": {
+      "type": "string",
+      "pattern": "^[a-z]{2}$",
+      "description": "Default spoken language (ISO 639-1); every alert must have a text in it"
+    },
     "timers_s": {
       "type": "object",
       "properties": {
@@ -156,6 +161,7 @@
   "required": [
     "schema_version",
     "rules_version",
+    "language",
     "timers_s",
     "measures",
     "camera",

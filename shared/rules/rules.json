@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "rules_version": "0.1.0",
+  "language": "tr",
   "timers_s": {
     "close_eye": 120,
     "second_drug_wait": 300

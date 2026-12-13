@@ -28,16 +28,34 @@
             ]
           },
           "text": {
-            "type": "string",
-            "minLength": 1,
-            "not": {
-              "pattern": "[Dd][Aa][Mm][Ll][Aa] [Dd][Aa][Hh][Aa]"
+            "type": "object",
+            "description": "Spoken text per language (ISO 639-1). Adjustable durations are never written into it. Must never say 'one more drop' (Turkish: 'damla daha').",
+            "required": [
+              "tr",
+              "en"
+            ],
+            "propertyNames": {
+              "pattern": "^[a-z]{2}$"
             },
-            "description": "Spoken Turkish text. Adjustable durations are never written into it; must not contain 'damla daha' (one more drop)."
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "anyOf": [
+                  {
+                    "pattern": "[Dd][Aa][Mm][Ll][Aa] [Dd][Aa][Hh][Aa]"
+                  },
+                  {
+                    "pattern": "[Oo][Nn][Ee] [Mm][Oo][Rr][Ee] [Dd][Rr][Oo][Pp]"
+                  }
+                ]
+              }
+            }
           },
           "audio": {
             "type": "string",
-            "pattern": "^tr/[a-z0-9_]+\\.wav$"
+            "pattern": "^[a-z0-9_]+\\.wav$",
+            "description": "File name under shared/audio/<language>/; equals the id in lowercase + .wav"
           },
           "priority": {
             "type": "integer",

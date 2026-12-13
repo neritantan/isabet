@@ -61,32 +61,65 @@ def test_alert_ids_unique():
     assert len(ids) == len(set(ids))
 
 
-# Alert texts are spoken Turkish; "damla daha" means "one more drop".
+ALERTS = load(SHARED / "alerts/alerts.json")["alerts"]
+RULES = load(SHARED / "rules/rules.json")
+# "One more drop" in every language the alert texts carry.
+ONE_MORE_DROP = {"tr": "damla daha", "en": "one more drop"}
+
+
 def test_no_one_more_drop_alert():
-    for a in load(SHARED / "alerts/alerts.json")["alerts"]:
-        assert "damla daha" not in a["text"].casefold(), a["id"]
+    for a in ALERTS:
+        for lang, text in a["text"].items():
+            for phrase in ONE_MORE_DROP.values():
+                assert phrase not in text.casefold(), (a["id"], lang)
 
 
-def test_schema_rejects_one_more_drop_text():
-    bad = {
+def test_every_alert_has_text_in_default_language():
+    for a in ALERTS:
+        assert RULES["language"] in a["text"], a["id"]
+
+
+def test_audio_file_name_follows_id():
+    for a in ALERTS:
+        assert a["audio"] == a["id"].lower() + ".wav", a["id"]
+
+
+def _alert_with_text(text):
+    return {
         "schema_version": 1,
         "alerts": [
             {
                 "id": "X",
                 "phase": "after_drop",
-                "text": "Bir DAMLA DAHA damlat.",
-                "audio": "tr/x.wav",
+                "text": text,
+                "audio": "x.wav",
                 "priority": 30,
                 "cooldown_s": 4,
                 "min_persist_ms": 300,
             }
         ],
     }
-    assert errors("alerts", bad)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        {"tr": "Bir DAMLA DAHA damlat.", "en": "Fine."},
+        {"tr": "Tamam.", "en": "Put in One More Drop."},
+    ],
+    ids=["tr", "en"],
+)
+def test_schema_rejects_one_more_drop_text(text):
+    assert errors("alerts", _alert_with_text(text))
+
+
+def test_schema_requires_tr_and_en():
+    assert errors("alerts", _alert_with_text({"tr": "Tamam."}))
+    assert errors("alerts", _alert_with_text("Tamam."))
 
 
 def test_redrop_disabled():
-    assert load(SHARED / "rules/rules.json")["safety"]["redrop_prompt_enabled"] is False
+    assert RULES["safety"]["redrop_prompt_enabled"] is False
 
 
 # The sample records from §6 must match the schemas.

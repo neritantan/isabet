@@ -11,8 +11,8 @@
     },
     "id": {
       "type": "string",
-      "pattern": "^(P\\d{2}_S\\d_T\\d{2}|T1_P\\d{2}_A\\d{2}|T3_P\\d{2}_K\\d_D\\d{2})$",
-      "description": "Recording ID and base name of its files: P07_S2_T05 (data), T1_P01_A30 (T1: person, head angle), T3_P01_K2_D03 (T3: person, position, run)"
+      "pattern": "^(P\\d{2}_S\\d_T\\d{2}|T1_P\\d{2}_A\\d{2}|T3_P\\d{2}_L\\d_R\\d{2})$",
+      "description": "Recording ID and base name of its files: P07_S2_T05 (data), T1_P01_A30 (T1: person, head angle), T3_P01_L2_R03 (T3: person, location, repeat)"
     },
     "source": {
       "enum": [
@@ -20,12 +20,22 @@
         "phone_import"
       ]
     },
+    "video": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_]+\\.[a-z0-9]+$",
+      "description": "File name of the video next to this file: <ID>.avi for camera recordings, <ID>.<original extension> for imports"
+    },
     "device": {
       "type": [
         "string",
         "null"
       ],
       "description": "Camera device path, e.g. /dev/video10; null for an imported video"
+    },
+    "device_model": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Recording device's make and model from the video's metadata (imports), when present"
     },
     "codec": {
       "type": "string",
@@ -105,6 +115,7 @@
     "schema_version",
     "id",
     "source",
+    "video",
     "device",
     "codec",
     "width",

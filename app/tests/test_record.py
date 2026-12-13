@@ -12,7 +12,7 @@ from isabet.audio_files import audio_problems
 from isabet.cli import main
 from isabet.paths import REPO, load_rules
 from isabet.record import ids
-from isabet.record.importer import parse_packet_pts, started_at_from
+from isabet.record.importer import device_model_from, parse_packet_pts, started_at_from
 from isabet.record.meta import build_meta, meta_errors, now_iso, write_meta
 from isabet.record.recorder import Recorder, RecordingPaths, finalize
 from isabet.record.timing import analyze
@@ -30,7 +30,7 @@ NS_60 = 16_666_667
         ("P07_S2_T05", "data"),
         ("T1_P01_A30", "T1"),
         ("T1_P12_A00", "T1"),
-        ("T3_P01_K2_D03", "T3"),
+        ("T3_P01_L2_R03", "T3"),
     ],
 )
 def test_valid_ids(rec_id, kind):
@@ -50,8 +50,8 @@ def test_valid_ids(rec_id, kind):
         "../P07_S2_T05",
         "T1_P01_A3",
         "T2_P01_A30",
-        "T3_P01_L2_R03",
-        "T3_P01_K2_D3",
+        "T3_P01_K2_D03",
+        "T3_P01_L2_R3",
         "T1_P01_A30_x",
     ],
 )
@@ -67,7 +67,7 @@ def test_output_dirs(tmp_path):
         == tmp_path.resolve() / "feasibility" / "T1"
     )
     assert (
-        ids.output_dir("T3_P01_K2_D03", tmp_path)
+        ids.output_dir("T3_P01_L2_R03", tmp_path)
         == tmp_path.resolve() / "feasibility" / "T3"
     )
 
@@ -158,6 +158,7 @@ def meta(**over):
     kw = {
         "rec_id": "P07_S2_T05",
         "source": "camera",
+        "video": "P07_S2_T05.avi",
         "device": "/dev/video10",
         "codec": "MJPG",
         "width": 1920,
@@ -178,8 +179,51 @@ def test_camera_meta_matches_schema():
 
 
 def test_import_meta_matches_schema():
-    m = meta(source="phone_import", device=None, codec="hevc", fps_requested=None)
+    m = meta(
+        source="phone_import",
+        video="P07_S2_T05.mp4",
+        device=None,
+        device_model="samsung SM-G991B",
+        codec="hevc",
+        fps_requested=None,
+    )
     assert meta_errors(m) == []
+    assert m["device_model"] == "samsung SM-G991B"
+
+
+def test_device_model_left_out_when_unknown():
+    assert "device_model" not in meta(device_model=None)
+    assert "device_model" not in meta(device_model="")
+
+
+@pytest.mark.parametrize(
+    ("tags", "expected"),
+    [
+        (
+            {"com.android.manufacturer": "samsung", "com.android.model": "SM-G991B"},
+            "samsung SM-G991B",
+        ),
+        (
+            {
+                "com.apple.quicktime.make": "Apple",
+                "com.apple.quicktime.model": "iPhone 15",
+            },
+            "Apple iPhone 15",
+        ),
+        (
+            {
+                "com.android.manufacturer": "Google",
+                "com.android.model": "Google Pixel 8",
+            },
+            "Google Pixel 8",
+        ),
+        ({"com.android.model": "SM-G991B"}, "SM-G991B"),
+        ({"com.android.manufacturer": "samsung"}, None),
+        ({"encoder": "Lavf"}, None),
+    ],
+)
+def test_device_model_from_tags(tags, expected):
+    assert device_model_from(tags) == expected
 
 
 def test_focal_px_needs_its_width():
@@ -198,6 +242,8 @@ def test_focal_px_needs_its_width():
         {"frames_dropped": -1},
         {"git_commit": "not-a-sha"},
         {"extra": 1},
+        {"video": "../x.avi"},
+        {"device_model": ""},
     ],
     ids=lambda d: next(iter(d)),
 )
@@ -261,6 +307,8 @@ def test_recorder_writes_avi_csv_meta(tmp_path):
     m = json.loads(paths.meta.read_text())
     assert meta_errors(m) == []
     assert m["frames_total"] == 30
+    assert m["video"] == "P07_S2_T05.avi"
+    assert "device_model" not in m
 
 
 def test_recorder_reports_writer_failure(tmp_path):
@@ -300,7 +348,9 @@ def test_import_synthetic_video(tmp_path, monkeypatch):
     src = tmp_path / "phone.mp4"
     subprocess.run(
         ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=30",
-         "-t", "1", "-c:v", "mpeg4", str(src)],
+         "-t", "1", "-c:v", "mpeg4", "-movflags", "use_metadata_tags",
+         "-metadata", "com.android.manufacturer=TestMaker",
+         "-metadata", "com.android.model=TestPhone", str(src)],
         check=True,
     )  # fmt: skip
     data = tmp_path / "data"
@@ -312,6 +362,8 @@ def test_import_synthetic_video(tmp_path, monkeypatch):
     out = data / "feasibility" / "T1"
     assert (out / "T1_P01_A30.mp4").read_bytes() == src.read_bytes()
     m = json.loads((out / "T1_P01_A30.meta.json").read_text())
+    assert (m["video"], m["device"]) == ("T1_P01_A30.mp4", None)
+    assert m["device_model"] == "TestMaker TestPhone"
     assert meta_errors(m) == []
     assert (m["source"], m["width"], m["height"], m["frames_total"]) == (
         "phone_import",

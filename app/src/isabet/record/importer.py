@@ -27,6 +27,7 @@ class ProbeInfo:
     height: int
     t_ns: list[int]  # presentation times relative to the first frame, sorted
     creation_time: str | None
+    device_model: str | None = None
 
 
 def _ffprobe(*args: str) -> str:
@@ -94,7 +95,27 @@ def probe(video: Path) -> ProbeInfo:
     creation = stream.get("tags", {}).get("creation_time") or info.get(
         "format", {}
     ).get("tags", {}).get("creation_time")
-    return ProbeInfo(stream["codec_name"], width, height, t_ns, creation)
+    tags = {**info.get("format", {}).get("tags", {}), **stream.get("tags", {})}
+    return ProbeInfo(
+        stream["codec_name"], width, height, t_ns, creation, device_model_from(tags)
+    )
+
+
+# Make and model tags phones write into their videos (Android, Apple).
+MAKE_TAGS = ("com.android.manufacturer", "com.apple.quicktime.make", "make")
+MODEL_TAGS = ("com.android.model", "com.apple.quicktime.model", "model")
+
+
+def device_model_from(tags: dict[str, str]) -> str | None:
+    """'<make> <model>' from container tags; None if there is no model tag."""
+    lower = {k.lower(): str(v).strip() for k, v in tags.items()}
+    model = next((lower[k] for k in MODEL_TAGS if lower.get(k)), None)
+    if not model:
+        return None
+    make = next((lower[k] for k in MAKE_TAGS if lower.get(k)), "")
+    if make and not model.lower().startswith(make.lower()):
+        return f"{make} {model}"
+    return model
 
 
 def started_at_from(creation_time: str | None, video: Path) -> str:
@@ -147,6 +168,7 @@ def import_video(
         operator=operator,
         focal_px=focal_px,
         focal_px_width=focal_px_width,
+        device_model=info.device_model,
     )
     print(format_report(timing, None))
     print(f"files: {paths.video}, {paths.frames_csv}, {paths.meta}")

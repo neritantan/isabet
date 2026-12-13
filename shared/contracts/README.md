@@ -18,11 +18,12 @@ PR, with `[CONTRACT]` in its title.
 
 A recording is three files with the same base name, the recording ID, under
 `$ISABET_DATA/raw/` (data: `P07_S2_T05`) or `$ISABET_DATA/feasibility/T1|T3/`
-(`T1_P01_A30`, `T3_P01_K2_D03`):
+(`T1_P01_A30`, `T3_P01_L2_R03`):
 
 - `<ID>.avi`: MJPG video from the camera, or the original phone video
   (`<ID>.mp4`, `.mov` ...) for `source: phone_import`.
-- `<ID>.meta.json`: see `recording_meta.schema.json`.
+- `<ID>.meta.json`: see `recording_meta.schema.json`; its `video` field names the
+  video file, so readers need not guess the extension.
 - `<ID>.frames.csv`: one row per frame of the video file, in order.
 
 ### frames.csv

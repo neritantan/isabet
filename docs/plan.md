@@ -536,7 +536,7 @@ It watches eye drop use from a camera feed and guides the user by voice. Full pl
 8. Do not touch a folder owned by someone else in the ownership table (docs/plan.md §7); if needed, leave a note under docs/notes/.
 9. No direct pushes to main: branch + PR. `make check` must pass before every commit.
    (Only exception: the initial project skeleton commit goes straight to main.)
-10. tests/test_safety.py is never deleted or loosened: when the result is uncertain,
+10. app/tests/test_safety.py is never deleted or loosened: when the result is uncertain,
     the "put in one more drop" alert must never be produced.
 11. Never write secret keys, passwords or tokens to files; .env never enters the repo.
 12. All repository content is in English; only alert texts carry translations.
@@ -583,7 +583,7 @@ The tool records from the webcam and stores the time of every frame. Both sides 
 - Through OpenCV's Linux camera driver (V4L2), first MJPG format, then 1920×1080 and 60 fps are requested. The fps the camera actually delivers is measured; the requested value is not trusted.
 - Two threads are used. A thread is a second branch running at the same time in the same program. One reads from the camera, the other writes to disk; the queue between them is a buffer, so if writing slows down, reading does not drop frames.
 - Three files are written under the same name: `P07_S2_T05.avi` (MJPG: every frame is a separate JPEG, easy to step forward and back frame by frame), `P07_S2_T05.frames.csv` (frame number and capture time) and `P07_S2_T05.meta.json` (camera, requested and actual fps, resolution, recorder, git version, date).
-- The name is validated. Data recordings: `P07_S2_T05` (PDF format). Feasibility recordings: `T1_P01_A30` (test, person, angle) and `T3_P01_L2_R03` (test, person, location, run). Unknown formats are rejected.
+- The name is validated. Data recordings: `P07_S2_T05` (PDF format). Feasibility recordings: `T1_P01_A30` (test, person, angle) and `T3_P01_L2_R03` (test, person, location, repeat). Unknown formats are rejected.
 - The preview opens only if there is a screen. Space starts or stops recording, `q` quits.
 - At the end of a recording a report is written: actual fps and number of dropped frames. A gap between two frames longer than 1.5 times the expected interval counts as a drop.
 - The tool writes only under `$ISABET_DATA/raw` and `$ISABET_DATA/feasibility`, never into the repo folder.
@@ -663,7 +663,7 @@ The alert manager (P2) applies four rules:
 - **Cooldown:** The same alert does not play again until `cooldown_s` has passed.
 - **Persistence (debounce):** An alert does not play unless the condition lasts for `min_persist_ms`. Analogy: a doorbell should not ring three times because a hand trembled.
 
-The safety rule is guarded by a test: `tests/test_safety.py` checks that in no scenario does a "one more drop" alert follow an uncertain result. In the first version this alert is not in the catalogue at all (`safety.redrop_prompt_enabled = false`).
+The safety rule is guarded by a test: `app/tests/test_safety.py` checks that in no scenario does a "one more drop" alert follow an uncertain result. In the first version this alert is not in the catalogue at all (`safety.redrop_prompt_enabled = false`).
 
 Initial alert catalogue (the spoken texts are drafts; short sentences that ask for one thing, for elderly users). `alerts.json` is the source of truth; this table mirrors it:
 

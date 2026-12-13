@@ -184,13 +184,16 @@ def finalize(
     operator: str,
     focal_px: float | None,
     focal_px_width: int | None,
+    device_model: str | None = None,
 ) -> TimingReport:
     gap_factor = load_rules()["camera"]["drop_gap_factor"]
     timing = analyze(t_ns, gap_factor)
     meta = meta_mod.build_meta(
         rec_id=rec_id,
         source=source,
+        video=paths.video.name,
         device=device,
+        device_model=device_model,
         codec=codec,
         width=size[0],
         height=size[1],

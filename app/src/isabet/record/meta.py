@@ -62,6 +62,7 @@ def build_meta(
     *,
     rec_id: str,
     source: str,
+    video: str,
     device: str | None,
     codec: str,
     width: int,
@@ -70,6 +71,7 @@ def build_meta(
     timing: TimingReport,
     started_at: str,
     operator: str,
+    device_model: str | None = None,
     focal_px: float | None = None,
     focal_px_width: int | None = None,
 ) -> dict:
@@ -77,6 +79,7 @@ def build_meta(
         "schema_version": SCHEMA_VERSION,
         "id": rec_id,
         "source": source,
+        "video": video,
         "device": device,
         "codec": codec,
         "width": width,
@@ -92,6 +95,8 @@ def build_meta(
         "app_version": app_version(),
         "git_commit": git_commit(),
     }
+    if device_model:
+        meta["device_model"] = device_model
     if focal_px is not None:
         meta["focal_px"] = focal_px
     if focal_px_width is not None:

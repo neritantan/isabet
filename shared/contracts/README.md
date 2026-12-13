@@ -37,9 +37,9 @@ A recording is three files with the same base name, the recording ID, under
   `isabet record --import <video> --id <ID> --mirrored true|false`.
 
 Code that needs left and right (which eye is which) must not guess when it is
-`null`. Every recording starts with the left hand raised and a paper reading
-"ISABET" held to the camera (docs/plan.md, WP2 recording protocol), so the value
-can be checked from the video: if the text reads backwards, the video is mirrored.
+`null`. Every recording starts with the LEFT hand raised for 2 s (docs/plan.md,
+WP2 recording protocol), so the value can be checked from the video: in a
+non-mirrored video the raised hand appears on the image's right side.
 
 ### frames.csv
 

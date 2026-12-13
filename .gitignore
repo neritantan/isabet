@@ -1,0 +1,27 @@
+# data never enters the repo
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.jpg
+*.jpeg
+*.png
+!docs/img/**
+!mobile/app/src/main/res/**
+# model files live in the data folder or in OBS
+*.task
+*.ms
+*.onnx
+# environments and caches
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+# Android
+mobile/.gradle/
+mobile/**/build/
+mobile/local.properties
+# secrets
+.env
+*.keystore
+*.jks

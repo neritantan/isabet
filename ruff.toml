@@ -1,0 +1,2 @@
+# Keep ruff from reformatting code blocks inside Markdown files under docs/.
+extend-exclude = ["docs"]

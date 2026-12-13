@@ -1,0 +1,26 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: sudo apt-get update && sudo apt-get install -y libportaudio2 libgl1
+      - run: uv sync --project app --locked
+      - run: uv run --project app ruff check app tools
+      - run: uv run --project app pytest app/tests -m "not data and not live"
+  android:            # enabled when WP7 starts
+    if: false
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: cd mobile && ./gradlew :core:test

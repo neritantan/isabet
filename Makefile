@@ -7,11 +7,16 @@ MODEL := $(ISABET_DATA)/models/face_landmarker.task
 MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
 MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
 
-.PHONY: setup doctor fmt lint test check run-file t1-report test-data audio android record live install-phone
+.PHONY: setup model doctor fmt lint test check run-file t1-report test-data audio android record live install-phone
 
 setup:
 > uv sync --project app --locked
 > $(RUN) pre-commit install
+> $(MAKE) model
+
+# Downloads face_landmarker.task if missing and verifies its sha256 (also used by CI).
+model:
+> mkdir -p $(dir $(MODEL))
 > test -f $(MODEL) || curl -fL -o $(MODEL) $(MODEL_URL)
 > echo "$(MODEL_SHA256)  $(MODEL)" | sha256sum -c -
 

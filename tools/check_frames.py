@@ -30,6 +30,7 @@ def main(argv: list[str]) -> int:
         picks,
         np.load(out / "landmarks.npy"),
         run["f_source"],
+        run["video"]["mirrored"],
     )
     for (label, row), path in zip(picks, paths, strict=True):
         print(f"{label:13s} i={row['i']:5d} t_ms={row['t_ms']:6d}  {path}")

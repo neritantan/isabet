@@ -90,18 +90,21 @@ def write_check_images(
     picks: Sequence[tuple[str, dict]],
     landmarks: np.ndarray,
     f_source: str,
+    mirrored: bool | None,
 ) -> list[Path]:
     """<out_dir>/<n>_<label>_f<idx>.png, full frame, EAR point indices drawn.
 
     Frames are read in order from the start (no seeking: phone videos can have
     a variable frame rate), so the images match frames.jsonl exactly.
+    `mirrored` must be run.json's video.mirrored: the landmarks are in the
+    corrected frame, so the image must get the same flip.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     want: dict[int, list[tuple[int, str, dict]]] = {}
     for n, (label, row) in enumerate(picks, start=1):
         want.setdefault(row["i"], []).append((n, label, row))
     paths = []
-    with VideoFileSource(video) as src:
+    with VideoFileSource(video, mirrored=mirrored) as src:
         last = max(want)
         for frame in src.frames():
             for n, label, row in want.get(frame.idx, []):

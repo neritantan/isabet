@@ -97,3 +97,18 @@ def face_eyes(pts: np.ndarray) -> dict[str, float | None]:
         "ear_r": ear(right),
         "iris_px": mean_valid([iris_l, iris_r]),
     }
+
+
+def eye_width_px(pts: np.ndarray) -> float | None:
+    """Mean eye width (corner p1 to p4) of both eyes from (478, >=2) pixel points.
+
+    The same corners as EAR and the iris axis use; None if no eye has a width.
+    """
+    p = _points(pts, lm.NUM_LANDMARKS)
+    if p is None:
+        return None
+    widths = []
+    for idx in (lm.LEFT_EYE_EAR, lm.RIGHT_EYE_EAR):
+        w = float(np.linalg.norm(p[idx[0]] - p[idx[3]]))
+        widths.append(w if w >= _EPS_PX else None)
+    return mean_valid(widths)

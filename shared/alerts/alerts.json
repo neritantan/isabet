@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "alerts": [
+    {"id": "YUZ_GORUNMUYOR", "phase": "kurulum", "text": "Yüzün görünmüyor. Kameraya doğru bak.", "audio": "tr/yuz_gorunmuyor.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "GOZ_GORUNMUYOR", "phase": "kurulum", "text": "Gözün görünmüyor. Elini ya da saçını gözünün önünden çek.", "audio": "tr/goz_gorunmuyor.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "SISE_GORUNMUYOR", "phase": "kurulum", "text": "Şişe görünmüyor. Şişeyi kameranın görebileceği yerde tut.", "audio": "tr/sise_gorunmuyor.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "ISIK_YETERSIZ", "phase": "kurulum", "text": "Ortam karanlık. Işığı aç.", "audio": "tr/isik_yetersiz.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "COK_YAKIN", "phase": "kurulum", "text": "Kameraya biraz fazla yakınsın, biraz geri çekil.", "audio": "tr/cok_yakin.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "COK_UZAK", "phase": "kurulum", "text": "Kameraya biraz yaklaş.", "audio": "tr/cok_uzak.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "BASI_GERIYE_YATIR", "phase": "kurulum", "text": "Başını biraz daha geriye yatır.", "audio": "tr/basi_geriye_yatir.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "BASI_COK_YATIK", "phase": "kurulum", "text": "Başını biraz öne getir.", "audio": "tr/basi_cok_yatik.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "TELEFONU_SABITLE", "phase": "kurulum", "text": "Telefonu sabit tut.", "audio": "tr/telefonu_sabitle.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "UC_GOZUN_USTUNDE_DEGIL", "phase": "nisan", "text": "Şişenin ucu gözünün tam üstünde değil.", "audio": "tr/uc_gozun_ustunde_degil.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "UC_COK_YAKIN", "phase": "nisan", "text": "Şişenin ucu gözüne çok yakın. Biraz uzaklaştır.", "audio": "tr/uc_cok_yakin.wav", "priority": 90, "cooldown_s": 2, "min_persist_ms": 100},
+    {"id": "GOZU_YAVASCA_KAPAT", "phase": "damla_sonrasi", "text": "Gözünü yavaşça kapat. Süre bitince haber vereceğim.", "audio": "tr/gozu_yavasca_kapat.wav", "priority": 60, "cooldown_s": 0, "min_persist_ms": 0},
+    {"id": "GOZU_SIKMA", "phase": "damla_sonrasi", "text": "Gözünü sıkma, hafifçe kapalı tut.", "audio": "tr/gozu_sikma.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "SURE_DOLDU", "phase": "damla_sonrasi", "text": "Süre doldu. Gözünü açabilirsin.", "audio": "tr/sure_doldu.wav", "priority": 30, "cooldown_s": 0, "min_persist_ms": 0},
+    {"id": "IKINCI_ILAC_BEKLE", "phase": "ikinci_ilac", "text": "İkinci ilaç için biraz bekle, ben haber vereceğim.", "audio": "tr/ikinci_ilac_bekle.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "IKINCI_ILAC_HAZIR", "phase": "ikinci_ilac", "text": "Şimdi ikinci ilacı damlatabilirsin.", "audio": "tr/ikinci_ilac_hazir.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300}
+  ]
+}

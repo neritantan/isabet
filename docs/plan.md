@@ -329,6 +329,7 @@ Every JSON file has a JSON Schema (under `shared/contracts/`). A JSON Schema is 
 | `shared/alerts/alerts.json` | A writes; PC and Android read | Alert id, text, audio file, priority, cooldowns | When an alert is added |
 | `model_card.json` | B writes, A reads | Next to every model file: input, output, version, sha256 | With every new model version |
 | `frames.jsonl` | A writes, B's evaluation tool reads | One line per frame: time, measures, model outputs, state, alerts | With the app version |
+| `run.json` | A writes (`isabet run`), B's evaluation tool reads | How a video was processed: versions, model, video size, rotation and mirroring, focal length and its source, timestamp source | With the app version |
 | `result.json` | A writes; the evaluation tool and the cloud service read | Session result (the fields in PDF Phase 6) and versions | With the app version |
 | `scenario.json` | A (both people) | Measurement time series + expected alerts and result | As tests are added |
 | `isabet` command | A writes, B uses | `isabet run --source file --video <path> --out-dir <folder>` | With the app version |
@@ -364,13 +365,29 @@ Two entries from `alerts.json`. The `text` object holds one spoken text per lang
 {"id": "CLOSE_EYE_GENTLY", "phase": "after_drop", "text": {"tr": "Gözünü yavaşça kapat. Süre bitince haber vereceğim.", "en": "Close your eye gently. I will tell you when the time is up."}, "audio": "close_eye_gently.wav", "priority": 60, "cooldown_s": 0, "min_persist_ms": 0}
 ```
 
-One line from `frames.jsonl` (one line per frame). The numbers match the example in §11: with a 41-pixel iris the scale is 11.7 / 41 = 0.285 mm/pixel and the distance is 1371 × 11.7 / 41 ≈ 391 mm.
+One line from `frames.jsonl` (one line per frame). The numbers match the example in §11: with a 41-pixel iris the scale is 11.7 / 41 = 0.285 mm/pixel and the distance is 1371 × 11.7 / 41 ≈ 391 mm. `eye_l` / `eye_r` are the iris centres and `blink_score_l` / `blink_score_r` MediaPipe's blink scores; `_l` / `_r` are always the person's anatomical side. With `"face": false` every face measure is null; `state` is null while no state machine runs.
+
+All pixel values (`eye_l`, `eye_r`, `tip`, `iris_px`, `mm_per_px`) are in pixels of the corrected frame: original resolution, rotation and mirror correction applied, upright; origin top-left, x right, y down. `tip` is the centre of the tip box.
 
 ```json
 {"schema_version": 1, "t_ms": 1533, "i": 92, "face": true, "ear_l": 0.29, "ear_r": 0.31, "blink": false,
  "pitch_deg": 34.2, "yaw_deg": -3.1, "roll_deg": 1.0, "iris_px": 41.0, "mm_per_px": 0.285, "dist_mm": 391,
+ "eye_l": {"x": 1012.5, "y": 498.0}, "eye_r": {"x": 868.0, "y": 501.25},
+ "blink_score_l": 0.04, "blink_score_r": 0.05,
  "tip": {"x": 812, "y": 455, "score": 0.81}, "p_drop": null, "events": [], "state": "AIMING",
  "alerts": ["TIP_NOT_OVER_EYE"]}
+```
+
+`run.json`, written once per `isabet run` next to `frames.jsonl`. `mirrored` comes from `--mirrored` (`cli`), the recording's `meta.json` (`meta`) or is null (`unknown`); when true, each frame is flipped back before MediaPipe. `f_source` is `meta`, `cli` (`--focal-px`, a real measurement), `assumed` (`--assume-focal-px`, distances unvalidated) or `none`.
+
+```json
+{"schema_version": 1, "app_version": "0.1.0", "git_commit": "dc2b37a", "rules_version": "0.2.0",
+ "started_at": "2026-12-13T20:30:00.123+03:00",
+ "model": {"name": "face_landmarker.task", "sha256": "64184e22..."},
+ "video": {"path": "/srv/isabet-data/raw/dev/dev01.mp4", "width": 1080, "height": 1920, "fps": 60.1,
+           "frames_total": 1879, "rotation_applied": 270, "mirrored": true, "mirror_source": "cli"},
+ "processing": {"width": 1080, "height": 1920}, "f_px": 1371, "f_source": "assumed",
+ "timestamps": {"source": "container", "fixes": 0}, "frames_processed": 1879, "faces_found": 1879}
 ```
 
 `result.json`: the fields from PDF Phase 6; no first or last name. The `decision` field is "yes", "no" or "unsure".

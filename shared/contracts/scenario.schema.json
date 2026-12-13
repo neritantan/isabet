@@ -31,119 +31,64 @@
       "minItems": 1,
       "items": {
         "type": "object",
+        "description": "A frames.jsonl line without schema_version, state and alerts; fields other than t_ms, i and face may be left out",
         "properties": {
           "t_ms": {
-            "type": "integer",
-            "minimum": 0
+            "$ref": "frame_log.schema.json#/properties/t_ms"
           },
           "i": {
-            "type": "integer",
-            "minimum": 0
+            "$ref": "frame_log.schema.json#/properties/i"
           },
           "face": {
-            "type": "boolean"
+            "$ref": "frame_log.schema.json#/properties/face"
           },
           "ear_l": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "minimum": 0
+            "$ref": "frame_log.schema.json#/properties/ear_l"
           },
           "ear_r": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "minimum": 0
+            "$ref": "frame_log.schema.json#/properties/ear_r"
           },
           "blink": {
-            "type": [
-              "boolean",
-              "null"
-            ]
+            "$ref": "frame_log.schema.json#/properties/blink"
           },
           "pitch_deg": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "$ref": "frame_log.schema.json#/properties/pitch_deg"
           },
           "yaw_deg": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "$ref": "frame_log.schema.json#/properties/yaw_deg"
           },
           "roll_deg": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "$ref": "frame_log.schema.json#/properties/roll_deg"
           },
           "iris_px": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "exclusiveMinimum": 0
+            "$ref": "frame_log.schema.json#/properties/iris_px"
           },
           "mm_per_px": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "exclusiveMinimum": 0
+            "$ref": "frame_log.schema.json#/properties/mm_per_px"
           },
           "dist_mm": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "exclusiveMinimum": 0
+            "$ref": "frame_log.schema.json#/properties/dist_mm"
+          },
+          "eye_l": {
+            "$ref": "frame_log.schema.json#/properties/eye_l"
+          },
+          "eye_r": {
+            "$ref": "frame_log.schema.json#/properties/eye_r"
+          },
+          "blink_score_l": {
+            "$ref": "frame_log.schema.json#/properties/blink_score_l"
+          },
+          "blink_score_r": {
+            "$ref": "frame_log.schema.json#/properties/blink_score_r"
           },
           "tip": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "x": {
-                    "type": "number"
-                  },
-                  "y": {
-                    "type": "number"
-                  },
-                  "score": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1
-                  }
-                },
-                "required": [
-                  "x",
-                  "y",
-                  "score"
-                ],
-                "additionalProperties": false
-              }
-            ]
+            "$ref": "frame_log.schema.json#/properties/tip"
           },
           "p_drop": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "minimum": 0,
-            "maximum": 1
+            "$ref": "frame_log.schema.json#/properties/p_drop"
           },
           "events": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/event"
-            }
+            "$ref": "frame_log.schema.json#/properties/events"
           }
         },
         "required": [
@@ -151,7 +96,12 @@
           "i",
           "face"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "$ref": "frame_log.schema.json#/$defs/no_face_no_measures"
+          }
+        ]
       }
     },
     "expected": {
@@ -269,33 +219,5 @@
     "frames",
     "expected"
   ],
-  "additionalProperties": false,
-  "$defs": {
-    "event": {
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "pattern": "^[A-Z][A-Z0-9_]*$"
-        },
-        "t_ms": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "p": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "minimum": 0,
-          "maximum": 1
-        }
-      },
-      "required": [
-        "kind",
-        "t_ms"
-      ],
-      "additionalProperties": false
-    }
-  }
+  "additionalProperties": false
 }

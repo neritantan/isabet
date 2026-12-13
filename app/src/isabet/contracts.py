@@ -31,10 +31,22 @@ class Box:
 
 
 @dataclass(frozen=True)
+class Point:
+    """A pixel position; frames.jsonl $defs/point."""
+
+    x: float
+    y: float
+
+
+@dataclass(frozen=True)
 class FrameMeasures:
     """Measures of one frame; the fields of the same name in a frames.jsonl line.
 
-    Without a face (face=False) the face-dependent fields are None.
+    Without a face (face=False) every other field is None (the schema enforces it).
+    Pixel quantities (eye_l/eye_r, iris_px, mm_per_px) are in pixels of the
+    full-resolution, upright video frame: origin top-left, x right, y down. If the
+    frame was processed downscaled, they are converted back before they get here.
+    _l/_r are the person's anatomical left/right, not the image side.
     """
 
     t_ms: int
@@ -49,6 +61,10 @@ class FrameMeasures:
     iris_px: float | None = None
     mm_per_px: float | None = None
     dist_mm: float | None = None
+    eye_l: Point | None = None  # left iris centre, landmark 473
+    eye_r: Point | None = None  # right iris centre, landmark 468
+    blink_score_l: float | None = None  # blink blendshape score, 0 open .. 1 closed
+    blink_score_r: float | None = None
 
 
 @dataclass(frozen=True)

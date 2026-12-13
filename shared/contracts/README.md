@@ -17,9 +17,19 @@ PR, with `[CONTRACT]` in its title.
 
 ## Recordings (`isabet record`)
 
-A recording is three files with the same base name, the recording ID, under
-`$ISABET_DATA/raw/` (data: `P07_S2_T05`) or `$ISABET_DATA/feasibility/T1|T3/`
-(`T1_P01_A30`, `T3_P01_L2_R03`):
+A recording is three files with the same base name, the recording ID, under:
+
+| ID kind | Example | Folder |
+| --- | --- | --- |
+| data | `P07_S2_T05` | `$ISABET_DATA/raw/` |
+| T1, T3 feasibility | `T1_P01_A30`, `T3_P01_L2_R03` | `$ISABET_DATA/feasibility/T1/`, `.../T3/` |
+| dev | `dev01` | `$ISABET_DATA/raw/dev/` |
+
+`dev` recordings are development clips for building and debugging the pipeline
+(e.g. `isabet record --import phone.mp4 --id dev01`). They are not part of the data
+set or the feasibility tests and are kept apart from `raw/` data recordings so that
+data tools never pick them up by accident.
+
 
 - `<ID>.avi`: MJPG video from the camera, or the original phone video
   (`<ID>.mp4`, `.mov` ...) for `source: phone_import`.

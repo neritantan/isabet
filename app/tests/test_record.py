@@ -31,6 +31,8 @@ NS_60 = 16_666_667
         ("T1_P01_A30", "T1"),
         ("T1_P12_A00", "T1"),
         ("T3_P01_L2_R03", "T3"),
+        ("dev01", "dev"),
+        ("dev99", "dev"),
     ],
 )
 def test_valid_ids(rec_id, kind):
@@ -53,6 +55,11 @@ def test_valid_ids(rec_id, kind):
         "T3_P01_K2_D03",
         "T3_P01_L2_R3",
         "T1_P01_A30_x",
+        "dev1",
+        "dev001",
+        "DEV01",
+        "dev01.mp4",
+        "dev_01",
     ],
 )
 def test_invalid_ids(rec_id):
@@ -70,6 +77,7 @@ def test_output_dirs(tmp_path):
         ids.output_dir("T3_P01_L2_R03", tmp_path)
         == tmp_path.resolve() / "feasibility" / "T3"
     )
+    assert ids.output_dir("dev01", tmp_path) == tmp_path.resolve() / "raw" / "dev"
 
 
 def test_output_dir_refuses_repo():
@@ -83,6 +91,11 @@ def test_schema_id_pattern_matches_python():
     )
     alternatives = schema["properties"]["id"]["pattern"].strip("^$()").split("|")
     assert alternatives == [p.pattern for p in ids.PATTERNS.values()]
+
+
+def test_dev_id_matches_schema():
+    m = meta(rec_id="dev01", video="dev01.mp4")
+    assert meta_errors(m) == []
 
 
 def test_cli_rejects_bad_id(capsys):

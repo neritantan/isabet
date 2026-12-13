@@ -3,8 +3,8 @@
 Selection rules (analysis rules, not app rules; "high" = at or above the
 median of that value over the frames with a face):
   straight     high mean EAR, smallest |pitch| + |yaw|
-  left_closed  smallest ear_l while ear_r is high
-  right_closed smallest ear_r while ear_l is high
+  left_closed  largest ear_r - ear_l
+  right_closed largest ear_l - ear_r
   head_back    largest pitch
   close        smallest dist_mm, or largest iris_px if dist_mm is unknown
 """
@@ -53,13 +53,11 @@ def pick_frames(rows: Sequence[dict]) -> list[tuple[str, dict]]:
         picks["straight"] = _best(
             posed, lambda r: abs(r["pitch_deg"]) + abs(r["yaw_deg"])
         )
-        med_l = _median(eyes, lambda r: r["ear_l"])
-        med_r = _median(eyes, lambda r: r["ear_r"])
         picks["left_closed"] = _best(
-            [r for r in eyes if r["ear_r"] >= med_r], lambda r: r["ear_l"]
+            eyes, lambda r: r["ear_r"] - r["ear_l"], largest=True
         )
         picks["right_closed"] = _best(
-            [r for r in eyes if r["ear_l"] >= med_l], lambda r: r["ear_r"]
+            eyes, lambda r: r["ear_l"] - r["ear_r"], largest=True
         )
     picks["head_back"] = _best(
         [r for r in rows if _has(r, "pitch_deg")],

@@ -23,8 +23,8 @@ def test_pick_frames():
     rows = [
         row(0, 0.30, 0.30, pitch=10, yaw=5),
         row(1, 0.31, 0.29, pitch=1, yaw=-1),  # straight
-        row(2, 0.05, 0.30),  # left closed
-        row(3, 0.30, 0.06),  # right closed
+        row(2, 0.05, 0.20),  # left closed: ear_r - ear_l largest
+        row(3, 0.20, 0.06),  # right closed: ear_l - ear_r largest
         row(4, 0.25, 0.25, pitch=40),  # head back
         row(5, 0.28, 0.28, yaw=8, dist=150),  # close
         row(6, None, None, face=False),
@@ -52,3 +52,13 @@ def test_no_faces_no_picks():
 def test_measures_from_row():
     m = measures_from_row(row(3, 0.2, 0.1))
     assert m.eye_l.x == 1.0 and m.eye_r is None and m.i == 3
+
+
+def test_closed_rule_ignores_both_eyes_half_closed():
+    rows = [
+        row(0, 0.30, 0.30),
+        row(1, 0.02, 0.10),  # left shut, right half closed: left_closed
+        row(2, 0.15, 0.15, pitch=40),  # both lower, no difference
+    ]
+    picks = dict(pick_frames(rows))
+    assert picks["left_closed"]["i"] == 1

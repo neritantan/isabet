@@ -1,0 +1,57 @@
+.RECIPEPREFIX = >
+SHELL := /bin/bash
+ISABET_DATA ?= /srv/isabet-data
+export ISABET_DATA
+RUN := uv run --project app
+MODEL := $(ISABET_DATA)/models/face_landmarker.task
+MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
+MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
+
+.PHONY: setup doctor fmt lint test check run-file t1-report test-data audio android record live install-phone
+
+setup:
+> uv sync --project app --locked
+> $(RUN) pre-commit install
+> test -f $(MODEL) || curl -fL -o $(MODEL) $(MODEL_URL)
+> echo "$(MODEL_SHA256)  $(MODEL)" | sha256sum -c -
+
+doctor:
+> $(RUN) isabet doctor
+
+fmt:
+> $(RUN) ruff format app tools
+
+lint:
+> $(RUN) ruff check app tools
+> $(RUN) pre-commit run check-jsonschema --all-files
+
+test:
+> $(RUN) pytest app/tests -m "not data and not live"
+
+check: lint test
+> $(RUN) isabet check-audio
+
+run-file:
+> $(RUN) isabet run --source file --video $(VIDEO) --audio log --out-dir $(ISABET_DATA)/derived
+
+t1-report:
+> $(RUN) python tools/t1_report.py $(DIR)
+
+test-data:
+> $(RUN) pytest app/tests -m data
+
+audio:
+> uv run --project app --group tts python tools/make_audio.py
+
+android:
+> mkdir -p mobile/app/src/main/assets && cp $(MODEL) mobile/app/src/main/assets/
+> cd mobile && ./gradlew :core:test :app:assembleDebug
+
+record:
+> $(RUN) isabet record --id $(ID)
+
+live:
+> $(RUN) isabet run --source camera --show --audio speaker
+
+install-phone:
+> adb install -r mobile/app/build/outputs/apk/debug/app-debug.apk

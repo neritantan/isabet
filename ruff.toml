@@ -1,0 +1,2 @@
+# docs/ altındaki Markdown dosyalarındaki kod bloklarını ruff biçimlendirmesin.
+extend-exclude = ["docs"]

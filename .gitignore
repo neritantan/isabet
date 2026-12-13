@@ -1,0 +1,27 @@
+# veri asla depoya girmez
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.jpg
+*.jpeg
+*.png
+!docs/img/**
+!mobile/app/src/main/res/**
+# model dosyaları veri klasöründe ya da OBS'de durur
+*.task
+*.ms
+*.onnx
+# ortamlar ve önbellekler
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+# Android
+mobile/.gradle/
+mobile/**/build/
+mobile/local.properties
+# gizli bilgiler
+.env
+*.keystore
+*.jks

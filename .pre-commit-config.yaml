@@ -1,0 +1,34 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=2048]
+      - id: check-json
+      - id: check-yaml
+      - id: detect-private-key
+      - id: end-of-file-fixer
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: 0.40.0
+    hooks:
+      - id: check-jsonschema
+        name: rules.json semasi
+        files: ^shared/rules/rules\.json$
+        args: [--schemafile, shared/contracts/rules.schema.json]
+      - id: check-jsonschema
+        name: alerts.json semasi
+        files: ^shared/alerts/alerts\.json$
+        args: [--schemafile, shared/contracts/alerts.schema.json]
+  - repo: local
+    hooks:
+      - id: veri-dosyasi-yasak
+        name: Video, goruntu ve model dosyasi depoya giremez
+        entry: Bu dosya /srv/isabet-data altinda durmali, depoda degil
+        language: fail
+        files: \.(mp4|avi|mkv|mov|jpg|jpeg|png|bmp|task|ms|onnx)$
+        exclude: ^(docs/img/|mobile/app/src/main/res/)

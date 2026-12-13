@@ -1,0 +1,38 @@
+[project]
+name = "isabet"
+version = "0.1.0"
+description = "Göz damlası kullanımını kamera görüntüsünden izleyen PC uygulaması"
+readme = "README.md"
+authors = [
+    { name = "Enes Ibrahim Dogan", email = "enesibrahim58@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "jsonschema>=4.26.0",
+    "mediapipe>=1.4.0",
+    "onnxruntime>=1.32.0",
+]
+
+[project.scripts]
+isabet = "isabet.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+tts = [
+    "piper-tts>=1.9.1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "data: /srv/isabet-data altındaki gerçek verilerle çalışan testler",
+    "live: kamera, hoparlör ya da telefon gerektiren testler",
+]

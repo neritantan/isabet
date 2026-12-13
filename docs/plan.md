@@ -601,6 +601,8 @@ The tool records from the webcam and stores the time of every frame. Both sides 
 - Two threads are used. A thread is a second branch running at the same time in the same program. One reads from the camera, the other writes to disk; the queue between them is a buffer, so if writing slows down, reading does not drop frames.
 - Three files are written under the same name: `P07_S2_T05.avi` (MJPG: every frame is a separate JPEG, easy to step forward and back frame by frame), `P07_S2_T05.frames.csv` (frame number and capture time) and `P07_S2_T05.meta.json` (camera, requested and actual fps, resolution, recorder, git version, date).
 - The name is validated. Data recordings: `P07_S2_T05` (PDF format). Feasibility recordings: `T1_P01_A30` (test, person, angle) and `T3_P01_L2_R03` (test, person, location, repeat). Unknown formats are rejected.
+- Recording protocol: every recording starts with the person holding their LEFT hand up for 2 s. This lets anyone check mirroring from the video itself: in a non-mirrored video the raised left hand appears on the image's right side; if it appears on the left, the video is mirrored.
+- `meta.json` carries `mirrored`: `false` for camera recordings (OpenCV frames are not mirrored); for phone imports the value given with `isabet record --import <video> --id <ID> --mirrored true|false`, or `null` (unknown) without the flag.
 - The preview opens only if there is a screen. Space starts or stops recording, `q` quits.
 - At the end of a recording a report is written: actual fps and number of dropped frames. A gap between two frames longer than 1.5 times the expected interval counts as a drop.
 - The tool writes only under `$ISABET_DATA/raw` and `$ISABET_DATA/feasibility`, never into the repo folder.

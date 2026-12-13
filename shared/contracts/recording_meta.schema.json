@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isabet.local/contracts/recording_meta.schema.json",
+  "title": "<ID>.meta.json: one recording made or imported by `isabet record`",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version; goes up on an incompatible schema change."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^(P\\d{2}_S\\d_T\\d{2}|T1_P\\d{2}_A\\d{2}|T3_P\\d{2}_L\\d_R\\d{2})$",
+      "description": "Recording ID and base name of its files: P07_S2_T05 (data), T1_P01_A30 (T1: person, head angle), T3_P01_L2_R03 (T3: person, location, repeat)"
+    },
+    "source": {
+      "enum": [
+        "camera",
+        "phone_import"
+      ]
+    },
+    "video": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_]+\\.[a-z0-9]+$",
+      "description": "File name of the video next to this file: <ID>.avi for camera recordings, <ID>.<original extension> for imports"
+    },
+    "device": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Camera device path, e.g. /dev/video10; null for an imported video"
+    },
+    "device_model": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Recording device's make and model from the video's metadata (imports), when present"
+    },
+    "codec": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Video codec of the stored file: MJPG for camera recordings, the ffprobe codec name (h264, hevc ...) for imports"
+    },
+    "width": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "description": "Frame width in pixels as decoded (display orientation for imports)"
+    },
+    "height": {
+      "type": "integer",
+      "exclusiveMinimum": 0
+    },
+    "fps_requested": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "fps asked of the camera; null for an imported video"
+    },
+    "fps_measured": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Real fps from the frame timestamps; null with fewer than two frames"
+    },
+    "frames_total": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Frames in the video file = data rows in frames.csv"
+    },
+    "frames_dropped": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Estimated lost frames: gaps longer than rules.json camera.drop_gap_factor x the median interval"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "ISO 8601 with a time zone, time of the first frame"
+    },
+    "operator": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Who made the recording"
+    },
+    "app_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+"
+    },
+    "git_commit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{7,40}(-dirty)?$",
+      "description": "Commit of the recording software; -dirty if it had uncommitted changes; null if unknown"
+    },
+    "focal_px": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Camera focal length in pixels, measured at image width focal_px_width"
+    },
+    "focal_px_width": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "description": "Image width in pixels at which focal_px was measured"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "source",
+    "video",
+    "device",
+    "codec",
+    "width",
+    "height",
+    "fps_requested",
+    "fps_measured",
+    "frames_total",
+    "frames_dropped",
+    "started_at",
+    "operator",
+    "app_version",
+    "git_commit"
+  ],
+  "dependentRequired": {
+    "focal_px": [
+      "focal_px_width"
+    ],
+    "focal_px_width": [
+      "focal_px"
+    ]
+  },
+  "additionalProperties": false
+}

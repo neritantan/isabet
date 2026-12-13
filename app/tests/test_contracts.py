@@ -28,7 +28,7 @@ def errors(name: str, instance) -> list[str]:
     return [e.message for e in validator(name).iter_errors(instance)]
 
 
-def test_six_schemas_exist():
+def test_all_schemas_exist():
     names = {p.name.removesuffix(".schema.json") for p in SCHEMAS}
     assert names == {
         "rules",
@@ -37,6 +37,7 @@ def test_six_schemas_exist():
         "frame_log",
         "session_result",
         "scenario",
+        "recording_meta",
     }
 
 

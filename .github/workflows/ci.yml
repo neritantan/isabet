@@ -6,12 +6,16 @@ on:
 jobs:
   python:
     runs-on: ubuntu-24.04
+    env:
+      ISABET_REQUIRE_MODEL: "1"   # the MediaPipe smoke test must not skip in CI
     steps:
       - uses: actions/checkout@v7
+      - run: echo "ISABET_DATA=$RUNNER_TEMP/isabet-data" >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: sudo apt-get update && sudo apt-get install -y libportaudio2 libgl1
+      - run: sudo apt-get update && sudo apt-get install -y libportaudio2 libgl1 libegl1 libgles2
       - run: uv sync --project app --locked
       - run: uv run --project app ruff check app tools
+      - run: make model
       - run: uv run --project app pytest app/tests -m "not data and not live"
   android:            # enabled when WP7 starts
     if: false

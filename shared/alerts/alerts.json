@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "alerts": [
+    {"id": "FACE_NOT_VISIBLE", "phase": "setup", "text": "Yüzün görünmüyor. Kameraya doğru bak.", "audio": "tr/face_not_visible.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "EYE_NOT_VISIBLE", "phase": "setup", "text": "Gözün görünmüyor. Elini ya da saçını gözünün önünden çek.", "audio": "tr/eye_not_visible.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "BOTTLE_NOT_VISIBLE", "phase": "setup", "text": "Şişe görünmüyor. Şişeyi kameranın görebileceği yerde tut.", "audio": "tr/bottle_not_visible.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "LOW_LIGHT", "phase": "setup", "text": "Ortam karanlık. Işığı aç.", "audio": "tr/low_light.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "TOO_CLOSE", "phase": "setup", "text": "Kameraya biraz fazla yakınsın, biraz geri çekil.", "audio": "tr/too_close.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "TOO_FAR", "phase": "setup", "text": "Kameraya biraz yaklaş.", "audio": "tr/too_far.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "TILT_HEAD_BACK", "phase": "setup", "text": "Başını biraz daha geriye yatır.", "audio": "tr/tilt_head_back.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "HEAD_TILTED_TOO_FAR", "phase": "setup", "text": "Başını biraz öne getir.", "audio": "tr/head_tilted_too_far.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "HOLD_PHONE_STEADY", "phase": "setup", "text": "Telefonu sabit tut.", "audio": "tr/hold_phone_steady.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "TIP_NOT_OVER_EYE", "phase": "aiming", "text": "Şişenin ucu gözünün tam üstünde değil.", "audio": "tr/tip_not_over_eye.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "TIP_TOO_CLOSE", "phase": "aiming", "text": "Şişenin ucu gözüne çok yakın. Biraz uzaklaştır.", "audio": "tr/tip_too_close.wav", "priority": 90, "cooldown_s": 2, "min_persist_ms": 100},
+    {"id": "CLOSE_EYE_GENTLY", "phase": "after_drop", "text": "Gözünü yavaşça kapat. Süre bitince haber vereceğim.", "audio": "tr/close_eye_gently.wav", "priority": 60, "cooldown_s": 0, "min_persist_ms": 0},
+    {"id": "DONT_SQUEEZE_EYE", "phase": "after_drop", "text": "Gözünü sıkma, hafifçe kapalı tut.", "audio": "tr/dont_squeeze_eye.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "TIME_UP", "phase": "after_drop", "text": "Süre doldu. Gözünü açabilirsin.", "audio": "tr/time_up.wav", "priority": 30, "cooldown_s": 0, "min_persist_ms": 0},
+    {"id": "WAIT_SECOND_DRUG", "phase": "second_drug", "text": "İkinci ilaç için biraz bekle, ben haber vereceğim.", "audio": "tr/wait_second_drug.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300},
+    {"id": "SECOND_DRUG_READY", "phase": "second_drug", "text": "Şimdi ikinci ilacı damlatabilirsin.", "audio": "tr/second_drug_ready.wav", "priority": 30, "cooldown_s": 4, "min_persist_ms": 300}
+  ]
+}

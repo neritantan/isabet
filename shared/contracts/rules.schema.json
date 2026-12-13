@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isabet.local/contracts/rules.schema.json",
+  "title": "rules.json: thresholds and durations",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version; goes up on an incompatible schema change."
+    },
+    "rules_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "timers_s": {
+      "type": "object",
+      "properties": {
+        "close_eye": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "second_drug_wait": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "close_eye",
+        "second_drug_wait"
+      ],
+      "additionalProperties": false
+    },
+    "measures": {
+      "type": "object",
+      "properties": {
+        "iris_diameter_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "iris_diameter_mm"
+      ],
+      "additionalProperties": false
+    },
+    "camera": {
+      "type": "object",
+      "properties": {
+        "min_fps_phone": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "min_fps_phone"
+      ],
+      "additionalProperties": false
+    },
+    "alerts": {
+      "type": "object",
+      "properties": {
+        "max_latency_ms": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "default_cooldown_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "default_min_persist_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "max_latency_ms",
+        "default_cooldown_s",
+        "default_min_persist_ms"
+      ],
+      "additionalProperties": false
+    },
+    "ear": {
+      "type": "object",
+      "properties": {
+        "closed_ratio": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1
+        }
+      },
+      "required": [
+        "closed_ratio"
+      ],
+      "additionalProperties": false
+    },
+    "head_pitch_deg": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false
+    },
+    "distance_mm": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false
+    },
+    "aim": {
+      "type": "object",
+      "properties": {
+        "tip_over_eye_tolerance_mm": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "tip_over_eye_tolerance_mm"
+      ],
+      "additionalProperties": false
+    },
+    "safety": {
+      "type": "object",
+      "properties": {
+        "redrop_prompt_enabled": {
+          "const": false,
+          "description": "Safety rule: the 'put in one more drop' alert is disabled in this version."
+        }
+      },
+      "required": [
+        "redrop_prompt_enabled"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "rules_version",
+    "timers_s",
+    "measures",
+    "camera",
+    "alerts",
+    "ear",
+    "head_pitch_deg",
+    "distance_mm",
+    "aim",
+    "safety"
+  ],
+  "additionalProperties": false
+}

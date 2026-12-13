@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isabet.local/contracts/frame_log.schema.json",
+  "title": "frames.jsonl: a single line (one frame)",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version; goes up on an incompatible schema change."
+    },
+    "t_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "i": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "face": {
+      "type": "boolean"
+    },
+    "ear_l": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "ear_r": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "blink": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "pitch_deg": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "yaw_deg": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "roll_deg": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "iris_px": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0
+    },
+    "mm_per_px": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0
+    },
+    "dist_mm": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0
+    },
+    "tip": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "score": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "score"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "p_drop": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/event"
+      }
+    },
+    "state": {
+      "enum": [
+        "CALIBRATION",
+        "SETUP",
+        "AIMING",
+        "DROP",
+        "EYE_CLOSED",
+        "RESULT",
+        "SECOND_DRUG_WAIT"
+      ]
+    },
+    "alerts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "t_ms",
+    "i",
+    "face",
+    "ear_l",
+    "ear_r",
+    "blink",
+    "pitch_deg",
+    "yaw_deg",
+    "roll_deg",
+    "iris_px",
+    "mm_per_px",
+    "dist_mm",
+    "tip",
+    "p_drop",
+    "events",
+    "state",
+    "alerts"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "event": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "t_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "kind",
+        "t_ms"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isabet.local/contracts/model_card.schema.json",
+  "title": "model_card.json: description of a model file",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version; goes up on an incompatible schema change."
+    },
+    "model": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "model_no": {
+      "enum": [
+        2,
+        3
+      ]
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "files": {
+      "type": "object",
+      "properties": {
+        "ms": {
+          "type": "string",
+          "pattern": "\\.ms$"
+        },
+        "onnx": {
+          "type": "string",
+          "pattern": "\\.onnx$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "sha256": {
+      "type": "object",
+      "properties": {
+        "ms": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "onnx": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "mindspore_lite_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "shape": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1
+        },
+        "dtype": {
+          "enum": [
+            "float32",
+            "float16",
+            "uint8",
+            "int8"
+          ]
+        },
+        "layout": {
+          "enum": [
+            "NCHW",
+            "NHWC"
+          ]
+        },
+        "color": {
+          "enum": [
+            "RGB",
+            "BGR"
+          ]
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "resize": {
+          "enum": [
+            "letterbox",
+            "stretch",
+            "crop"
+          ]
+        }
+      },
+      "required": [
+        "shape",
+        "dtype",
+        "layout",
+        "color",
+        "range",
+        "resize"
+      ],
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "minLength": 1
+        },
+        "classes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "coords": {
+          "enum": [
+            "input_pixels",
+            "normalized"
+          ]
+        }
+      },
+      "required": [
+        "format",
+        "classes"
+      ],
+      "additionalProperties": false
+    },
+    "postprocess": {
+      "type": "object",
+      "properties": {
+        "score_min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "nms_iou": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "model",
+    "model_no",
+    "version",
+    "files",
+    "sha256",
+    "mindspore_lite_version",
+    "input",
+    "output"
+  ],
+  "additionalProperties": false
+}

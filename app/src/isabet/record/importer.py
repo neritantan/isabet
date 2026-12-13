@@ -137,6 +137,7 @@ def import_video(
     rec_id: str,
     *,
     operator: str,
+    mirrored: bool | None = None,
     focal_px: float | None = None,
     focal_px_width: int | None = None,
 ) -> int:
@@ -163,6 +164,7 @@ def import_video(
         device=None,
         codec=info.codec,
         size=(info.width, info.height),
+        mirrored=mirrored,
         fps_requested=None,
         started_at=started_at_from(info.creation_time, video),
         operator=operator,

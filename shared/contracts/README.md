@@ -26,6 +26,21 @@ A recording is three files with the same base name, the recording ID, under
   video file, so readers need not guess the extension.
 - `<ID>.frames.csv`: one row per frame of the video file, in order.
 
+### mirrored
+
+`mirrored` in meta.json says whether the image is flipped left to right:
+
+- `false`: not mirrored. Camera recordings always write `false` (OpenCV
+  frames are not mirrored).
+- `true`: mirrored, e.g. a phone front camera with selfie mirroring on.
+- `null`: unknown. An import writes `null` unless it is given
+  `isabet record --import <video> --id <ID> --mirrored true|false`.
+
+Code that needs left and right (which eye is which) must not guess when it is
+`null`. Every recording starts with the left hand raised and a paper reading
+"ISABET" held to the camera (docs/plan.md, WP2 recording protocol), so the value
+can be checked from the video: if the text reads backwards, the video is mirrored.
+
 ### frames.csv
 
 ```csv

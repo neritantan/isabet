@@ -179,6 +179,7 @@ def finalize(
     device: str | None,
     codec: str,
     size: tuple[int, int],
+    mirrored: bool | None,
     fps_requested: float | None,
     started_at: str,
     operator: str,
@@ -197,6 +198,7 @@ def finalize(
         codec=codec,
         width=size[0],
         height=size[1],
+        mirrored=mirrored,
         fps_requested=fps_requested,
         timing=timing,
         started_at=started_at,
@@ -322,6 +324,7 @@ def record_camera(opts: RecordOptions, source_factory: Callable[[], object]) -> 
         device=opts.device,
         codec="MJPG",
         size=(info.width, info.height),
+        mirrored=False,  # OpenCV frames are never mirrored
         fps_requested=opts.fps,
         started_at=started_at or meta_mod.now_iso(),
         operator=opts.operator,

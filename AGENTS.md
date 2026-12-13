@@ -23,6 +23,7 @@ It watches eye drop use from a camera feed and guides the user by voice. Full pl
 11. Never write secret keys, passwords or tokens to files; .env never enters the repo.
 12. All repository content is in English; only alert texts carry translations.
     Commit messages, branch names, PR titles and bodies are English too.
+13. Agents never force-push.
 
 ## Commands
 make setup · make doctor · make check · make test · make run-file VIDEO=<path> · make t1-report DIR=<folder>

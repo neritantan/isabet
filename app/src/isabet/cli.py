@@ -53,6 +53,19 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_check_audio(_args: argparse.Namespace) -> int:
+    from isabet.audio_files import audio_problems
+
+    problems = audio_problems()
+    for line in problems:
+        print(f"[MISSING] {line}")
+    if problems:
+        print("Run `make audio` to generate the draft audio files.")
+        return 1
+    print("All alert audio files OK.")
+    return 0
+
+
 def cmd_not_implemented(args: argparse.Namespace) -> int:
     print(f"isabet {args.command}: not implemented yet")
     return 1
@@ -62,13 +75,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="isabet", description="Isabet PC app")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    from isabet import record
+
     sub.add_parser("doctor", help="check the environment").set_defaults(func=cmd_doctor)
-    for name, help_text in (
-        ("run", "run the pipeline (placeholder)"),
-        ("record", "recording tool (placeholder)"),
-        ("check-audio", "check alert audio files (placeholder)"),
-    ):
-        sub.add_parser(name, help=help_text).set_defaults(func=cmd_not_implemented)
+    rec = sub.add_parser(
+        "record", help="record from the camera or import a phone video"
+    )
+    record.add_arguments(rec)
+    rec.set_defaults(func=record.cmd_record)
+    sub.add_parser("check-audio", help="check alert audio files").set_defaults(
+        func=cmd_check_audio
+    )
+    sub.add_parser("run", help="run the pipeline (placeholder)").set_defaults(
+        func=cmd_not_implemented
+    )
     return parser
 
 

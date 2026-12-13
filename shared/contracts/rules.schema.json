@@ -55,10 +55,16 @@
         "min_fps_phone": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "drop_gap_factor": {
+          "type": "number",
+          "minimum": 1,
+          "description": "A gap between two frames longer than this many times the expected interval counts as a dropped frame (recorder report, meta.json frames_dropped)"
         }
       },
       "required": [
-        "min_fps_phone"
+        "min_fps_phone",
+        "drop_gap_factor"
       ],
       "additionalProperties": false
     },

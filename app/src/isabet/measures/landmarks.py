@@ -38,3 +38,9 @@ def to_pixels(normalized: np.ndarray, width: int, height: int) -> np.ndarray:
     """
     pts = np.asarray(normalized, dtype=np.float64)
     return pts[:, :2] * np.array([width, height], dtype=np.float64)
+
+
+# Blendshape names of the blink scores. MediaPipe names them after the
+# subject's side (eyeBlinkLeft = the person's left eye) in an un-mirrored image.
+LEFT_BLINK = "eyeBlinkLeft"
+RIGHT_BLINK = "eyeBlinkRight"

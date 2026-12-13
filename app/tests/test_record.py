@@ -163,6 +163,7 @@ def meta(**over):
         "codec": "MJPG",
         "width": 1920,
         "height": 1080,
+        "mirrored": False,
         "fps_requested": 60.0,
         "timing": analyze(stamps(120, skip={50}), GAP),
         "started_at": now_iso(),
@@ -185,10 +186,25 @@ def test_import_meta_matches_schema():
         device=None,
         device_model="samsung SM-G991B",
         codec="hevc",
+        mirrored=None,
         fps_requested=None,
     )
     assert meta_errors(m) == []
+    assert m["mirrored"] is None
     assert m["device_model"] == "samsung SM-G991B"
+
+
+@pytest.mark.parametrize("mirrored", [True, False, None])
+def test_mirrored_values_match_schema(mirrored):
+    m = meta(mirrored=mirrored)
+    assert meta_errors(m) == []
+    assert m["mirrored"] is mirrored
+
+
+def test_mirrored_is_required():
+    m = meta()
+    del m["mirrored"]
+    assert meta_errors(m)
 
 
 def test_device_model_left_out_when_unknown():
@@ -244,6 +260,8 @@ def test_focal_px_needs_its_width():
         {"extra": 1},
         {"video": "../x.avi"},
         {"device_model": ""},
+        {"mirrored": "true"},
+        {"mirrored": 1},
     ],
     ids=lambda d: next(iter(d)),
 )
@@ -297,6 +315,7 @@ def test_recorder_writes_avi_csv_meta(tmp_path):
         device="/dev/video0",
         codec="MJPG",
         size=size,
+        mirrored=False,
         fps_requested=60.0,
         started_at=now_iso(),
         operator="tester",
@@ -309,6 +328,7 @@ def test_recorder_writes_avi_csv_meta(tmp_path):
     assert m["frames_total"] == 30
     assert m["video"] == "P07_S2_T05.avi"
     assert "device_model" not in m
+    assert m["mirrored"] is False
 
 
 def test_recorder_reports_writer_failure(tmp_path):
@@ -364,6 +384,7 @@ def test_import_synthetic_video(tmp_path, monkeypatch):
     m = json.loads((out / "T1_P01_A30.meta.json").read_text())
     assert (m["video"], m["device"]) == ("T1_P01_A30.mp4", None)
     assert m["device_model"] == "TestMaker TestPhone"
+    assert m["mirrored"] is None  # no --mirrored: unknown
     assert meta_errors(m) == []
     assert (m["source"], m["width"], m["height"], m["frames_total"]) == (
         "phone_import",
@@ -377,6 +398,17 @@ def test_import_synthetic_video(tmp_path, monkeypatch):
     assert len(rows) == 31 and rows[1] == ["0", "0"]
     # A second import under the same ID is refused.
     assert main(["record", "--id", "T1_P01_A30", "--import", str(src)]) == 1
+
+    for rec_id, flag in (("T1_P01_A45", "true"), ("T1_P01_A60", "false")):
+        args = ["record", "--id", rec_id, "--import", str(src), "--mirrored", flag]
+        assert main(args) == 0
+        m = json.loads((out / f"{rec_id}.meta.json").read_text())
+        assert m["mirrored"] is (flag == "true")
+
+
+def test_cli_mirrored_needs_import(capsys):
+    assert main(["record", "--id", "P07_S2_T05", "--mirrored", "true"]) == 2
+    assert "--mirrored goes with --import" in capsys.readouterr().out
 
 
 # --- audio ----------------------------------------------------------------------

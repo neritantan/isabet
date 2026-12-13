@@ -54,6 +54,12 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
         metavar="VIDEO",
         help="import a phone video instead of recording from the camera",
     )
+    p.add_argument(
+        "--mirrored",
+        choices=("true", "false"),
+        help="with --import: is the video horizontally mirrored (selfie mirroring)?"
+        " Left out: unknown (null). Camera recordings are always false.",
+    )
 
 
 def cmd_record(args: argparse.Namespace) -> int:
@@ -65,6 +71,9 @@ def cmd_record(args: argparse.Namespace) -> int:
     if (args.focal_px is None) != (args.focal_px_width is None):
         print("--focal-px and --focal-px-width go together")
         return 2
+    if args.mirrored is not None and args.import_video is None:
+        print("--mirrored goes with --import; camera recordings are never mirrored")
+        return 2
 
     if args.import_video is not None:
         from isabet.record.importer import import_video
@@ -73,6 +82,7 @@ def cmd_record(args: argparse.Namespace) -> int:
             args.import_video,
             args.rec_id,
             operator=args.operator,
+            mirrored=None if args.mirrored is None else args.mirrored == "true",
             focal_px=args.focal_px,
             focal_px_width=args.focal_px_width,
         )

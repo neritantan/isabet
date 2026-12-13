@@ -51,6 +51,13 @@
       "type": "integer",
       "exclusiveMinimum": 0
     },
+    "mirrored": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "true = the image is horizontally mirrored (e.g. phone selfie mirroring); false = not mirrored (camera recordings: OpenCV frames are not mirrored); null = unknown (import without --mirrored)"
+    },
     "fps_requested": {
       "type": [
         "number",
@@ -120,6 +127,7 @@
     "codec",
     "width",
     "height",
+    "mirrored",
     "fps_requested",
     "fps_measured",
     "frames_total",

@@ -67,6 +67,7 @@ def build_meta(
     codec: str,
     width: int,
     height: int,
+    mirrored: bool | None,
     fps_requested: float | None,
     timing: TimingReport,
     started_at: str,
@@ -84,6 +85,7 @@ def build_meta(
         "codec": codec,
         "width": width,
         "height": height,
+        "mirrored": mirrored,
         "fps_requested": fps_requested,
         "fps_measured": (
             None if timing.fps_measured is None else round(timing.fps_measured, 3)

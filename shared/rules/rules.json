@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "rules_version": "0.1.0",
+  "language": "tr",
+  "timers_s": {
+    "close_eye": 120,
+    "second_drug_wait": 300
+  },
+  "measures": {
+    "iris_diameter_mm": 11.7
+  },
+  "camera": {
+    "min_fps_phone": 15
+  },
+  "alerts": {
+    "max_latency_ms": 500,
+    "default_cooldown_s": 4,
+    "default_min_persist_ms": 300
+  },
+  "ear": {
+    "closed_ratio": 0.6
+  },
+  "head_pitch_deg": {
+    "min": 20,
+    "max": 60
+  },
+  "distance_mm": {
+    "min": 250,
+    "max": 600
+  },
+  "aim": {
+    "tip_over_eye_tolerance_mm": 5
+  },
+  "safety": {
+    "redrop_prompt_enabled": false
+  }
+}

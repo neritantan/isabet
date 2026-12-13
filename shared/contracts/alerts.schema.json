@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isabet.local/contracts/alerts.schema.json",
+  "title": "alerts.json: alert catalogue",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version; goes up on an incompatible schema change."
+    },
+    "alerts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "phase": {
+            "enum": [
+              "setup",
+              "aiming",
+              "after_drop",
+              "second_drug"
+            ]
+          },
+          "text": {
+            "type": "object",
+            "description": "Spoken text per language (ISO 639-1). Adjustable durations are never written into it. Must never say 'one more drop' (Turkish: 'damla daha').",
+            "required": [
+              "tr",
+              "en"
+            ],
+            "propertyNames": {
+              "pattern": "^[a-z]{2}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "anyOf": [
+                  {
+                    "pattern": "[Dd][Aa][Mm][Ll][Aa] [Dd][Aa][Hh][Aa]"
+                  },
+                  {
+                    "pattern": "[Oo][Nn][Ee] [Mm][Oo][Rr][Ee] [Dd][Rr][Oo][Pp]"
+                  }
+                ]
+              }
+            }
+          },
+          "audio": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+\\.wav$",
+            "description": "File name under shared/audio/<language>/; equals the id in lowercase + .wav"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "cooldown_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "min_persist_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "phase",
+          "text",
+          "audio",
+          "priority",
+          "cooldown_s",
+          "min_persist_ms"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "alerts"
+  ],
+  "additionalProperties": false
+}

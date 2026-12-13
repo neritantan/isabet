@@ -21,8 +21,8 @@ It watches eye drop use from a camera feed and guides the user by voice. Full pl
 10. tests/test_safety.py is never deleted or loosened: when the result is uncertain,
     the "put in one more drop" alert must never be produced.
 11. Never write secret keys, passwords or tokens to files; .env never enters the repo.
-12. Everything that goes to GitHub is in English: commit messages, branch names, PR titles and bodies,
-    comments, code, docs. Only the spoken alert texts in shared/alerts/alerts.json are Turkish.
+12. All repository content is in English; only alert texts carry translations.
+    Commit messages, branch names, PR titles and bodies are English too.
 
 ## Commands
 make setup · make doctor · make check · make test · make run-file VIDEO=<path> · make t1-report DIR=<folder>

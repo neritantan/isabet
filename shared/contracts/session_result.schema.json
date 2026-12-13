@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isabet.local/contracts/session_result.schema.json",
+  "title": "result.json: session result (no first or last name)",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version; goes up on an incompatible schema change."
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "eye": {
+      "enum": [
+        "left",
+        "right"
+      ]
+    },
+    "entered_eye": {
+      "type": "object",
+      "properties": {
+        "p": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "decision": {
+          "enum": [
+            "yes",
+            "no",
+            "unsure"
+          ]
+        }
+      },
+      "required": [
+        "p",
+        "decision"
+      ],
+      "additionalProperties": false
+    },
+    "tip_contact": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "drop_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "eye_closed_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "null: could not be measured"
+    },
+    "app_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "rules_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "git_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$"
+    }
+  },
+  "required": [
+    "schema_version",
+    "started_at",
+    "eye",
+    "entered_eye",
+    "tip_contact",
+    "drop_count",
+    "eye_closed_s",
+    "app_version",
+    "rules_version",
+    "models"
+  ],
+  "additionalProperties": false
+}

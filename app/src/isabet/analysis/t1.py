@@ -7,8 +7,11 @@ with synthetic tables. Per-frame values come from `isabet run` outputs
 A frame's iris is **valid** when (analysis parameters, not app rules):
   - a face was found and iris_px is known;
   - iris diameter / eye width is in [ratio_min, ratio_max];
-  - it is not a jump: |iris_px - previous iris_px| / previous iris_px
-    <= jump_max, where previous is the frame just before, if it had an iris.
+  - it is not a jump: |iris_px - m| / m <= jump_max, where m is the median
+    iris_px of the earlier frames in the last jump_window_s seconds (by t_ms).
+    A fixed time window makes the test independent of the frame rate, and a
+    slow real movement (the median follows it) is not a jump. Frames with no
+    earlier iris in the window are not tested.
 FaceLandmarker returns iris points whenever it finds a face, so "iris found"
 equals "face found"; validity is what separates good iris measures from bad.
 """
@@ -19,6 +22,7 @@ import csv
 import math
 import re
 import statistics
+from collections import deque
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,7 +52,8 @@ class Params:
 
     ratio_min: float = 0.30  # [Tahmin]
     ratio_max: float = 0.55  # [Tahmin]
-    jump_max: float = 0.10  # [Tahmin] relative iris change between frames
+    jump_max: float = 0.10  # [Tahmin] relative deviation from the window median
+    jump_window_s: float = 0.5  # [Tahmin] length of that window
     pass_ratio: float = 0.95  # PDF: more than 95% of frames
     target_min_deg: float = 20.0  # default: rules.json head_pitch_deg.min
     target_max_deg: float = 60.0  # default: rules.json head_pitch_deg.max
@@ -92,18 +97,21 @@ def frame_rows(lines: Sequence[dict], landmarks: np.ndarray) -> list[dict]:
 def mark(rows: Sequence[dict], p: Params) -> list[dict]:
     """Adds ratio_ok, jump and valid to copies of the rows."""
     out = []
-    prev_iris = None
+    window_ms = p.jump_window_s * 1000
+    recent: deque[tuple[int, float]] = deque()  # (t_ms, iris_px) of earlier frames
     for r in rows:
         iris = r["iris_px"]
+        while recent and recent[0][0] < r["t_ms"] - window_ms:
+            recent.popleft()
         ratio_ok = r["ratio"] is not None and p.ratio_min <= r["ratio"] <= p.ratio_max
-        jump = (
-            iris is not None
-            and prev_iris is not None
-            and abs(iris - prev_iris) / prev_iris > p.jump_max
-        )
+        jump = False
+        if iris is not None and recent:
+            m = statistics.median(v for _, v in recent)
+            jump = abs(iris - m) / m > p.jump_max
         valid = bool(r["face"] and iris is not None and ratio_ok and not jump)
         out.append({**r, "ratio_ok": ratio_ok, "jump": jump, "valid": valid})
-        prev_iris = iris
+        if iris is not None:
+            recent.append((r["t_ms"], iris))
     return out
 
 
@@ -220,7 +228,8 @@ def render_markdown(
         "| Parameter | Value | Source |",
         "| --- | --- | --- |",
         f"| iris / eye width ratio | {p.ratio_min:g}–{p.ratio_max:g} | [Tahmin] |",
-        f"| max frame-to-frame iris change | {p.jump_max:.0%} | [Tahmin] |",
+        f"| jump: max deviation from the window median | {p.jump_max:.0%} | [Tahmin] |",
+        f"| jump: median window | {p.jump_window_s:g} s | [Tahmin] |",
         f"| pass line (valid iris frames) | > {p.pass_ratio:.0%} | PDF |",
         (
             f"| target angle range | {p.target_min_deg:g}–{p.target_max_deg:g}° "
@@ -264,12 +273,15 @@ def render_markdown(
         (
             "- The labelled angle is measured independently of MediaPipe (inclinometer "
             "on the head). MediaPipe's pitch is relative to the camera, so "
-            '"pitch − label" is meaningful only if the camera was level.'
+            '"pitch − label" is meaningful only if the camera was level. '
+            "Protocol: the phone stands upright on a tripod (tilt 0°)."
         ),
         (
             "- Valid iris: face found, iris diameter / eye width inside the range "
-            "above, and no jump (relative change from the previous frame above the "
-            "limit). FaceLandmarker returns iris points whenever it finds a face, so "
+            "above, and no jump: the iris diameter deviates from the median of the "
+            "earlier frames in the window above by more than the limit (a time "
+            "window, so independent of fps). FaceLandmarker returns iris points "
+            "whenever it finds a face, so "
             '"iris found" alone would equal "face found".'
         ),
         "- Iris std/mean is over all frames with a face, jumps included.",

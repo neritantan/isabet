@@ -37,6 +37,7 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--ratio-min", type=float, default=d.ratio_min)
     ap.add_argument("--ratio-max", type=float, default=d.ratio_max)
     ap.add_argument("--jump-max", type=float, default=d.jump_max)
+    ap.add_argument("--jump-window-s", type=float, default=d.jump_window_s)
     ap.add_argument("--pass-ratio", type=float, default=d.pass_ratio)
     ap.add_argument("--target-min-deg", type=float, default=d.target_min_deg)
     ap.add_argument("--target-max-deg", type=float, default=d.target_max_deg)
@@ -99,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         ratio_min=a.ratio_min,
         ratio_max=a.ratio_max,
         jump_max=a.jump_max,
+        jump_window_s=a.jump_window_s,
         pass_ratio=a.pass_ratio,
         target_min_deg=a.target_min_deg,
         target_max_deg=a.target_max_deg,

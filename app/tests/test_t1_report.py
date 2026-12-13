@@ -42,48 +42,69 @@ def test_parse_id(stem, expected):
     assert t1.parse_id(stem) == expected
 
 
-def test_mark_ratio_and_jumps():
-    rows = [
-        row(0, iris=12.0),  # valid
-        row(1, iris=12.5),  # +4%: valid
-        row(2, iris=15.0),  # +20%: jump
-        row(3, iris=15.2),  # +1.3% from the jump frame: valid
-        row(4, iris=20.0),  # ratio 0.67 and +32%: both bad
-        row(5, face=False),  # no face
-        row(6, iris=12.0),  # previous had no iris: no jump check
-        row(7, iris=7.5),  # ratio 0.25 and -37.5%
-    ]
-    m = t1.mark(rows, P)
-    assert [r["jump"] for r in m] == [
-        False,
-        False,
-        True,
-        False,
-        True,
-        False,
-        False,
-        True,
-    ]
-    assert [r["ratio_ok"] for r in m] == [
-        True,
-        True,
-        True,
-        True,
-        False,
-        False,
-        True,
-        False,
-    ]
-    assert [r["valid"] for r in m] == [
-        True,
-        True,
-        False,
-        True,
-        False,
-        False,
-        True,
-        False,
-    ]
+def _series(values, step_ms=33):
+    """Rows with face and the given iris values, one every step_ms."""
+    rows = []
+    for k, v in enumerate(values):
+        r = row(k, iris=v, eye_w=v / 0.4 if v else 30.0, face=v is not None)
+        r["t_ms"] = k * step_ms
+        rows.append(r)
+    return rows
+
+
+def test_ratio_range():
+    m = t1.mark([row(0, iris=12.0), row(1, iris=20.0), row(2, iris=7.5)], P)
+    assert [r["ratio_ok"] for r in m] == [True, False, False]  # 0.4, 0.67, 0.25
+    assert [r["valid"] for r in m] == [True, False, False]
+
+
+def test_jump_against_window_median():
+    values = [12.0] * 20 + [14.0, 12.0, 12.5]  # +16.7% spike, back, +4.2%
+    m = t1.mark(_series(values), P)
+    assert [r["jump"] for r in m] == [False] * 20 + [True, False, False]
+    assert m[20]["valid"] is False and m[21]["valid"] is True
+
+
+def test_first_frame_and_gaps_are_not_tested():
+    # 1 s without a face empties the 0.5 s window: the next iris is not tested.
+    values = [12.0] * 5 + [None] * 30 + [20.0, 20.2]
+    m = t1.mark(_series(values), P)
+    assert not any(r["jump"] for r in m)
+    assert m[0]["jump"] is False
+
+
+def test_slow_real_movement_is_not_a_jump():
+    # Head moving towards the camera: iris grows 0.8% per frame at 30 fps,
+    # about 25% over a second, but never 10% off the last 0.5 s median.
+    values = [12.0 * 1.008**k for k in range(60)]
+    m = t1.mark(_series(values), P)
+    assert not any(r["jump"] for r in m)
+    assert values[-1] / values[0] > 1.5
+
+
+def test_jump_rule_is_independent_of_the_frame_rate():
+    # The same physical signal: iris steps up 20% at t = 1000 ms.
+    def run(fps):
+        step = 1000 / fps
+        n = int(2000 / step)
+        values = [12.0 if k * step < 1000 else 14.4 for k in range(n)]
+        rows = _series(values, step_ms=step)
+        return [r["t_ms"] for r in t1.mark(rows, P) if r["jump"]]
+
+    j30, j60 = run(30), run(60)
+    assert j30 and j60
+    assert abs(j30[0] - j60[0]) < 34  # both start at the step
+    span30, span60 = j30[-1] - j30[0], j60[-1] - j60[0]
+    assert abs(span30 - span60) < 34  # until the median catches up, in time
+
+
+def test_jump_window_is_a_parameter():
+    values = [12.0] * 10 + [13.5] * 3  # +12.5%
+    short = t1.mark(_series(values), t1.Params(jump_window_s=0.04))
+    long = t1.mark(_series(values), P)
+    # 40 ms ~ one frame: only the first 13.5 differs from its window.
+    assert [r["jump"] for r in short[10:]] == [True, False, False]
+    assert [r["jump"] for r in long[10:]] == [True, True, True]
 
 
 def test_summarize():
@@ -272,10 +293,16 @@ def test_cli_options_change_the_parameters(tmp_path):
             "0.7",
             "--pass-ratio",
             "0.9",
+            "--jump-max",
+            "0.2",
+            "--jump-window-s",
+            "1.5",
         ]
     )
     text = md.read_text()
     assert "**Result: PASS**" in text and "0.3–0.7 | [Tahmin]" in text
+    assert "window median | 20% | [Tahmin]" in text
+    assert "median window | 1.5 s | [Tahmin]" in text
 
 
 def test_cli_empty_folder(tmp_path):

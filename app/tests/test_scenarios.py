@@ -28,7 +28,7 @@ def first(out, state):
 
 
 def test_there_are_scenarios():
-    assert len(FILES) >= 12
+    assert len(FILES) >= 13
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -165,3 +165,12 @@ def test_tip_aside_below_not_too_close():
     assert t["TIP_NOT_OVER_EYE"] < near  # aside and below: not over the eye
     assert t["TIP_TOO_CLOSE"] >= near  # only once just below the eye
     assert got.count("TIP_TOO_CLOSE") == 1
+
+
+def test_squint_baseline_squeeze():
+    sc = load(FOLDER / "squint_baseline_squeeze.json")
+    o = sc["expected"]
+    squeeze = [a["t_ms"] for a in o["alerts"] if a["id"] == "DONT_SQUEEZE_EYE"]
+    assert squeeze
+    first_high = next(f["t_ms"] for f in sc["frames"] if f.get("squint_score_l") == 0.7)
+    assert min(squeeze) >= first_high  # 0.55 alone never raised it

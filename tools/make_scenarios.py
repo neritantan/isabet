@@ -202,6 +202,25 @@ def scenarios() -> dict[str, tuple[str, dict, Builder]]:
         .aim(2000, tip=tip_above(mm=-60.0, aside_mm=90.0))
         .aim(800, tip=tip_above(mm=-5.0)),
     )
+    s["squint_baseline_squeeze"] = (
+        (
+            "Squint 0.45 while calibrating: threshold 0.45 + squeeze.margin. With "
+            "the eye closed, squint 0.55 (above the fixed squint_score_min, normal "
+            "for this person) gives no alert; 0.7 gives DONT_SQUEEZE_EYE."
+        ),
+        {},
+        Builder()
+        .add(
+            1200, lambda: face(pitch=STRAIGHT, squint_score_l=0.45, squint_score_r=0.45)
+        )
+        .wait_for_bottle()
+        .aim()
+        .event("DROP", 0.9)
+        .drop_window()
+        .add(1000, lambda: face(ear=CLOSED_EAR, squint_score_l=0.55))
+        .add(1500, lambda: face(ear=CLOSED_EAR, squint_score_l=0.7))
+        .add(500, face),
+    )
     s["tip_too_close_interrupts"] = (
         (
             "BOTTLE_NOT_VISIBLE is playing when the tip appears 3 mm above the eye: "

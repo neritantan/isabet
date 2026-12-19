@@ -13,7 +13,9 @@ Writes frames.jsonl, run.json and result.json like file mode, into --out-dir
 or $ISABET_DATA/derived/live_<YYYYmmdd_HHMMSS>/, however the run stops; why it
 stopped goes to run.json `stop` and the console (STOP_REASONS). Unless
 --no-save-video, the same folder gets raw.mp4 (the camera frames as received,
-upright) and annotated.mp4 (the window image), H.264; frame k of each is line k
+upright; H.264 crf 18 yuv444p so the small tip band keeps its colour, for
+diagnosis: plays in ffmpeg/VLC/OpenCV, not in most browsers) and annotated.mp4
+(the window image; crf 23 yuv420p, plays anywhere); frame k of each is line k
 of frames.jsonl unless the console reports dropped frames.
 """
 
@@ -36,7 +38,11 @@ from isabet.contracts import Event, Frame, TipDetector
 from isabet.guidance.alerts import Started
 from isabet.guidance.rules import load_rules_override
 from isabet.io.video_file import VideoInfo
-from isabet.io.video_writer import RecordingReport, RecordingWriter
+from isabet.io.video_writer import (
+    DIAGNOSIS_QUALITY,
+    RecordingReport,
+    RecordingWriter,
+)
 from isabet.io.window import NO_KEY
 from isabet.measures import landmarks as lm
 from isabet.paths import data_dir, load_rules
@@ -327,7 +333,13 @@ def run_live(
             if save_video:  # in the try: a writer that cannot start is an error
                 rec_fps = info.fps_reported or 30.0
                 ann_h = round(info.height * DISPLAY_WIDTH / info.width)
-                raw_w = recorder(out_dir / "raw", info.width, info.height, rec_fps)
+                raw_w = recorder(
+                    out_dir / "raw",
+                    info.width,
+                    info.height,
+                    rec_fps,
+                    quality=DIAGNOSIS_QUALITY,
+                )
                 writers.append(raw_w)
                 ann_w = recorder(out_dir / "annotated", DISPLAY_WIDTH, ann_h, rec_fps)
                 writers.append(ann_w)

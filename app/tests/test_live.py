@@ -15,7 +15,7 @@ from isabet.contracts import Box, Frame
 from isabet.guidance.alerts import Started
 from isabet.io.audio import SpeakerAudio, read_wav
 from isabet.io.camera import CameraInfo
-from isabet.io.video_writer import RecordingReport
+from isabet.io.video_writer import DIAGNOSIS_QUALITY, RecordingReport
 from isabet.io.window import NO_KEY, has_display
 from isabet.live import (
     KEY_SPACE,
@@ -113,7 +113,8 @@ class FakeRecorder:
     codec = "h264"
     dropped = 0
 
-    def __init__(self, stem, width, height, fps):
+    def __init__(self, stem, width, height, fps, quality=None):
+        self.quality = quality
         self.stem, self.size, self.fps = stem, (width, height), fps
         self.path = stem.with_suffix(".mp4")
         self.images = []
@@ -242,6 +243,13 @@ def test_saves_raw_and_annotated_video_by_default(tmp_path, model):
     assert any(x.startswith("saved raw.mp4: 5 frames") for x in logs)
 
 
+def test_raw_video_keeps_full_colour_annotated_plays_anywhere(tmp_path, model):
+    _run(tmp_path, model, FakeCamera(n=2))
+    raw, ann = FakeRecorder.made
+    assert raw.quality == DIAGNOSIS_QUALITY  # crf 18, yuv444p: the tip band
+    assert ann.quality is None  # the writer's default: crf 23, yuv420p
+
+
 def test_no_save_video(tmp_path, model):
     summary, _out, _lines = _run(tmp_path, model, save_video=False)
     assert FakeRecorder.made == [] and summary.videos == []
@@ -319,7 +327,7 @@ class ExplodingCloseRecorder(FakeRecorder):
 def test_one_failing_close_does_not_stop_the_others(tmp_path, model):
     made = []
 
-    def recorder(stem, *a):
+    def recorder(stem, *a, **kw):
         cls = ExplodingCloseRecorder if stem.name == "raw" else FakeRecorder
         made.append(cls(stem, *a))
         return made[-1]
@@ -345,7 +353,7 @@ def test_writers_are_closed_when_the_run_breaks(tmp_path, model, how):
 
 
 def test_a_writer_that_cannot_start_is_an_error(tmp_path, model):
-    def recorder(stem, *a):
+    def recorder(stem, *a, **kw):
         if stem.name == "annotated":
             raise OSError("no space left")
         return FakeRecorder(stem, *a)

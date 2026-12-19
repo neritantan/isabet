@@ -72,9 +72,22 @@ def to_h264(src: Path, dst: Path) -> None:
 
 
 # libx264 settings for live recordings: fast enough for 1080x1920 at 30 fps on
-# a few cores, about visually lossless for review (lower crf = bigger, better).
+# a few cores (lower crf = bigger, better).
 H264_PRESET = "veryfast"
-H264_CRF = 23
+
+
+@dataclass(frozen=True)
+class H264Quality:
+    crf: int = 23
+    pix_fmt: str = "yuv420p"  # yuv420p plays in browsers and phones
+
+
+# The annotated video is for watching: small, plays anywhere.
+REVIEW_QUALITY = H264Quality()
+# The raw video is for diagnosis: small colour details such as the tip band
+# must survive, so full chroma (4:4:4) and a lower crf. It plays in ffmpeg,
+# VLC and OpenCV, not in most browsers.
+DIAGNOSIS_QUALITY = H264Quality(crf=18, pix_fmt="yuv444p")
 
 
 class _Backend(Protocol):
@@ -90,7 +103,14 @@ class _FfmpegH264:
 
     codec = "h264"
 
-    def __init__(self, path: Path, width: int, height: int, fps: float) -> None:
+    def __init__(
+        self,
+        path: Path,
+        width: int,
+        height: int,
+        fps: float,
+        quality: H264Quality = REVIEW_QUALITY,
+    ) -> None:
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg is None:
             raise OSError("ffmpeg not found")
@@ -99,8 +119,9 @@ class _FfmpegH264:
                 ffmpeg, "-y", "-loglevel", "error",
                 "-f", "rawvideo", "-pix_fmt", "bgr24",
                 "-s", f"{width}x{height}", "-r", f"{fps:g}", "-i", "-",
-                "-c:v", "libx264", "-preset", H264_PRESET, "-crf", str(H264_CRF),
-                "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                "-c:v", "libx264", "-preset", H264_PRESET,
+                "-crf", str(quality.crf), "-pix_fmt", quality.pix_fmt,
+                "-movflags", "+faststart",
                 str(path),
             ],
             stdin=subprocess.PIPE,
@@ -203,6 +224,7 @@ class RecordingWriter:
         *,
         queue_frames: int = 30,
         close_timeout_s: float = 10.0,
+        quality: H264Quality = REVIEW_QUALITY,
         backend: Callable[[Path, int, int, float], _Backend] | None = None,
     ) -> None:
         self.size = (width, height)
@@ -215,7 +237,7 @@ class RecordingWriter:
         else:
             try:
                 self.path = stem.with_suffix(".mp4")
-                self._b = _FfmpegH264(self.path, width, height, fps)
+                self._b = _FfmpegH264(self.path, width, height, fps, quality)
             except OSError:
                 self.path = stem.with_suffix(".avi")
                 self._b = _Mjpg(self.path, width, height, fps)

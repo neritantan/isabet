@@ -9,7 +9,7 @@ import numpy as np
 
 from isabet.contracts import FrameMeasures, Point
 from isabet.measures import landmarks as lm
-from isabet.measures.eye import face_eyes
+from isabet.measures.eye import face_eyes, face_width_px
 from isabet.measures.light import face_luma
 from isabet.measures.pose import head_pose
 from isabet.measures.scale import distance_mm, mm_per_px
@@ -72,4 +72,5 @@ def frame_measures(
         squint_score_l=_score(shapes, lm.LEFT_SQUINT),
         squint_score_r=_score(shapes, lm.RIGHT_SQUINT),
         face_luma=face_luma(bgr, pts) if bgr is not None else None,
+        face_width_px=face_width_px(pts),
     )

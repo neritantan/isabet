@@ -87,6 +87,7 @@ def test_squint_scores_by_anatomical_side():
     assert m.squint_score_l == pytest.approx(0.7)
     assert m.squint_score_r == 1.0  # clipped to the schema range
     assert m.face_luma is None  # no image given
+    assert m.face_width_px == pytest.approx(400.0)
 
 
 def test_face_luma_from_image():

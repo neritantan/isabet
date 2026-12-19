@@ -1,7 +1,8 @@
-"""Eye openness (EAR) and iris diameter, in pixels."""
+"""Eye openness (EAR), iris diameter and face width, in pixels."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -97,6 +98,16 @@ def face_eyes(pts: np.ndarray) -> dict[str, float | None]:
         "ear_r": ear(right),
         "iris_px": mean_valid([iris_l, iris_r]),
     }
+
+
+def face_width_px(pts: np.ndarray) -> float | None:
+    """Face width: distance between the cheek points 234 and 454, from (478, >=2)
+    pixel points; None if unknown or degenerate."""
+    p = _points(pts, lm.NUM_LANDMARKS)
+    if p is None:
+        return None
+    w = float(np.linalg.norm(p[lm.LEFT_FACE_EDGE] - p[lm.RIGHT_FACE_EDGE]))
+    return w if math.isfinite(w) and w >= _EPS_PX else None
 
 
 def eye_width_px(pts: np.ndarray) -> float | None:

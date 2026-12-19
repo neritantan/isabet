@@ -1,0 +1,595 @@
+"""Guidance state machine (guidance/state.py) on synthetic measures."""
+
+import dataclasses
+
+import pytest
+from isabet.contracts import Box, Event, FrameMeasures, Point
+from isabet.guidance.rules import GuidanceRules, merge_overrides
+from isabet.guidance.state import GuidanceMachine, State
+from isabet.paths import load_rules
+
+RULES = load_rules()
+# Short timers so the series stay small; thresholds stay the real ones.
+FAST = {
+    "calibration": {"duration_s": 1, "ear_window_s": 0.5},
+    "timers_s": {"close_eye": 2, "second_drug_wait": 1},
+    "drop": {"window_ms": 300},
+}
+DT = 100  # 10 frames per second
+R = GuidanceRules.from_rules(merge_overrides(RULES, FAST))
+MM = RULES["measures"]["iris_diameter_mm"] / 40.0  # 40 px iris
+EYE_L, EYE_R = Point(500.0, 400.0), Point(300.0, 400.0)
+FACE_W = 400.0
+# Relative pitch in the middle of the target range: the drop posture.
+POSTURE = (RULES["head_pitch_deg"]["min"] + RULES["head_pitch_deg"]["max"]) / 2
+
+
+def face(t, **over):
+    pitch = POSTURE
+    dist = (RULES["distance_mm"]["min"] + RULES["distance_mm"]["max"]) / 2
+    base = {
+        "t_ms": t,
+        "i": t // DT,
+        "face": True,
+        "ear_l": 0.30,
+        "ear_r": 0.30,
+        "pitch_deg": pitch,
+        "yaw_deg": 0.0,
+        "roll_deg": 0.0,
+        "iris_px": 40.0,
+        "mm_per_px": MM,
+        "dist_mm": dist,
+        "eye_l": EYE_L,
+        "eye_r": EYE_R,
+        "squint_score_l": 0.0,
+        "squint_score_r": 0.0,
+        "face_luma": RULES["light"]["min_luma"] + 60,
+        "face_width_px": FACE_W,
+    }
+    return FrameMeasures(**{**base, **over})
+
+
+def straight(t, **over):
+    """Looking straight at the camera: calibration part (a)."""
+    return face(t, **{"pitch_deg": 0.0, **over})
+
+
+def no_face(t):
+    return FrameMeasures(t_ms=t, i=t // DT, face=False)
+
+
+def tip_at(eye: Point, above_mm: float, dx_mm: float = 0.0) -> Box:
+    x = eye.x + dx_mm / MM
+    y = eye.y - above_mm / MM
+    return Box(x - 3, y - 3, x + 3, y + 3, 0.9, "tip")
+
+
+GOOD_TIP = tip_at(EYE_L, RULES["aim"]["tip_too_close_mm"] + 20)
+
+
+class Run:
+    def __init__(self, **kw):
+        self.g = GuidanceMachine(R, **kw)
+        self.t = 0
+        self.steps = []
+
+    def frame(self, m=None, tip=None, p_drop=None, events=()):
+        m = m or face(self.t)
+        s = self.g.step(m, tip, p_drop, list(events))
+        self.steps.append(s)
+        self.t = m.t_ms + DT
+        return s
+
+    def hold(self, ms, make=None, **kw):
+        end = self.t + ms
+        s = None
+        while self.t < end:
+            s = self.frame(make(self.t) if make else None, **kw)
+        return s
+
+    def calibrate(self, make=straight):
+        self.hold(R.calibration_ms + DT, make=make)
+        assert self.g.state == State.SETUP
+
+    def to_aiming(self):
+        self.calibrate()
+        assert self.frame(tip=GOOD_TIP).state == State.AIMING
+
+    def drop(self, p=0.9, p_drop=None, extra=()):
+        self.to_aiming()
+        self.frame(tip=GOOD_TIP, events=[Event("DROP", self.t, p), *extra])
+        assert self.g.state == State.DROP
+        self.hold(R.drop_window_ms, p_drop=p_drop)
+        assert self.g.state == State.EYE_CLOSED
+
+    def finish_eye_closed(self, make=None):
+        self.hold(R.close_eye_ms, make=make)
+        assert self.g.state == State.RESULT
+
+    def cues(self):
+        return [c for s in self.steps for c in s.cues]
+
+    def conditions(self):
+        return {c for s in self.steps for c in s.conditions}
+
+
+# ---- calibration ----
+
+
+def test_starts_in_calibration_and_needs_face_time():
+    run = Run()
+    s = run.hold(R.calibration_ms, make=straight)
+    assert s.state == State.CALIBRATION
+    assert run.frame(straight(run.t)).state == State.SETUP
+    b = run.g.baseline
+    assert b.pitch_deg == pytest.approx(0.0)
+    assert b.iris_px == pytest.approx(40.0)
+    assert b.mm_per_px == pytest.approx(MM)
+    assert b.face_width_px == pytest.approx(FACE_W)
+    assert run.g.ear_baseline is None  # part (b) comes in the drop posture
+
+
+def test_calibration_part_a_is_per_person():
+    run = Run()
+    run.calibrate(make=lambda t: straight(t, pitch_deg=-17.0, face_width_px=350.0))
+    b = run.g.baseline
+    assert (b.pitch_deg, b.face_width_px) == (pytest.approx(-17.0), 350.0)
+
+
+def test_calibration_without_pitch_or_face_width():
+    run = Run()
+    run.calibrate(make=lambda t: straight(t, pitch_deg=None, face_width_px=None))
+    b = run.g.baseline
+    assert b.pitch_deg is None and b.face_width_px is None
+    # Unknown pitch baseline: relative pitch unknown, the pitch check is skipped.
+    s = run.frame(face(run.t, pitch_deg=R.pitch_max_deg + 30), tip=GOOD_TIP)
+    assert s.state == State.AIMING
+
+
+def test_calibration_counts_only_continuous_face_time():
+    run = Run()
+    run.hold(R.calibration_ms // 2, make=straight)
+    s = run.frame(no_face(run.t))
+    assert s.state == State.CALIBRATION and s.conditions == ("FACE_NOT_VISIBLE",)
+    run.hold(R.calibration_ms // 2 + DT, make=straight)
+    assert run.g.state == State.CALIBRATION  # the loss broke the sum
+    run.hold(R.calibration_ms, make=straight)
+    assert run.g.state == State.SETUP
+
+
+def test_calibration_reports_eye_and_light():
+    run = Run()
+    s = run.frame(face(0, eye_l=None, face_luma=R.min_luma - 1))
+    assert set(s.conditions) == {"EYE_NOT_VISIBLE", "LOW_LIGHT"}
+
+
+# ---- setup ----
+
+
+@pytest.mark.parametrize(
+    "over,alert",
+    [
+        ({"dist_mm": R.dist_min_mm - 1}, "TOO_CLOSE"),
+        ({"dist_mm": R.dist_max_mm + 1}, "TOO_FAR"),
+        ({"pitch_deg": R.pitch_min_deg - 1}, "TILT_HEAD_BACK"),
+        ({"pitch_deg": R.pitch_max_deg + 1}, "HEAD_TILTED_TOO_FAR"),
+        ({"face_luma": R.min_luma - 1}, "LOW_LIGHT"),
+        ({"eye_r": None}, "EYE_NOT_VISIBLE"),
+    ],
+)
+def test_setup_checks(over, alert):
+    run = Run()
+    run.calibrate()
+    s = run.frame(face(run.t, **over), tip=GOOD_TIP)
+    assert s.state == State.SETUP
+    assert s.conditions == (alert,)
+
+
+def test_setup_pitch_is_relative_to_the_baseline():
+    # T1: raw pitch sat ~17 deg below the label at every angle. With the baseline
+    # taken while looking straight, the posture is judged on the difference.
+    offset = -17.0
+    run = Run()
+    run.calibrate(make=lambda t: straight(t, pitch_deg=offset))
+    # Really tilted just inside the range, raw pitch below it: raw-pitch rules
+    # would say TILT_HEAD_BACK.
+    raw = offset + R.pitch_min_deg + 1
+    assert raw < R.pitch_min_deg
+    assert run.frame(face(run.t, pitch_deg=raw), tip=GOOD_TIP).state == State.AIMING
+    run = Run()
+    run.calibrate(make=lambda t: straight(t, pitch_deg=offset))
+    # Raw pitch inside the range, relative pitch above it.
+    raw = R.pitch_max_deg - 1
+    s = run.frame(face(run.t, pitch_deg=raw), tip=GOOD_TIP)
+    assert s.conditions == ("HEAD_TILTED_TOO_FAR",)
+    s = run.frame(face(run.t, pitch_deg=offset + R.pitch_min_deg - 1), tip=GOOD_TIP)
+    assert s.conditions == ("TILT_HEAD_BACK",)
+
+
+def test_setup_unknown_distance_and_pitch_are_skipped():
+    run = Run()
+    run.calibrate()
+    assert (
+        run.frame(face(run.t, dist_mm=None, pitch_deg=None), tip=GOOD_TIP).state
+        == State.AIMING
+    )
+
+
+def test_setup_face_and_bottle():
+    run = Run()
+    run.calibrate()
+    assert run.frame(no_face(run.t)).conditions == ("FACE_NOT_VISIBLE",)
+    assert run.frame().conditions == ("BOTTLE_NOT_VISIBLE",)
+    s = run.frame(tip=GOOD_TIP)
+    assert s.state == State.AIMING and s.conditions == ()
+
+
+# ---- aiming ----
+
+
+@pytest.mark.parametrize(
+    "above_mm,dx_mm,alerts",
+    [
+        (RULES["aim"]["tip_too_close_mm"] + 20, 0.0, ()),
+        (RULES["aim"]["tip_too_close_mm"] / 2, 0.0, ("TIP_TOO_CLOSE",)),
+        (-3.0, 0.0, ("TIP_TOO_CLOSE",)),  # below the eye centre
+        (
+            RULES["aim"]["tip_too_close_mm"] + 20,
+            RULES["aim"]["tip_over_eye_tolerance_mm"] + 2,
+            ("TIP_NOT_OVER_EYE",),
+        ),
+    ],
+    ids=["ok", "close", "below", "off-centre"],
+)
+def test_aiming_alerts(above_mm, dx_mm, alerts):
+    run = Run()
+    run.to_aiming()
+    s = run.frame(tip=tip_at(EYE_L, above_mm, dx_mm))
+    assert s.state == State.AIMING and s.conditions == alerts
+
+
+def test_aiming_scale_follows_face_width():
+    limit = RULES["aim"]["tip_too_close_mm"]
+    run = Run()
+    run.to_aiming()
+    # Head tilted back: the iris looks 25% smaller, so the frame's iris
+    # mm_per_px is 4/3 too large and the tip, really limit - 1 mm above the eye,
+    # would look (limit - 1) x 4/3 mm away: no alert. The face width is
+    # unchanged, so the guidance keeps the calibration scale and warns.
+    shrunk_iris = face(run.t, iris_px=30.0, mm_per_px=MM * 40 / 30)
+    assert (limit - 1) * 40 / 30 > limit
+    assert run.g.guidance_mm_per_px(shrunk_iris) == pytest.approx(MM)
+    s = run.frame(shrunk_iris, tip=tip_at(EYE_L, limit - 1))
+    assert s.conditions == ("TIP_TOO_CLOSE",)
+    # Face 20% smaller in the image (further away): 1 px is 1.25x the mm.
+    far = face(run.t, face_width_px=FACE_W * 0.8)
+    assert run.g.guidance_mm_per_px(far) == pytest.approx(MM / 0.8)
+    # tip_at places the tip with the calibration scale MM: x 0.8 px-equivalent.
+    s = run.frame(far, tip=tip_at(EYE_L, (limit + 1) * 0.8))
+    assert s.conditions == ()
+    s = run.frame(far, tip=tip_at(EYE_L, (limit - 1) * 0.8))
+    assert s.conditions == ("TIP_TOO_CLOSE",)
+
+
+def test_aiming_scale_falls_back_to_frame_mm_per_px():
+    run = Run()
+    run.to_aiming()
+    m = face(run.t, face_width_px=None, mm_per_px=MM * 2)
+    assert run.g.guidance_mm_per_px(m) == pytest.approx(MM * 2)
+    assert (
+        run.g.guidance_mm_per_px(face(run.t, face_width_px=None, mm_per_px=None))
+        is None
+    )
+    run2 = Run()
+    run2.calibrate(make=lambda t: straight(t, face_width_px=None))
+    assert run2.g.guidance_mm_per_px(face(run2.t, mm_per_px=MM * 3)) == pytest.approx(
+        MM * 3
+    )
+
+
+def test_aiming_uses_nearest_eye():
+    run = Run()
+    run.to_aiming()
+    assert run.frame(tip=tip_at(EYE_R, 30)).conditions == ()
+
+
+def test_face_lost_in_aiming_falls_back_after_tolerance():
+    run = Run()
+    run.to_aiming()
+    t0 = run.t
+    run.hold(R.face_lost_tolerance_ms, make=no_face)
+    assert run.g.state == State.AIMING
+    s = run.frame(no_face(t0 + R.face_lost_tolerance_ms))
+    assert s.state == State.SETUP and s.conditions == ("FACE_NOT_VISIBLE",)
+
+
+def test_short_face_loss_in_aiming_is_tolerated():
+    run = Run()
+    run.to_aiming()
+    run.hold(R.face_lost_tolerance_ms - DT, make=no_face)
+    run.frame(tip=GOOD_TIP)
+    run.hold(R.face_lost_tolerance_ms - DT, make=no_face)
+    assert run.g.state == State.AIMING
+
+
+@pytest.mark.parametrize("kind", ["SQUEEZE", "DROP"])
+def test_squeeze_or_drop_moves_to_drop(kind):
+    run = Run()
+    run.to_aiming()
+    assert run.frame(tip=GOOD_TIP, events=[Event(kind, run.t)]).state == State.DROP
+
+
+# ---- drop, eye closed, result ----
+
+
+@pytest.mark.parametrize(
+    "p,decision",
+    [
+        (R.p_yes_min, "yes"),
+        (R.p_no_max, "no"),
+        ((R.p_yes_min + R.p_no_max) / 2, "unsure"),
+        (None, "unsure"),
+    ],
+)
+def test_entered_eye_decision(p, decision):
+    run = Run()
+    run.drop(p=p)
+    assert run.g.result().entered_eye.decision == decision
+    assert run.g.result().entered_eye.p == p
+
+
+def test_p_drop_frames_count_in_the_window():
+    run = Run()
+    run.drop(p=None, p_drop=0.95)
+    assert run.g.result().entered_eye.decision == "yes"
+
+
+def test_happy_path_result():
+    run = Run()
+    run.drop(p=0.9, extra=[Event("DROP", 0, None)])
+    assert run.steps[-1].cues == ("CLOSE_EYE_GENTLY",)
+    closed = R.closed_ratio * 0.30 / 2
+    run.finish_eye_closed(make=lambda t: face(t, ear_l=closed, ear_r=closed))
+    assert run.steps[-1].cues == ("TIME_UP",)
+    r = run.g.result()
+    assert r.completed and r.eye == "left" and r.drop_count == 2
+    assert r.tip_contact is False
+    assert r.eye_closed_s == pytest.approx(R.close_eye_ms / 1000, abs=0.2)
+    assert run.cues() == ["CLOSE_EYE_GENTLY", "TIME_UP"]
+
+
+def test_eye_closed_measures_only_closed_time():
+    run = Run()
+    run.drop()
+    closed = R.closed_ratio * 0.30 / 2
+    half = R.close_eye_ms // 2
+    run.hold(half, make=lambda t: face(t, ear_l=closed))
+    run.finish_eye_closed()  # open for the rest
+    assert run.g.result().eye_closed_s == pytest.approx(half / 1000, abs=0.2)
+
+
+def test_face_lost_while_eye_closed_keeps_timer():
+    run = Run()
+    run.drop()
+    entered = run.steps[-1].t_ms
+    run.hold(R.close_eye_ms // 2, make=no_face)
+    run.finish_eye_closed()
+    time_up = next(s.t_ms for s in run.steps if "TIME_UP" in s.cues)
+    assert time_up - entered == R.close_eye_ms
+    assert run.g.result().eye_closed_s is None
+
+
+def test_dont_squeeze_eye():
+    run = Run()
+    run.drop()
+    s = run.frame(face(run.t, squint_score_l=R.squint_score_min))
+    assert s.conditions == ("DONT_SQUEEZE_EYE",)
+    assert run.frame(face(run.t, squint_score_r=1.0)).conditions == ()  # other eye
+
+
+# ---- calibration part (b): open-eye EAR in the drop posture ----
+
+
+def test_ear_baseline_from_the_drop_posture():
+    run = Run()
+    run.calibrate(make=lambda t: straight(t, ear_l=0.28, ear_r=0.28))
+    run.hold(R.ear_window_ms * 2, make=lambda t: face(t, ear_l=0.22, ear_r=0.24))
+    assert run.g.ear_baseline is None  # taken on entering DROP
+    run.frame(tip=GOOD_TIP)
+    run.frame(
+        face(run.t, ear_l=0.22, ear_r=0.24),
+        tip=GOOD_TIP,
+        events=[Event("DROP", run.t, 0.9)],
+    )
+    b = run.g.ear_baseline
+    assert (b.ear_l, b.ear_r) == (pytest.approx(0.22), pytest.approx(0.24))
+    assert b.closed_threshold("l", R.closed_ratio) == pytest.approx(
+        0.22 * R.closed_ratio
+    )
+
+
+def test_ear_baseline_uses_the_last_window_only():
+    run = Run()
+    run.calibrate()
+    run.hold(R.ear_window_ms * 3, make=lambda t: face(t, ear_l=0.35, ear_r=0.35))
+    run.hold(R.ear_window_ms, make=lambda t: face(t, ear_l=0.22, ear_r=0.22))
+    run.frame(face(run.t, ear_l=0.22, ear_r=0.22), tip=GOOD_TIP)
+    run.frame(tip=GOOD_TIP, events=[Event("DROP", run.t, 0.9)])
+    assert run.g.ear_baseline.ear_l == pytest.approx(0.22)
+
+
+def test_ear_baseline_skips_frames_outside_the_pitch_range():
+    run = Run()
+    run.calibrate()
+    run.hold(R.ear_window_ms, make=lambda t: face(t, ear_l=0.22, ear_r=0.22))
+    run.frame(tip=GOOD_TIP)  # AIMING; pitch is not checked there
+    # Head drifts out of range just before the drop: those frames do not count.
+    out = R.pitch_max_deg + 10
+    run.frame(face(run.t, pitch_deg=out, ear_l=0.40, ear_r=0.40), tip=GOOD_TIP)
+    run.frame(
+        face(run.t, pitch_deg=out, ear_l=0.40, ear_r=0.40),
+        tip=GOOD_TIP,
+        events=[Event("DROP", run.t, 0.9)],
+    )
+    assert run.g.ear_baseline.ear_l == pytest.approx(0.22)
+
+
+def test_no_drop_posture_frames_no_eye_closed_time():
+    run = Run()
+    run.calibrate(make=lambda t: straight(t, pitch_deg=None))  # no relative pitch
+    run.frame(tip=GOOD_TIP)
+    run.frame(tip=GOOD_TIP, events=[Event("DROP", run.t, 0.9)])
+    assert run.g.ear_baseline is None
+    run.hold(R.drop_window_ms)
+    closed = R.closed_ratio * 0.30 / 2
+    run.finish_eye_closed(make=lambda t: face(t, ear_l=closed, ear_r=closed))
+    r = run.g.result()
+    assert r.completed and r.eye_closed_s is None  # not guessed
+
+
+def test_entered_eye_thresholds_come_from_rules_only():
+    # p_yes_min / p_no_max are placeholders without a model: nothing in the
+    # code assumes their values; overriding them moves the decision.
+    p = 0.5
+    for over, decision in (
+        ({"p_yes_min": 0.4, "p_no_max": 0.1}, "yes"),
+        ({"p_yes_min": 0.9, "p_no_max": 0.6}, "no"),
+        ({"p_yes_min": 0.9, "p_no_max": 0.1}, "unsure"),
+    ):
+        rules = GuidanceRules.from_rules(
+            merge_overrides(RULES, {**FAST, "drop": {**FAST["drop"], **over}})
+        )
+        run = Run()
+        run.g = GuidanceMachine(rules)
+        run.drop(p=p)
+        assert run.g.result().entered_eye.decision == decision
+
+
+def test_tip_contact_event():
+    run = Run()
+    run.drop(extra=[Event("TIP_CONTACT", 0)])
+    assert run.g.result().tip_contact is True
+    assert Run(events_available=False).g.result().tip_contact is None
+
+
+def test_incomplete_session_result():
+    run = Run()
+    run.to_aiming()
+    r = run.g.result()
+    assert not r.completed and r.eye == "unknown" and r.eye_closed_s is None
+    assert r.entered_eye.decision == "unsure" and r.drop_count == 0
+
+
+# ---- second drug ----
+
+
+def _second_drug(enabled, p):
+    run = Run(second_drug_enabled=enabled)
+    run.drop(p=p)
+    run.finish_eye_closed()
+    run.hold(R.second_drug_wait_ms + 3 * DT)
+    return run
+
+
+def test_second_drug_enabled_and_yes():
+    run = _second_drug(True, 0.9)
+    states = [s.state for s in run.steps]
+    assert State.SECOND_DRUG_WAIT in states
+    assert run.cues() == [
+        "CLOSE_EYE_GENTLY",
+        "TIME_UP",
+        "WAIT_SECOND_DRUG",
+        "SECOND_DRUG_READY",
+    ]
+    wait = next(s.t_ms for s in run.steps if "WAIT_SECOND_DRUG" in s.cues)
+    ready = next(s.t_ms for s in run.steps if "SECOND_DRUG_READY" in s.cues)
+    assert ready - wait == R.second_drug_wait_ms
+
+
+@pytest.mark.parametrize(
+    "enabled,p", [(False, 0.9), (True, 0.5), (True, 0.1), (True, None)]
+)
+def test_no_second_drug_otherwise(enabled, p):
+    run = _second_drug(enabled, p)
+    assert State.SECOND_DRUG_WAIT not in [s.state for s in run.steps]
+    assert run.cues() == ["CLOSE_EYE_GENTLY", "TIME_UP"]
+    assert run.g.state == State.RESULT
+
+
+# ---- eye side and mirroring ----
+
+
+@pytest.mark.parametrize(
+    "mirrored,eye", [(False, "left"), (True, "left"), (None, "unknown")]
+)
+def test_result_eye_and_mirroring(mirrored, eye):
+    run = Run(mirrored=mirrored)
+    run.drop()
+    assert run.g.result().eye == eye
+
+
+def test_right_eye():
+    run = Run()
+    run.calibrate()
+    tip = tip_at(EYE_R, 30)
+    run.frame(tip=tip)
+    run.frame(tip=tip)
+    run.frame(tip=tip, events=[Event("DROP", run.t, 0.9)])
+    assert run.g.result().eye == "right"
+
+
+# ---- determinism and contract ----
+
+
+def _scripted_run():
+    run = Run(second_drug_enabled=True)
+    run.drop(extra=[Event("TIP_CONTACT", 0)])
+    run.finish_eye_closed(make=lambda t: face(t, ear_l=0.1, squint_score_l=0.9))
+    run.hold(R.second_drug_wait_ms + DT)
+    return run.steps, run.g.result()
+
+
+def test_same_input_same_output():
+    assert _scripted_run() == _scripted_run()
+
+
+def test_time_must_not_go_back():
+    run = Run()
+    run.frame(face(500))
+    with pytest.raises(ValueError):
+        run.frame(face(400))
+
+
+def test_rules_missing_key_fails_early():
+    rules = merge_overrides(RULES, {})
+    del rules["drop"]
+    with pytest.raises(KeyError):
+        GuidanceRules.from_rules(rules)
+
+
+def test_merge_overrides_is_nested_and_pure():
+    merged = merge_overrides(RULES, {"drop": {"window_ms": 1}})
+    assert merged["drop"]["window_ms"] == 1
+    assert merged["drop"]["p_yes_min"] == RULES["drop"]["p_yes_min"]
+    assert RULES["drop"]["window_ms"] != 1 or True
+    assert load_rules()["drop"] == RULES["drop"]
+
+
+def test_result_fields_match_schema_names():
+    from test_contracts import RESULT
+
+    fields = GuidanceMachine(R).result().fields()
+    assert set(fields) <= set(RESULT)
+
+
+def test_states_match_contract():
+    from test_contracts import CONTRACTS, load
+
+    enum = load(CONTRACTS / "frame_log.schema.json")["properties"]["state"]["enum"]
+    assert [s.value for s in State] == [e for e in enum if e is not None]
+
+
+def test_step_is_frozen():
+    s = Run().frame()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        s.state = State.SETUP

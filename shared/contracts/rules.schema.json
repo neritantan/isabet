@@ -173,11 +173,17 @@
         "duration_s": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "Face-visible time collected in CALIBRATION for the person's baselines: pitch baseline (looking straight at the camera, at the start; head_pitch_deg is relative to it), open-eye EAR and iris_px"
+          "description": "Part (a), at the start: face-visible time collected in CALIBRATION while the person looks straight at the camera, for the pitch baseline (head_pitch_deg is relative to it), iris_px, mm_per_px and face_width_px"
+        },
+        "ear_window_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Part (b), in the drop posture: the open-eye EAR baseline is the median EAR per eye over the last ear_window_s seconds of frames with the relative pitch inside head_pitch_deg, before DROP (SETUP and AIMING). No such frame: no EAR baseline, eye_closed_s is null. [Estimate]"
         }
       },
       "required": [
-        "duration_s"
+        "duration_s",
+        "ear_window_s"
       ],
       "additionalProperties": false
     },

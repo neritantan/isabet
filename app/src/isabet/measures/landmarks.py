@@ -44,3 +44,12 @@ def to_pixels(normalized: np.ndarray, width: int, height: int) -> np.ndarray:
 # subject's side (eyeBlinkLeft = the person's left eye) in an un-mirrored image.
 LEFT_BLINK = "eyeBlinkLeft"
 RIGHT_BLINK = "eyeBlinkRight"
+
+# Face width: the face-oval points at the cheeks, on the person's right (234)
+# and left (454). Used to scale the calibration mm_per_px (contracts README).
+RIGHT_FACE_EDGE = 234
+LEFT_FACE_EDGE = 454
+
+# Squint scores (eye squeezed shut), same side convention as the blink scores.
+LEFT_SQUINT = "eyeSquintLeft"
+RIGHT_SQUINT = "eyeSquintRight"

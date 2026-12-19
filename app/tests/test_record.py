@@ -255,10 +255,10 @@ def test_device_model_from_tags(tags, expected):
     assert device_model_from(tags) == expected
 
 
-def test_focal_px_needs_its_width():
-    assert meta_errors(meta(focal_px=1450.5, focal_px_width=1920)) == []
+def test_focal_px_needs_its_long_edge():
+    assert meta_errors(meta(focal_px=1450.5, focal_px_long_edge=1920)) == []
     assert meta_errors(meta(focal_px=1450.5))
-    assert meta_errors(meta(focal_px_width=1920))
+    assert meta_errors(meta(focal_px_long_edge=1920))
 
 
 @pytest.mark.parametrize(
@@ -333,7 +333,7 @@ def test_recorder_writes_avi_csv_meta(tmp_path):
         started_at=now_iso(),
         operator="tester",
         focal_px=None,
-        focal_px_width=None,
+        focal_px_long_edge=None,
     )
     assert timing.frames_dropped == 1
     m = json.loads(paths.meta.read_text())

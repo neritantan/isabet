@@ -97,12 +97,26 @@ back before writing, so `mm_per_px` also converts tip-to-eye pixel distances.
 ### Focal length
 
 `f_source` in `run.json`: `meta` (`focal_px` from `<ID>.meta.json`, scaled to
-`video.width`), `cli` (`--focal-px`, a real measurement typed in by hand),
-`assumed` (`--assume-focal-px`, not a measurement: distances are unvalidated)
-or `none` (`f_px` and every `dist_mm` are null).
+the corrected frame as below), `cli` (`--focal-px`, a real measurement typed in
+by hand, for the corrected frame as it is), `assumed` (`--assume-focal-px`, not a
+measurement: distances are unvalidated) or `none` (`f_px` and every `dist_mm`
+are null).
 
-`squint_score_l/_r` and `face_luma` were added after the first frames.jsonl files
-were written, so they are optional in the schema; the app always writes them.
+`focal_px_long_edge` in meta.json is the long edge (pixels) of the frame f was
+measured on. f does not change with rotation: a camera mode gives the same f for
+its portrait and landscape frames, and a frame resized by a factor k has f x k.
+So for the corrected frame `video.width` x `video.height`:
+
+    f_px = focal_px x max(width, height) / focal_px_long_edge
+
+e.g. f = 1371 measured on 1920 x 1080 is 1371 for a 1080 x 1920 portrait video
+and 914 for 1280 x 720. Scaling by the width instead would give the portrait
+video 1080 / 1920 of its f, and every distance 44% too short. Record it with
+`isabet record ... --focal-px <f> --focal-px-long-edge <px>`.
+
+`squint_score_l/_r`, `face_luma` and `face_width_px` were added after the first
+frames.jsonl files were written, so they are optional in the schema; the app
+always writes them.
 
 ## Guidance (state machine and alerts)
 
@@ -132,12 +146,22 @@ catalogue order (earlier in `alerts.json` first).
 
 ### Calibration and the pitch baseline
 
-CALIBRATION (`rules.calibration.duration_s` of face-visible time) measures the
-person's baselines:
+Calibration has two parts.
 
-- `pitch_baseline_deg`: median `pitch_deg` at the start of CALIBRATION, while the
-  person looks straight at the camera.
-- open-eye EAR and `iris_px`.
+**(a) CALIBRATION state, at the start**, while the person looks straight at the
+camera: `rules.calibration.duration_s` of continuous face-visible time. Medians of
+
+- `pitch_deg`: the pitch baseline;
+- `iris_px` and `mm_per_px`: the calibration scale `mm_per_px_calib`;
+- `face_width_px`: `face_width_calib`.
+
+**(b) Drop posture, before DROP**: the open-eye EAR baseline is the median
+`ear_l` / `ear_r` over the last `rules.calibration.ear_window_s` seconds of SETUP
+and AIMING frames whose relative pitch is inside `head_pitch_deg`, taken on
+entering DROP. The eye is open but the head is tilted back, and open-eye EAR
+depends on the tilt (T1: 0.28 at 0°, 0.36 at 30°, 0.22 at 60°), so a straight-ahead
+baseline would be wrong. No such frame: no EAR baseline, and `eye_closed_s` in
+result.json is null.
 
 `rules.head_pitch_deg` is **relative to the pitch baseline**: SETUP compares
 `pitch_deg - pitch_baseline_deg` with `head_pitch_deg.min` / `.max`
@@ -150,6 +174,22 @@ about -17° (-16 to -18°) at every angle from 0° to 60°. The camera was at ey
 possible causes are MediaPipe's zero point or the way the angle label was
 measured. The relative pitch (calibration baseline) removes this offset
 whatever its cause.
+
+### Guidance mm_per_px
+
+The aiming alerts (`TIP_NOT_OVER_EYE`, `TIP_TOO_CLOSE`) convert pixels to mm with
+
+    mm_per_px = mm_per_px_calib x face_width_calib / face_width_px
+
+from calibration part (a) and the current frame. **[Estimate]**, to be validated
+on T3 recordings. Why: with the head tilted back the iris looks smaller than the
+face scale says (T1, P01: from 0° to 60° the iris shrank 38%, the face width 26%,
+the inter-iris distance 28%), so the per-frame iris `mm_per_px` in frames.jsonl
+would be about 15–20% off at steep angles. Face width follows the inter-iris
+distance within 3% and is steadier than the iris (frame-to-frame std/mean
+0.2–0.8% against 0.7–2%). When the frame or the calibration has no face width,
+the frame's own `mm_per_px` is used. `mm_per_px` in frames.jsonl stays the
+per-frame iris value.
 
 ### Left, right and mirroring
 

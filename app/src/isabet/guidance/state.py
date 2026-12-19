@@ -1,0 +1,468 @@
+"""Guidance state machine (docs/plan.md WP5): which stage the session is in.
+
+Pure logic: the only clock is FrameMeasures.t_ms, every threshold and duration
+comes from rules.json (GuidanceRules). The same frames always give the same
+states, alert requests and result.
+
+Per frame it returns a Step: the state after the frame, the alerts whose
+condition holds on this frame (`conditions`, level-triggered; the alert
+manager applies persistence, cooldown and priority) and the alerts raised once
+on this frame (`cues`, e.g. CLOSE_EYE_GENTLY on entering EYE_CLOSED).
+
+Calibration has two parts (shared/contracts/README.md):
+  (a) CALIBRATION, looking straight: pitch baseline, iris_px, mm_per_px and
+      face width (CalibBaseline). head_pitch_deg is relative to the pitch
+      baseline; the aiming alerts use mm_per_px_calib x face_width_calib /
+      face_width ([Estimate], to be validated on T3).
+  (b) the drop posture: the open-eye EAR baseline (EarBaseline) is the median
+      EAR over the last calibration.ear_window_s of SETUP/AIMING frames with the
+      relative pitch in range, taken on entering DROP.
+
+entered_eye: drop.p_yes_min / p_no_max are rules.json placeholders chosen
+without a model; they are applied as given to whatever p the event detector and
+the drop classifier (a fake today) report. Nothing here assumes p is calibrated.
+
+Safety: no alert here asks for another drop of the same medicine; the
+catalogue has none (rules.json safety.redrop_prompt_enabled is false).
+SECOND_DRUG_WAIT is entered only with second_drug_enabled and an entered_eye
+decision "yes".
+"""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from statistics import median
+
+from isabet.contracts import Box, Event, FrameMeasures, Point
+from isabet.guidance.rules import GuidanceRules
+from isabet.measures.aim import tip_not_over_eye, tip_offsets_mm, tip_too_close
+from isabet.measures.scale import scaled_mm_per_px
+
+
+class State(StrEnum):
+    CALIBRATION = "CALIBRATION"
+    SETUP = "SETUP"
+    AIMING = "AIMING"
+    DROP = "DROP"
+    EYE_CLOSED = "EYE_CLOSED"
+    RESULT = "RESULT"
+    SECOND_DRUG_WAIT = "SECOND_DRUG_WAIT"
+
+
+@dataclass(frozen=True)
+class Step:
+    t_ms: int
+    state: State
+    conditions: tuple[str, ...] = ()
+    cues: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class EnteredEye:
+    p: float | None
+    decision: str  # "yes" | "no" | "unsure"
+
+
+@dataclass(frozen=True)
+class SessionResult:
+    """The guidance part of result.json (session_result.schema.json)."""
+
+    eye: str  # "left" | "right" | "unknown"
+    entered_eye: EnteredEye
+    tip_contact: bool | None
+    drop_count: int
+    eye_closed_s: float | None  # None: could not be measured
+    second_drug_enabled: bool
+    completed: bool  # the session reached RESULT
+
+    def fields(self) -> dict:
+        return {
+            "eye": self.eye,
+            "entered_eye": {
+                "p": self.entered_eye.p,
+                "decision": self.entered_eye.decision,
+            },
+            "tip_contact": self.tip_contact,
+            "drop_count": self.drop_count,
+            "eye_closed_s": self.eye_closed_s,
+            "second_drug_enabled": self.second_drug_enabled,
+        }
+
+
+@dataclass(frozen=True)
+class CalibBaseline:
+    """Calibration part (a), looking straight at the camera; None: not measured."""
+
+    pitch_deg: float | None
+    iris_px: float | None
+    mm_per_px: float | None
+    face_width_px: float | None
+
+
+@dataclass(frozen=True)
+class EarBaseline:
+    """Calibration part (b): open-eye EAR in the drop posture."""
+
+    ear_l: float
+    ear_r: float
+
+    def closed_threshold(self, side: str, closed_ratio: float) -> float:
+        return (self.ear_l if side == "l" else self.ear_r) * closed_ratio
+
+
+@dataclass
+class _Calibration:
+    ms: int = 0
+    prev_t: int | None = None  # previous usable frame, for the time sum
+    pitch: list[float] = field(default_factory=list)
+    iris: list[float] = field(default_factory=list)
+    mm_per_px: list[float] = field(default_factory=list)
+    face_width: list[float] = field(default_factory=list)
+
+
+def _median_or_none(values: list[float]) -> float | None:
+    return median(values) if values else None
+
+
+def _centre(box: Box) -> Point:
+    return Point((box.x1 + box.x2) / 2, (box.y1 + box.y2) / 2)
+
+
+def _finite(x: float | None) -> bool:
+    return x is not None and math.isfinite(x)
+
+
+class GuidanceMachine:
+    def __init__(
+        self,
+        rules: GuidanceRules,
+        *,
+        second_drug_enabled: bool = False,
+        mirrored: bool | None = False,
+        events_available: bool = True,
+    ):
+        """`mirrored` as run.json video.mirrored: None makes the result eye unknown.
+        `events_available`: an event detector runs, so no TIP_CONTACT means false."""
+        self.r = rules
+        self.second_drug_enabled = bool(second_drug_enabled)
+        self.mirrored = mirrored
+        self.state = State.CALIBRATION
+        self.baseline: CalibBaseline | None = None
+        self.ear_baseline: EarBaseline | None = None
+        self._cal = _Calibration()
+        # (t_ms, ear_l, ear_r) of drop-posture frames, for calibration part (b)
+        self._ear_window: deque[tuple[int, float, float]] = deque()
+        self._t: int | None = None
+        self._face_lost_since: int | None = None
+        self._aim_side: str | None = None  # "l"/"r": eye nearest the tip in AIMING
+        self._side: str | None = None  # treated eye, fixed on entering DROP
+        self._entered_at = 0
+        self._drop_ps: list[float] = []
+        self._drop_count = 0
+        self._tip_contact = False
+        self._events_available = events_available
+        self._entered_eye: EnteredEye | None = None
+        self._closed_ms = 0
+        self._prev_closed = False
+        self._closed_measurable = True
+        self._eye_closed_s: float | None = None
+        self._completed = False
+        self._finished = False
+
+    # ---- public ----
+
+    def step(
+        self,
+        m: FrameMeasures,
+        tip: Box | None = None,
+        p_drop: float | None = None,
+        events: Sequence[Event] = (),
+    ) -> Step:
+        t = m.t_ms
+        if self._t is not None and t < self._t:
+            raise ValueError(f"t_ms went back: {t} < {self._t}")
+        dt = 0 if self._t is None else t - self._t
+        self._t = t
+        for e in events:
+            if e.kind == "TIP_CONTACT" and self.state in (State.AIMING, State.DROP):
+                self._tip_contact = True
+        handler = {
+            State.CALIBRATION: self._calibration,
+            State.SETUP: self._setup,
+            State.AIMING: self._aiming,
+            State.DROP: self._drop,
+            State.EYE_CLOSED: self._eye_closed,
+            State.RESULT: self._result,
+            State.SECOND_DRUG_WAIT: self._second_drug_wait,
+        }[self.state]
+        conditions, cues = handler(m, tip, p_drop, events, dt)
+        return Step(t, self.state, tuple(conditions), tuple(cues))
+
+    def result(self) -> SessionResult:
+        if self.mirrored is None or self._side is None:
+            eye = "unknown"
+        else:
+            eye = "left" if self._side == "l" else "right"
+        return SessionResult(
+            eye=eye,
+            entered_eye=self._entered_eye or EnteredEye(None, "unsure"),
+            tip_contact=self._tip_contact
+            if (self._events_available or self._tip_contact)
+            else None,
+            drop_count=self._drop_count,
+            eye_closed_s=self._eye_closed_s,
+            second_drug_enabled=self.second_drug_enabled,
+            completed=self._completed,
+        )
+
+    # ---- calibration-relative measures ----
+
+    def relative_pitch(self, m: FrameMeasures) -> float | None:
+        """pitch_deg minus the pitch baseline; None if either is unknown."""
+        b = self.baseline
+        if b is None or not _finite(b.pitch_deg) or not _finite(m.pitch_deg):
+            return None
+        return m.pitch_deg - b.pitch_deg
+
+    def guidance_mm_per_px(self, m: FrameMeasures) -> float | None:
+        """Calibration scale x face width ratio; else the frame's own mm_per_px."""
+        b = self.baseline
+        if b is not None:
+            s = scaled_mm_per_px(b.mm_per_px, b.face_width_px, m.face_width_px)
+            if s is not None:
+                return s
+        return m.mm_per_px if _finite(m.mm_per_px) else None
+
+    def _collect_ear(self, m: FrameMeasures) -> None:
+        """Keeps drop-posture open-eye EAR samples (relative pitch in range)."""
+        rel = self.relative_pitch(m)
+        if not (m.face and _finite(m.ear_l) and _finite(m.ear_r) and rel is not None):
+            return
+        if not self.r.pitch_min_deg <= rel <= self.r.pitch_max_deg:
+            return
+        w = self._ear_window
+        w.append((m.t_ms, m.ear_l, m.ear_r))
+        while w and w[0][0] < m.t_ms - self.r.ear_window_ms:
+            w.popleft()
+
+    def _take_ear_baseline(self) -> None:
+        w = self._ear_window
+        if w:
+            self.ear_baseline = EarBaseline(
+                ear_l=median(e for _, e, _ in w), ear_r=median(e for _, _, e in w)
+            )
+
+    # ---- checks ----
+
+    def _visibility(self, m: FrameMeasures) -> list[str]:
+        if not m.face:
+            return ["FACE_NOT_VISIBLE"]
+        out = []
+        if m.eye_l is None or m.eye_r is None:
+            out.append("EYE_NOT_VISIBLE")
+        if _finite(m.face_luma) and m.face_luma < self.r.min_luma:
+            out.append("LOW_LIGHT")
+        return out
+
+    def _setup_checks(self, m: FrameMeasures) -> list[str]:
+        out = self._visibility(m)
+        if not m.face:
+            return out
+        if _finite(m.dist_mm):
+            if m.dist_mm < self.r.dist_min_mm:
+                out.append("TOO_CLOSE")
+            elif m.dist_mm > self.r.dist_max_mm:
+                out.append("TOO_FAR")
+        rel = self.relative_pitch(m)
+        if rel is not None:
+            if rel < self.r.pitch_min_deg:
+                out.append("TILT_HEAD_BACK")
+            elif rel > self.r.pitch_max_deg:
+                out.append("HEAD_TILTED_TOO_FAR")
+        return out
+
+    # ---- states ----
+
+    def _calibration(self, m, tip, p_drop, events, dt):
+        issues = self._visibility(m)
+        usable = m.face and m.eye_l is not None and m.eye_r is not None
+        cal = self._cal
+        if usable:
+            if cal.prev_t is not None:
+                cal.ms += m.t_ms - cal.prev_t
+            cal.prev_t = m.t_ms
+            for values, v in (
+                (cal.pitch, m.pitch_deg),
+                (cal.iris, m.iris_px),
+                (cal.mm_per_px, m.mm_per_px),
+                (cal.face_width, m.face_width_px),
+            ):
+                if _finite(v):
+                    values.append(v)
+        else:
+            cal.prev_t = None  # only continuous face-visible time counts
+        if cal.ms >= self.r.calibration_ms:
+            self.baseline = CalibBaseline(
+                pitch_deg=_median_or_none(cal.pitch),
+                iris_px=_median_or_none(cal.iris),
+                mm_per_px=_median_or_none(cal.mm_per_px),
+                face_width_px=_median_or_none(cal.face_width),
+            )
+            self.state = State.SETUP
+            return [], []
+        return issues, []
+
+    def _setup(self, m, tip, p_drop, events, dt):
+        self._collect_ear(m)
+        issues = self._setup_checks(m)
+        if issues:
+            return issues, []
+        if tip is None:
+            return ["BOTTLE_NOT_VISIBLE"], []
+        self.state = State.AIMING
+        self._face_lost_since = None
+        self._aim_side = None
+        return [], []
+
+    def _nearest_eye(self, m: FrameMeasures, tip: Box | None):
+        """(side, eye centre) nearest the tip centre, or None."""
+        if not m.face or tip is None:
+            return None
+        c = _centre(tip)
+        eyes = [(s, e) for s, e in (("l", m.eye_l), ("r", m.eye_r)) if e is not None]
+        if not eyes:
+            return None
+        return min(eyes, key=lambda se: math.hypot(c.x - se[1].x, c.y - se[1].y))
+
+    def _aiming(self, m, tip, p_drop, events, dt):
+        nearest = self._nearest_eye(m, tip)
+        if nearest is not None:
+            self._aim_side = nearest[0]
+        self._collect_ear(m)
+        if any(e.kind in ("SQUEEZE", "DROP") for e in events):
+            self._side = self._aim_side
+            self._take_ear_baseline()
+            self.state = State.DROP
+            self._entered_at = m.t_ms
+            self._drop_ps = []
+            return self._drop(m, tip, p_drop, events, dt)
+        if not m.face:
+            if self._face_lost_since is None:
+                self._face_lost_since = m.t_ms
+            if m.t_ms - self._face_lost_since >= self.r.face_lost_tolerance_ms:
+                self.state = State.SETUP
+                return self._setup_checks(m), []
+            return [], []
+        self._face_lost_since = None
+        scale = self.guidance_mm_per_px(m)
+        if nearest is None or scale is None:
+            return [], []
+        dx, gap = tip_offsets_mm(_centre(tip), nearest[1], scale)
+        out = []
+        if tip_too_close(gap, self.r.tip_too_close_mm):
+            out.append("TIP_TOO_CLOSE")
+        if tip_not_over_eye(dx, self.r.tip_over_eye_tolerance_mm):
+            out.append("TIP_NOT_OVER_EYE")
+        return out, []
+
+    def _drop(self, m, tip, p_drop, events, dt):
+        for e in events:
+            if e.kind == "DROP":
+                self._drop_count += 1
+                if _finite(e.p):
+                    self._drop_ps.append(e.p)
+        if _finite(p_drop):
+            self._drop_ps.append(p_drop)
+        if m.t_ms - self._entered_at < self.r.drop_window_ms:
+            return [], []
+        self._entered_eye = self._decide()
+        self.state = State.EYE_CLOSED
+        self._entered_at = m.t_ms
+        self._closed_ms = 0
+        self._prev_closed = False
+        self._closed_measurable = True
+        return self._eye_closed(m, tip, None, (), 0, entering=True)
+
+    def _decide(self) -> EnteredEye:
+        """p = highest probability seen in the window; unknown p is unsure."""
+        # TODO(real drop model, with Enes): the highest p in the window is
+        # optimistic, and "yes" unlocks the second-drug alerts. When the real
+        # model arrives, evaluate the mean or median p, or a sustained
+        # threshold (p above p_yes_min for a minimum time), instead of max().
+        if not self._drop_ps:
+            return EnteredEye(None, "unsure")
+        p = max(self._drop_ps)
+        if p >= self.r.p_yes_min:
+            return EnteredEye(p, "yes")
+        if p <= self.r.p_no_max:
+            return EnteredEye(p, "no")
+        return EnteredEye(p, "unsure")
+
+    def _eye_ear_squint(
+        self, m: FrameMeasures
+    ) -> tuple[float | None, float | None, str | None]:
+        """EAR, squint and side of the treated eye; without one, the more closed eye."""
+        if self._side == "l":
+            return m.ear_l, m.squint_score_l, "l"
+        if self._side == "r":
+            return m.ear_r, m.squint_score_r, "r"
+        cands = [
+            (ear, sq, s)
+            for ear, sq, s in (
+                (m.ear_l, m.squint_score_l, "l"),
+                (m.ear_r, m.squint_score_r, "r"),
+            )
+            if _finite(ear)
+        ]
+        if not cands:
+            return None, None, None
+        ear, _, side = min(cands, key=lambda c: c[0])
+        squints = [sq for _, sq, _ in cands if _finite(sq)]
+        return ear, max(squints) if squints else None, side
+
+    def _eye_closed(self, m, tip, p_drop, events, dt, entering=False):
+        if self._prev_closed and not entering:
+            self._closed_ms += dt
+        conditions = []
+        closed = False
+        if not m.face:
+            self._closed_measurable = False
+        else:
+            ear, squint, side = self._eye_ear_squint(m)
+            b = self.ear_baseline
+            if _finite(ear) and b is not None and side is not None:
+                closed = ear < b.closed_threshold(side, self.r.closed_ratio)
+            else:  # no EAR, or no drop-posture EAR baseline to compare with
+                self._closed_measurable = False
+            if _finite(squint) and squint >= self.r.squint_score_min:
+                conditions.append("DONT_SQUEEZE_EYE")
+        self._prev_closed = closed
+        cues = ["CLOSE_EYE_GENTLY"] if entering else []
+        if m.t_ms - self._entered_at >= self.r.close_eye_ms:
+            self._eye_closed_s = (
+                round(self._closed_ms / 1000, 1) if self._closed_measurable else None
+            )
+            self._completed = True
+            self.state = State.RESULT
+            return [], [*cues, "TIME_UP"]
+        return conditions, cues
+
+    def _result(self, m, tip, p_drop, events, dt):
+        decision = self._entered_eye.decision if self._entered_eye else "unsure"
+        if self.second_drug_enabled and decision == "yes" and not self._finished:
+            self.state = State.SECOND_DRUG_WAIT
+            self._entered_at = m.t_ms
+            return [], ["WAIT_SECOND_DRUG"]
+        return [], []
+
+    def _second_drug_wait(self, m, tip, p_drop, events, dt):
+        if self._finished:
+            return [], []
+        if m.t_ms - self._entered_at >= self.r.second_drug_wait_ms:
+            self._finished = True
+            return [], ["SECOND_DRUG_READY"]
+        return [], []

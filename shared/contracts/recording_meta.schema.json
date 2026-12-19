@@ -110,12 +110,12 @@
     "focal_px": {
       "type": "number",
       "exclusiveMinimum": 0,
-      "description": "Camera focal length in pixels, measured at image width focal_px_width"
+      "description": "Camera focal length in pixels, measured on a frame whose long edge is focal_px_long_edge"
     },
-    "focal_px_width": {
+    "focal_px_long_edge": {
       "type": "integer",
       "exclusiveMinimum": 0,
-      "description": "Image width in pixels at which focal_px was measured"
+      "description": "Long edge (pixels) of the frame f was measured on; f does not change with rotation. Readers scale f to a frame of size w x h as focal_px x max(w, h) / focal_px_long_edge"
     }
   },
   "required": [
@@ -139,9 +139,9 @@
   ],
   "dependentRequired": {
     "focal_px": [
-      "focal_px_width"
+      "focal_px_long_edge"
     ],
-    "focal_px_width": [
+    "focal_px_long_edge": [
       "focal_px"
     ]
   },

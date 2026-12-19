@@ -162,7 +162,7 @@ class RecordOptions:
     preview: bool
     operator: str
     focal_px: float | None
-    focal_px_width: int | None
+    focal_px_long_edge: int | None
     queue_frames: int
 
 
@@ -184,7 +184,7 @@ def finalize(
     started_at: str,
     operator: str,
     focal_px: float | None,
-    focal_px_width: int | None,
+    focal_px_long_edge: int | None,
     device_model: str | None = None,
 ) -> TimingReport:
     gap_factor = load_rules()["camera"]["drop_gap_factor"]
@@ -204,7 +204,7 @@ def finalize(
         started_at=started_at,
         operator=operator,
         focal_px=focal_px,
-        focal_px_width=focal_px_width,
+        focal_px_long_edge=focal_px_long_edge,
     )
     meta_mod.write_meta(paths.meta, meta)
     return timing
@@ -329,7 +329,7 @@ def record_camera(opts: RecordOptions, source_factory: Callable[[], object]) -> 
         started_at=started_at or meta_mod.now_iso(),
         operator=opts.operator,
         focal_px=opts.focal_px,
-        focal_px_width=opts.focal_px_width,
+        focal_px_long_edge=opts.focal_px_long_edge,
     )
     print(format_report(timing, opts.fps))
     print(f"writer queue peak: {recorder.max_queue}/{opts.queue_frames} frames")

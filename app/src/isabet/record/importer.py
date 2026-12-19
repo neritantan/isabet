@@ -139,7 +139,7 @@ def import_video(
     operator: str,
     mirrored: bool | None = None,
     focal_px: float | None = None,
-    focal_px_width: int | None = None,
+    focal_px_long_edge: int | None = None,
 ) -> int:
     if not video.is_file():
         print(f"no such file: {video}")
@@ -169,7 +169,7 @@ def import_video(
         started_at=started_at_from(info.creation_time, video),
         operator=operator,
         focal_px=focal_px,
-        focal_px_width=focal_px_width,
+        focal_px_long_edge=focal_px_long_edge,
         device_model=info.device_model,
     )
     print(format_report(timing, None))

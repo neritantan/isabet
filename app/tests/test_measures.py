@@ -8,9 +8,21 @@ from pathlib import Path
 import numpy as np
 import pytest
 from isabet.measures import landmarks as lm
-from isabet.measures.eye import ear, face_eyes, iris_diameter_px, mean_valid
+from isabet.measures.eye import (
+    ear,
+    face_eyes,
+    face_width_px,
+    iris_diameter_px,
+    mean_valid,
+)
 from isabet.measures.pose import head_pose, rotation_from_pose
-from isabet.measures.scale import distance_mm, focal_px, mm_per_px, scale_focal
+from isabet.measures.scale import (
+    distance_mm,
+    focal_px,
+    mm_per_px,
+    scale_focal,
+    scaled_mm_per_px,
+)
 
 RULES = json.loads(
     (Path(__file__).resolve().parents[2] / "shared/rules/rules.json").read_text()
@@ -307,3 +319,51 @@ def test_head_pose_gimbal_lock_does_not_crash():
 )
 def test_head_pose_degenerate_is_none(bad):
     assert head_pose(bad) is None
+
+
+# ---- face width and the guidance scale ([Estimate], validated on T3) ----
+
+
+def test_face_width_px_from_cheek_points():
+    pts = np.zeros((lm.NUM_LANDMARKS, 2))
+    pts[lm.RIGHT_FACE_EDGE] = (100.0, 500.0)
+    pts[lm.LEFT_FACE_EDGE] = (400.0, 900.0)
+    assert face_width_px(pts) == pytest.approx(500.0)
+    pts[lm.LEFT_FACE_EDGE] = pts[lm.RIGHT_FACE_EDGE]
+    assert face_width_px(pts) is None  # degenerate
+    assert face_width_px(np.zeros((10, 2))) is None  # not a face mesh
+
+
+def test_scaled_mm_per_px_formula():
+    # mm_per_px = mm_per_px_calib x face_width_calib / face_width
+    assert scaled_mm_per_px(0.3, 400.0, 400.0) == pytest.approx(0.3)
+    assert scaled_mm_per_px(0.3, 400.0, 300.0) == pytest.approx(0.4)  # further
+    assert scaled_mm_per_px(0.3, 400.0, 500.0) == pytest.approx(0.24)  # closer
+
+
+def test_scaled_mm_per_px_follows_distance_not_the_iris():
+    # The calibration scale converts a known size at calibration; when the
+    # face moves, a real length L at the face stays L mm in the new frame.
+    iris_mm, iris_calib, fw_calib = 11.7, 40.0, 400.0
+    calib = mm_per_px(iris_calib, iris_mm)
+    for k in (0.5, 0.8, 1.0, 1.25):  # image scale change of the whole face
+        length_px = 200.0 * k  # e.g. a 200 px gap at calibration size
+        s = scaled_mm_per_px(calib, fw_calib, fw_calib * k)
+        assert length_px * s == pytest.approx(200.0 * calib)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        (None, 400.0, 400.0),
+        (0.3, None, 400.0),
+        (0.3, 400.0, None),
+        (0.3, 400.0, 0.0),
+        (0.3, 0.0, 400.0),
+        (-0.3, 400.0, 400.0),
+        (math.nan, 400.0, 400.0),
+        (0.3, 400.0, math.inf),
+    ],
+)
+def test_scaled_mm_per_px_unknown_is_none(args):
+    assert scaled_mm_per_px(*args) is None

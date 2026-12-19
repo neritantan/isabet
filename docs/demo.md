@@ -17,8 +17,12 @@ runs these commands; agents do not (AGENTS.md rule 2).
 - [ ] Speaker on and loud enough: play one alert sound from `shared/audio/tr/`
       before the audience arrives.
 - [ ] No network needed: the app works offline.
-- [ ] Backups ready on the desktop (plan WP8): a recorded run to replay with
-      `make run-file VIDEO=<path>`, and the screen recording video.
+- [ ] Backups ready on the desktop (plan WP8): a rehearsal live run with its
+      video saved (live mode without `--no-save-video`, so its folder has
+      `raw.mp4`, `frames.jsonl` and `run.json`), replayed with
+      `make demo-replay RUN_DIR=<that folder>` (window and speaker, its
+      space-key DROPs replayed; **d** or space adds one, **q** stops), and the
+      screen recording video.
 
 ## Run
 

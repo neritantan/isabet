@@ -43,7 +43,7 @@ from isabet.measures import landmarks as lm
 from isabet.measures.frame import frame_measures
 from isabet.measures.scale import scale_focal
 from isabet.paths import SHARED, load_alerts, load_json, load_rules
-from isabet.perception.draw import annotate
+from isabet.perception.draw import annotate, draw_guidance
 from isabet.perception.face import FaceResult
 
 FRAME_LOG_VERSION = 1
@@ -273,6 +273,66 @@ class Session:
         return out
 
 
+KEY_DROP = (ord("d"), 32)  # d or space in the replay window: a DROP, as live
+
+
+def events_from_frames_log(path: Path) -> dict[int, list[Event]]:
+    """{line index: events} from a run's frames.jsonl, for a replay of that
+    run's raw.mp4: frame k of raw.mp4 is line k of frames.jsonl (live mode;
+    not after dropped frames). Lines without events are left out."""
+    out: dict[int, list[Event]] = {}
+    with Path(path).open(encoding="utf-8") as f:
+        for k, text in enumerate(f):
+            if not text.strip():
+                continue
+            events = json.loads(text).get("events") or []
+            if events:
+                out[k] = [Event(e["kind"], int(e["t_ms"]), e.get("p")) for e in events]
+    return out
+
+
+class NowSpeaking:
+    """Which alert sound is playing at a frame time: the last one started, for
+    the length of its file (the alert manager's timing); a later one replaces
+    it."""
+
+    def __init__(self, durations_ms: Mapping[str, int], texts: Mapping[str, str]):
+        self.durations_ms = dict(durations_ms)
+        self.texts = dict(texts)
+        self.id: str | None = None
+        self.until_ms = 0
+
+    def update(self, t_ms: int, started: Started | None) -> str | None:
+        """The text being spoken at t_ms, or None."""
+        if started is not None:
+            self.id = started.id
+            self.until_ms = started.t_ms + self.durations_ms.get(started.id, 0)
+        if self.id is None or t_ms >= self.until_ms:
+            return None
+        return self.texts.get(self.id, self.id)
+
+
+class Pacer:
+    """Holds frames back to their own times, for a replay heard and watched
+    at the speed it was recorded. `clock` and `sleep` in seconds."""
+
+    def __init__(self, clock=None, sleep=None):
+        import time
+
+        self.clock = clock or time.monotonic
+        self.sleep = sleep or time.sleep
+        self.start: tuple[float, int] | None = None
+
+    def wait(self, t_ms: int) -> None:
+        if self.start is None:
+            self.start = (self.clock(), t_ms)
+            return
+        due = self.start[0] + (t_ms - self.start[1]) / 1000
+        ahead = due - self.clock()
+        if ahead > 0:
+            self.sleep(ahead)
+
+
 class LogAudio:
     """AudioSink for --audio log: prints the alert instead of playing it."""
 
@@ -364,6 +424,9 @@ def run_file(
     audio: AudioSink | None = None,
     rules: Mapping | None = None,
     rules_override: Mapping | None = None,
+    window=None,
+    realtime: bool = False,
+    events_by_frame: Mapping[int, Sequence[Event]] | None = None,
     log=print,
 ) -> dict:
     """Processes `video` into `out_dir`; returns the run.json content.
@@ -375,6 +438,17 @@ def run_file(
     "scripted:<name>"}); `audio` gets every alert that starts (default: none).
     `rules`: the rules to use (default rules.json); `rules_override`: what
     changed them, for run.json (guidance.rules.load_rules_override).
+
+    The annotated video shows the guidance too: state, waiting conditions,
+    the text of the alert being spoken, eye centres and the tip box (a demo
+    replay). `window` (io.window.Window): also shown there; q stops.
+    `realtime`: frames are held to their own times, so `audio` (e.g. the
+    speaker) is heard as it would be live. `events_by_frame` ({frame index:
+    events}, e.g. events_from_frames_log of the live run): given to Session
+    as extra_events on that frame, re-timed to it, so a DROP pressed live is
+    replayed (the live run had no event detector, so its logged events are
+    all such extra ones). In the window, d or space adds a DROP on the next
+    frame.
     """
     from isabet.record.meta import app_version, git_commit, now_iso
 
@@ -418,13 +492,29 @@ def run_file(
             avi, _half(info.width), _half(info.height), info.fps or 30.0
         )
         scale = writer.size[0] / info.width
+        lang = rules["language"]
+        speaking = NowSpeaking(
+            session.alerts.durations_ms,
+            {a["id"]: a["text"].get(lang, a["id"]) for a in load_alerts()},
+        )
+        pacer = Pacer() if realtime else None
         all_points: list[np.ndarray] = []
         processed = faces = 0
         try:
             with (out_dir / "frames.jsonl").open("w", encoding="utf-8") as fl:
+                key_drop = False
                 for frame in src.frames():
-                    out = session.process(frame)
+                    extra = [
+                        Event(e.kind, frame.t_ms, e.p)
+                        for e in (events_by_frame or {}).get(frame.idx, ())
+                    ]
+                    if key_drop:
+                        extra.append(Event("DROP", frame.t_ms))
+                        key_drop = False
+                    out = session.process(frame, extra)
                     m, pts = out.measures, out.points
+                    if pacer is not None:
+                        pacer.wait(frame.t_ms)
                     if out.started:
                         audio.play(out.started.id)
                     fl.write(json.dumps(out.line()) + "\n")
@@ -436,22 +526,46 @@ def run_file(
                     small = cv2.resize(
                         frame.bgr, writer.size, interpolation=cv2.INTER_AREA
                     )
-                    writer.write(
-                        annotate(
-                            small,
-                            pts[:, :2] * scale if pts is not None else None,
-                            m,
-                            f_source=focal.source,
-                        )
+                    img = annotate(
+                        small,
+                        pts[:, :2] * scale if pts is not None else None,
+                        m,
+                        f_source=focal.source,
                     )
+                    draw_guidance(
+                        img,
+                        state=out.step.state.value,
+                        eyes=(m.eye_l, m.eye_r),
+                        tip=out.tip,
+                        conditions=out.step.conditions,
+                        alert_text=speaking.update(frame.t_ms, out.started),
+                        scale=scale,
+                    )
+                    writer.write(img)
                     processed += 1
                     faces += int(m.face)
                     if processed % 300 == 0:
                         log(f"{processed} frames, {faces} with a face")
                     if max_frames is not None and processed >= max_frames:
                         break
+                    key = window.show(img) if window is not None else -1
+                    if key == ord("q"):
+                        log("stopped (q)")
+                        break
+                    if key in KEY_DROP:
+                        key_drop = True
+                        log(f"t {frame.t_ms} ms: DROP (key)")
+                if pacer is not None and speaking.id is not None:
+                    # let the last sound end before returning
+                    pacer.wait(max(speaking.until_ms, frame.t_ms))
         finally:
             writer.close()
+    missed = sorted(k for k in (events_by_frame or {}) if k >= processed)
+    if missed:
+        log(
+            f"WARNING: {len(missed)} frame(s) with events after the last frame "
+            f"replayed (first: {missed[0]}); not given to the session"
+        )
     empty = np.zeros((0, lm.NUM_LANDMARKS, 3), np.float32)
     np.save(out_dir / "landmarks.npy", np.stack(all_points) if all_points else empty)
     to_h264(avi, mp4)

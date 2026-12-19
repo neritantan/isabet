@@ -73,10 +73,6 @@ def cmd_run(args: argparse.Namespace) -> int:
 
         return cmd_live(args)
     missing = []
-    if args.show:
-        missing.append("--show")
-    if args.audio == "speaker":
-        missing.append("--audio speaker")
     kind = args.tip_model.split(":")[0] if args.tip_model else None
     if kind not in (None, "scripted", "fake-marker"):
         missing.append(f"--tip-model {args.tip_model.split(':')[0]}")
@@ -138,6 +134,29 @@ def cmd_run(args: argparse.Namespace) -> int:
             },
         }
 
+    # --audio speaker / --show in file mode: a demo replay, at the video's speed.
+    if args.audio == "speaker":
+        from isabet.io.audio import SpeakerAudio
+
+        audio = SpeakerAudio()
+    else:
+        audio = LogAudio() if args.audio == "log" else NoAudio()
+    window = None
+    if args.show:
+        from isabet.io.window import Window, has_display
+
+        window = Window("isabet replay") if has_display() else None
+        if window is None:
+            print("no display: running without a window")
+    events_by_frame = None
+    if args.events_from:
+        from isabet.pipeline import events_from_frames_log
+
+        try:
+            events_by_frame = events_from_frames_log(Path(args.events_from))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"isabet run: --events-from: {exc}", file=sys.stderr)
+            return 2
     model = default_model_path()
     with FaceLandmarkerVideo(model) as tracker:
         run_file(
@@ -154,10 +173,15 @@ def cmd_run(args: argparse.Namespace) -> int:
             event_detector=models.get("event_detector"),
             models=models.get("names"),
             second_drug_enabled=args.second_drug,
-            audio=LogAudio() if args.audio == "log" else NoAudio(),
+            audio=audio,
             rules=rules,
             rules_override=rules_override,
+            window=window,
+            realtime=args.audio == "speaker" or window is not None,
+            events_by_frame=events_by_frame,
         )
+        if window is not None:
+            window.close()
     return 0
 
 
@@ -194,7 +218,11 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         "default: mirrored in <stem>.meta.json, else unknown",
     )
     run.add_argument("--audio", choices=("speaker", "log", "none"), default="log")
-    run.add_argument("--show", action="store_true", help="show a window (live)")
+    run.add_argument(
+        "--show",
+        action="store_true",
+        help="show a window (live; with --source file a replay at the video's speed)",
+    )
     run.add_argument(
         "--no-save-video",
         dest="save_video",
@@ -207,6 +235,12 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         "index) | fake-marker[:<settings.json>] (coloured sticker at the tip; no "
         "drop model or events) ; onnx:<path> not implemented yet. "
         "Left out: no tip model, the session stays in SETUP",
+    )
+    run.add_argument(
+        "--events-from",
+        metavar="FRAMES_JSONL",
+        help="file mode: replay the events (e.g. a DROP key press) of a live "
+        "run's frames.jsonl on the same frames of its raw.mp4",
     )
     run.add_argument(
         "--rules-override",

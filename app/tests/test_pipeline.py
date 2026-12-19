@@ -189,18 +189,6 @@ def test_run_file_max_frames(tmp_path, schema_errors):
     "argv",
     [
         ["run", "--source", "camera", "--video", "x.mp4"],  # refused before the camera
-        ["run", "--source", "file", "--video", "x.mp4", "--out-dir", "o", "--show"],
-        [
-            "run",
-            "--source",
-            "file",
-            "--video",
-            "x",
-            "--out-dir",
-            "o",
-            "--audio",
-            "speaker",
-        ],
         [
             "run",
             "--source",
@@ -214,7 +202,7 @@ def test_run_file_max_frames(tmp_path, schema_errors):
         ],
         ["run", "--source", "file", "--out-dir", "o"],
     ],
-    ids=["camera", "show", "speaker", "onnx", "no-video"],
+    ids=["camera", "onnx", "no-video"],
 )
 def test_cli_run_not_implemented_or_incomplete(argv, capsys):
     assert main(argv) == 2

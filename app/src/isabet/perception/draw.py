@@ -81,3 +81,108 @@ def annotate(
         _text(out, line, (round(12 * s), y), 0.8 * s)
         y += round(36 * s)
     return out
+
+
+# ---- guidance overlay: state, the alert being spoken, eye and tip marks ----
+
+_ORANGE = (0, 165, 255)
+_ASCII = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
+
+
+def _ttf(size: int):
+    """DejaVu Sans (ships with matplotlib, a mediapipe dependency) at `size`
+    px, or None: then text is drawn with OpenCV, Turkish letters folded to
+    ASCII."""
+    try:
+        import matplotlib
+        from PIL import ImageFont
+
+        path = f"{matplotlib.get_data_path()}/fonts/ttf/DejaVuSans-Bold.ttf"
+        return ImageFont.truetype(path, size)
+    except (ImportError, OSError):
+        return None
+
+
+def wrap(text: str, max_chars: int) -> list[str]:
+    lines, line = [], ""
+    for word in text.split():
+        if line and len(line) + 1 + len(word) > max_chars:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}".strip()
+    return [*lines, line] if line else lines
+
+
+def put_lines(img: np.ndarray, lines: list[str], top_left, size_px: int, color):
+    """Draws `lines` in place, with an outline; Unicode when a font is found."""
+    x, y = top_left
+    font = _ttf(size_px)
+    if font is None:
+        for line in lines:
+            y += size_px
+            _text(img, line.translate(_ASCII), (x, y), size_px / 30, color)
+            y += size_px // 3
+        return
+    from PIL import Image, ImageDraw
+
+    pil = Image.fromarray(img[:, :, ::-1])
+    d = ImageDraw.Draw(pil)
+    rgb = tuple(reversed(color))
+    for line in lines:
+        d.text((x, y), line, font=font, fill=rgb, stroke_width=2, stroke_fill=(0, 0, 0))
+        y += round(size_px * 1.3)
+    img[:] = np.asarray(pil)[:, :, ::-1]
+
+
+def draw_guidance(
+    img: np.ndarray,
+    *,
+    state: str,
+    eyes=(),
+    tip=None,
+    conditions=(),
+    alert_text: str | None = None,
+    scale: float = 1.0,
+) -> np.ndarray:
+    """Draws in place and returns `img`. Positions (`eyes`: Points, `tip`: a
+    Box) are in source-frame pixels, multiplied by `scale` to `img` pixels.
+
+    The state and the waiting conditions at the top right, the text of the
+    alert being spoken in a band at the bottom, eye centres and the tip box.
+    """
+    h, w = img.shape[:2]
+    s = w / 1080
+
+    def pt(x, y):
+        return round(x * scale), round(y * scale)
+
+    for c in eyes:
+        if c is not None:
+            cv2.circle(
+                img, pt(c.x, c.y), max(3, round(8 * s)), _MAGENTA, 2, cv2.LINE_AA
+            )
+    if tip is not None:
+        cv2.rectangle(
+            img,
+            pt(tip.x1, tip.y1),
+            pt(tip.x2, tip.y2),
+            _ORANGE,
+            max(2, round(4 * s)),
+            cv2.LINE_AA,
+        )
+        put_lines(
+            img, ["uç"], pt(tip.x1, tip.y1 - 40 * s / scale), round(26 * s), _ORANGE
+        )
+    top = [state, *conditions]
+    put_lines(img, top[:1], (round(w - 420 * s), round(20 * s)), round(40 * s), _YELLOW)
+    put_lines(img, top[1:], (round(w - 420 * s), round(75 * s)), round(26 * s), _ORANGE)
+    if alert_text:
+        lines = wrap(alert_text, 34)
+        size = round(44 * s)
+        band = round(len(lines) * size * 1.3 + 30 * s)
+        overlay = img.copy()
+        cv2.rectangle(overlay, (0, h - band), (w, h), _BLACK, -1)
+        cv2.addWeighted(overlay, 0.55, img, 0.45, 0, dst=img)
+        put_lines(img, lines, (round(20 * s), h - band + round(15 * s)), size, _WHITE)
+    return img

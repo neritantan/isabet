@@ -2,7 +2,7 @@
 
 One-off measurement of the phone front camera's focal length in pixels (`f_px`), used to turn iris size in pixels into distance in mm (`dist_mm`). No images or per-frame data here: the check images (frame with the measured card edges drawn on it) are under `$ISABET_DATA/feasibility/focal/`.
 
-**Result: f_px = 1360.7 px (SD 8.3 px, 3 placements), at image width 1920 (landscape 1920x1080). It is valid as is for portrait 1080x1920 video of the same camera mode, with `focal_px_width` = 1080.**
+**Result: f_px = 1360.7 px (SD 8.3 px, 3 placements), at image width 1920 (landscape 1920x1080). It is valid as is for portrait 1080x1920 video of the same camera mode.**
 
 ## Method
 
@@ -28,13 +28,8 @@ One-off measurement of the phone front camera's focal length in pixels (`f_px`),
 
 ## Using it
 
-Rotation does not change the size of a pixel: the portrait 1080x1920 frame is the same sensor image turned by 90°, so the focal length in pixels is the same. For portrait recordings of the same camera mode (front camera, 1080p, no extra zoom or stabilisation crop), set in `<ID>.meta.json`:
+Rotation does not change the size of a pixel: the portrait 1080x1920 frame is the same sensor image turned by 90°, so the focal length in pixels is the same for portrait recordings of the same camera mode (front camera, 1080p, no extra zoom or stabilisation crop).
 
-```json
-"focal_px": 1360.7,
-"focal_px_width": 1080
-```
-
-`focal_px_width` must be the upright width of the recording (1080 for portrait), not 1920: `isabet run` scales `focal_px` by `video.width / focal_px_width`. The same value can be given by hand with `--focal-px 1360.7`.
+focal_px_width means the long side of the frame the focal length was measured on: write 1920, not 1080, also for portrait videos (the pipeline will scale by the long side). For now f is not written into meta.json; pass --focal-px 1360.7 to isabet run.
 
 Earlier runs used `--assume-focal-px 1371`, 0.8% above this measurement.

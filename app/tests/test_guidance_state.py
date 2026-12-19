@@ -409,14 +409,25 @@ def test_setup_face_and_bottle():
     [
         (RULES["aim"]["tip_too_close_mm"] + 20, 0.0, ()),
         (RULES["aim"]["tip_too_close_mm"] / 2, 0.0, ("TIP_TOO_CLOSE",)),
-        (-3.0, 0.0, ("TIP_TOO_CLOSE",)),  # below the eye centre
+        (-5.0, 0.0, ("TIP_TOO_CLOSE",)),  # 5 mm below the eye centre
         (
             RULES["aim"]["tip_too_close_mm"] + 20,
             RULES["aim"]["tip_over_eye_tolerance_mm"] + 2,
             ("TIP_NOT_OVER_EYE",),
         ),
+        (-60.0, 90.0, ("TIP_NOT_OVER_EYE",)),  # the live trial: aside and below
+        (-60.0, 0.0, ("TIP_NOT_OVER_EYE",)),  # far below, not aside
+        (3.0, RULES["aim"]["tip_too_close_mm"] - 4, ("TIP_TOO_CLOSE",)),  # close, aside
     ],
-    ids=["ok", "close", "below", "off-centre"],
+    ids=[
+        "ok",
+        "close",
+        "5mm-below",
+        "off-centre",
+        "90-aside-60-below",
+        "far-below",
+        "close-aside",
+    ],
 )
 def test_aiming_alerts(above_mm, dx_mm, alerts):
     run = Run()

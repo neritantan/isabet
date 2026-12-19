@@ -423,9 +423,11 @@ class GuidanceMachine:
             return [], []
         dx, gap = tip_offsets_mm(_centre(tip), nearest[1], scale)
         out = []
-        if tip_too_close(gap, self.r.tip_too_close_mm):
+        if tip_too_close(dx, gap, self.r.tip_too_close_mm):
             out.append("TIP_TOO_CLOSE")
-        if tip_not_over_eye(dx, self.r.tip_over_eye_tolerance_mm):
+        elif tip_not_over_eye(
+            dx, gap, self.r.tip_over_eye_tolerance_mm, self.r.tip_too_close_mm
+        ):
             out.append("TIP_NOT_OVER_EYE")
         return out, []
 

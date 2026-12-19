@@ -116,7 +116,7 @@
     },
     "head_pitch_deg": {
       "type": "object",
-      "description": "Target head tilt range for SETUP, relative to the person's pitch baseline: compare pitch_deg - pitch_baseline_deg, where pitch_baseline_deg is the median pitch_deg recorded at the start of CALIBRATION while the person looks straight at the camera. Raw pitch_deg is relative to the camera, not to gravity; T1 (P01) showed a constant offset of about -18 deg at every labelled angle; the camera was at eye level, so possible causes are MediaPipe's zero point or the way the angle label was measured. The relative pitch removes the offset whatever its cause",
+      "description": "Target head tilt range for SETUP, relative to the person's pitch baseline: compare pitch_deg - pitch_baseline_deg, where pitch_baseline_deg is the median pitch_deg recorded at the start of CALIBRATION while the person looks straight at the camera. Raw pitch_deg is relative to the camera, not to gravity; T1 (P01) showed a constant offset of about -17 deg (-16 to -18) at every labelled angle; the camera was at eye level, so possible causes are MediaPipe's zero point or the way the angle label was measured. The relative pitch removes the offset whatever its cause",
       "properties": {
         "min": {
           "type": "number"

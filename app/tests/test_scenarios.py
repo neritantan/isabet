@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from isabet.guidance.scenario import run_scenario
-from isabet.paths import SHARED
+from isabet.paths import SHARED, load_rules
 
 FOLDER = SHARED / "fixtures" / "scenarios"
 FILES = sorted(FOLDER.glob("*.json"))
@@ -111,7 +111,8 @@ def test_calibration_refused_then_upright():
     sc = load(FOLDER / "calibration_refused_then_upright.json")
     o = sc["expected"]
     assert ids(o)[0] == "LOOK_STRAIGHT"
-    tilted = [f["t_ms"] for f in sc["frames"] if f["pitch_deg"] == -17 + 30]
+    straight = load_rules()["calibration"]["straight_pitch_deg"]
+    tilted = [f["t_ms"] for f in sc["frames"] if f["pitch_deg"] == straight + 30]
     # No baseline while tilted: SETUP comes a full calibration after upright.
     assert first(o, "SETUP") >= max(tilted) + 1000
     assert "LOOK_STRAIGHT" not in ids(o)[1:]

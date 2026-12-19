@@ -18,7 +18,7 @@ FAST = {
 }
 DT = 100  # 10 frames per second
 R = GuidanceRules.from_rules(merge_overrides(RULES, FAST))
-# The rules.json straight-look reference (T1: about -17 deg raw pitch).
+# The rules.json straight-look reference.
 STRAIGHT = RULES["calibration"]["straight_pitch_deg"]
 R_REAL_STRAIGHT = GuidanceRules.from_rules(
     merge_overrides(

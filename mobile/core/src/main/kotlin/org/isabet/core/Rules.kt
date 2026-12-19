@@ -12,6 +12,9 @@ import kotlinx.serialization.json.jsonPrimitive
 object SharedFiles {
     fun rules(): JsonObject = resource("rules/rules.json").jsonObject
 
+    /** rules.json with shared/rules/<name>.json applied over it (e.g. "demo", as --rules-override). */
+    fun rules(overrideName: String): JsonObject = mergeOverrides(rules(), resource("rules/$overrideName.json").jsonObject)
+
     /** The items of alerts.json `alerts`, in catalogue order. */
     fun alerts(): List<JsonObject> = resource("alerts/alerts.json").jsonObject.getValue("alerts").jsonArray.map { it.jsonObject }
 

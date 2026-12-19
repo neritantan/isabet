@@ -9,14 +9,17 @@ kotlin {
     jvmToolchain(21)
 }
 
-// rules.json and alerts.json come straight from the repo's shared/ folder (one
-// source, no copy): they are packed as classpath resources rules/... and
-// alerts/..., so the app gets them inside the :core jar.
+// rules.json and alerts.json come straight from the repo's shared/ folder, the
+// fake-marker presets from app/src/isabet/infer/presets (one source each, no
+// copy): packed as classpath resources rules/..., alerts/..., presets/..., so the
+// app gets them inside the :core jar.
 sourceSets {
     main {
         resources {
             srcDir(rootProject.projectDir.resolve("../shared"))
-            include("rules/*.json", "alerts/alerts.json")
+            // the fake-marker presets, from the Python side (their one source)
+            srcDir(rootProject.projectDir.resolve("../app/src/isabet/infer"))
+            include("rules/*.json", "alerts/alerts.json", "presets/*.json")
         }
     }
 }

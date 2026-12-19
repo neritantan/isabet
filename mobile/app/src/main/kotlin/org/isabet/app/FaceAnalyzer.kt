@@ -23,6 +23,14 @@ class FaceFrame(
     val points: FloatArray?,
     val prepMs: Double,
     val mediapipeMs: Double,
+    /** Camera time of the frame in ms (strictly increasing). */
+    val tMs: Long = 0,
+    /** MediaPipe blendshape scores by category name (eyeBlinkLeft, ...); null without a face. */
+    val blendshapes: Map<String, Double>? = null,
+    /** 4x4 facial transformation matrix, rows first; null without one. */
+    val matrix: Array<DoubleArray>? = null,
+    /** The upright frame's pixels (ARGB, row by row), for the tip detector and face luma. */
+    val argb: IntArray? = null,
 )
 
 /**
@@ -40,8 +48,14 @@ class FaceAnalyzer(
     private val onFrame: (FaceFrame) -> Unit,
 ) : ImageAnalysis.Analyzer {
 
-    private val started = ConcurrentHashMap<Long, Pair<Long, Double>>() // ts -> (start ns, prep ms)
+    private class Pending(val startNs: Long, val prepMs: Double, val bitmap: Bitmap)
+    private val started = ConcurrentHashMap<Long, Pending>() // ts -> frame waiting for its result
     private var lastTs = -1L
+    private var loggedMatrix = false
+    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Camera frames skipped because the one before was still in MediaPipe or the session. */
+    @Volatile var skipped = 0L
+        private set
 
     /** The delegate in use: [preferred], or CPU when that failed to start. */
     val delegate: Delegate
@@ -68,12 +82,22 @@ class FaceAnalyzer(
             .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL).setDelegate(d).build())
             .setRunningMode(RunningMode.LIVE_STREAM)
             .setNumFaces(1)
+            .setOutputFaceBlendshapes(true)
+            .setOutputFacialTransformationMatrixes(true)
             .setResultListener { result, image -> onResult(result, image.width, image.height) }
-            .setErrorListener { e -> Log.e(TAG, "MediaPipe error", e) }
+            .setErrorListener { e -> Log.e(TAG, "MediaPipe error", e); busy.set(false) }
             .build(),
     )
 
     override fun analyze(proxy: ImageProxy) {
+        // One frame at a time through MediaPipe and the session: a frame that comes
+        // while the last is still being processed is skipped, so the guidance never
+        // runs on a backlog (LIVE_STREAM would queue them).
+        if (!busy.compareAndSet(false, true)) {
+            skipped++
+            proxy.close()
+            return
+        }
         proxy.use {
             val t0 = SystemClock.elapsedRealtimeNanos()
             val upright = upright(proxy.toBitmap(), proxy.imageInfo.rotationDegrees)
@@ -81,14 +105,23 @@ class FaceAnalyzer(
             val ts = maxOf(proxy.imageInfo.timestamp / 1_000_000, lastTs + 1)
             lastTs = ts
             val t1 = SystemClock.elapsedRealtimeNanos()
-            started[ts] = t1 to (t1 - t0) / 1e6
+            started[ts] = Pending(t1, (t1 - t0) / 1e6, upright)
             landmarker.detectAsync(BitmapImageBuilder(upright).build(), ts)
         }
     }
 
     private fun onResult(result: FaceLandmarkerResult, width: Int, height: Int) {
-        val (t1, prepMs) = started.remove(result.timestampMs()) ?: return
-        val mpMs = (SystemClock.elapsedRealtimeNanos() - t1) / 1e6
+        try {
+            handle(result, width, height)
+        } finally {
+            busy.set(false)
+        }
+    }
+
+    private fun handle(result: FaceLandmarkerResult, width: Int, height: Int) {
+        val pending = started.remove(result.timestampMs()) ?: return
+        val prepMs = pending.prepMs
+        val mpMs = (SystemClock.elapsedRealtimeNanos() - pending.startNs) / 1e6
         val face = result.faceLandmarks().firstOrNull()
         val points = face?.let { lms ->
             FloatArray(lms.size * 2).also { a ->
@@ -97,7 +130,18 @@ class FaceAnalyzer(
         }
         Log.i(TAG, "frame ts=${result.timestampMs()} face=${face != null} delegate=$delegate " +
             "prep_ms=%.2f mp_ms=%.2f size=${width}x$height".format(prepMs, mpMs))
-        onFrame(FaceFrame(width, height, points, prepMs, mpMs))
+        val shapes = result.faceBlendshapes().orElse(null)?.firstOrNull()
+            ?.associate { it.categoryName() to it.score().toDouble() }
+        // MediaPipe gives the matrix column-major (OpenGL order).
+        val matrix = result.facialTransformationMatrixes().orElse(null)?.firstOrNull()
+            ?.let { m -> Array(4) { r -> DoubleArray(4) { c -> m[c * 4 + r].toDouble() } } }
+        if (!loggedMatrix) result.facialTransformationMatrixes().orElse(null)?.firstOrNull()?.let {
+            loggedMatrix = true // layout check: translation (z about -30..-60 cm) at 12..14
+            Log.i(TAG, "matrix raw=${it.joinToString(",") { v -> "%.3f".format(v) }}")
+        }
+        val bmp = pending.bitmap
+        val argb = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+        onFrame(FaceFrame(width, height, points, prepMs, mpMs, result.timestampMs(), shapes, matrix, argb))
     }
 
     fun close() = landmarker.close()

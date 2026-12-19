@@ -73,10 +73,6 @@ def cmd_run(args: argparse.Namespace) -> int:
 
         return cmd_live(args)
     missing = []
-    if args.show:
-        missing.append("--show")
-    if args.audio == "speaker":
-        missing.append("--audio speaker")
     kind = args.tip_model.split(":")[0] if args.tip_model else None
     if kind not in (None, "scripted", "fake-marker"):
         missing.append(f"--tip-model {args.tip_model.split(':')[0]}")
@@ -138,6 +134,20 @@ def cmd_run(args: argparse.Namespace) -> int:
             },
         }
 
+    # --audio speaker / --show in file mode: a demo replay, at the video's speed.
+    if args.audio == "speaker":
+        from isabet.io.audio import SpeakerAudio
+
+        audio = SpeakerAudio()
+    else:
+        audio = LogAudio() if args.audio == "log" else NoAudio()
+    window = None
+    if args.show:
+        from isabet.io.window import Window, has_display
+
+        window = Window("isabet replay") if has_display() else None
+        if window is None:
+            print("no display: running without a window")
     model = default_model_path()
     with FaceLandmarkerVideo(model) as tracker:
         run_file(
@@ -154,10 +164,14 @@ def cmd_run(args: argparse.Namespace) -> int:
             event_detector=models.get("event_detector"),
             models=models.get("names"),
             second_drug_enabled=args.second_drug,
-            audio=LogAudio() if args.audio == "log" else NoAudio(),
+            audio=audio,
             rules=rules,
             rules_override=rules_override,
+            window=window,
+            realtime=args.audio == "speaker" or window is not None,
         )
+        if window is not None:
+            window.close()
     return 0
 
 
@@ -194,7 +208,11 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         "default: mirrored in <stem>.meta.json, else unknown",
     )
     run.add_argument("--audio", choices=("speaker", "log", "none"), default="log")
-    run.add_argument("--show", action="store_true", help="show a window (live)")
+    run.add_argument(
+        "--show",
+        action="store_true",
+        help="show a window (live; with --source file a replay at the video's speed)",
+    )
     run.add_argument(
         "--tip-model",
         help="scripted:<scenario.json> (tip, p_drop and events replayed by frame "

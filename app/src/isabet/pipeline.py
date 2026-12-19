@@ -229,7 +229,11 @@ class Session:
         )
         tip = None
         if self.tip_detector is not None:
-            boxes = [b for b in self.tip_detector.detect(frame) if b.cls == "tip"]
+            if getattr(self.tip_detector, "needs_face", False):
+                found = self.tip_detector.detect(frame, face=pts)  # e.g. fake-marker
+            else:
+                found = self.tip_detector.detect(frame)
+            boxes = [b for b in found if b.cls == "tip"]
             tip = max(boxes, key=lambda b: b.score) if boxes else None
         p_drop = None
         if self.drop_classifier is not None and tip is not None:

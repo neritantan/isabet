@@ -158,4 +158,33 @@ def test_make_demo_replay_passes_the_run_json_values(tmp_path):
     assert called.startswith("isabet run --source file --video ")
     assert f"{d}/raw.mp4 --mirrored false --focal-px 1360.7" in called
     assert f"--events-from {d}/frames.jsonl" in called
-    assert "--audio speaker --show" in called and "fake-marker:red" in called
+    assert "--audio speaker --show" in called
+    # The live run's logged tips by default (the later --tip-model wins).
+    assert _tip_model_of(called) == f"log:{d}/frames.jsonl"
+
+
+@needs_make
+def test_make_demo_replay_tip_search_uses_the_demo_marker(tmp_path):
+    d = run_dir(tmp_path)
+    log = tmp_path / "isabet_called"
+    stub = tmp_path / "run_stub"
+    stub.write_text(STUB.format(py=sys.executable, log=log))
+    stub.chmod(0o755)
+    p = subprocess.run(
+        ["make", "-s", "demo-replay", f"RUN_DIR={d}", f"RUN={stub}", "TIP=search"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p.returncode == 0, p.stderr
+    assert _tip_model_of(log.read_text()).startswith("fake-marker:")
+
+
+def _tip_model_of(called: str) -> str:
+    import shlex
+
+    from isabet.cli import build_parser
+
+    words = shlex.split(called)
+    return build_parser().parse_args(words[words.index("isabet") + 1 :]).tip_model

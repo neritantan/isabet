@@ -8,7 +8,7 @@ Prints, on one line: --video <run_dir>/<raw video> [--mirrored true|false]
 cannot be replayed frame for frame:
 - no raw video in run.json `videos` (live mode with --no-save-video);
 - raw video `dropped` > 0: frame k is no longer frames.jsonl line k, so the
-  --events-from events would land on the wrong frames.
+  --events-from events and log: tips would land on the wrong frames.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def replay_args(run_dir: Path, warn=lambda s: print(s, file=sys.stderr)) -> list
     if raw.get("dropped"):
         raise ReplayError(
             f"{raw['file']}: {raw['dropped']} frame(s) dropped, so the events "
-            "would land on the wrong frames; this run cannot be replayed"
+            "and logged tips would land on the wrong frames; this run cannot be replayed"
         )
     if raw.get("error"):
         warn(f"WARNING: {raw['file']} may be incomplete: {raw['error']}")

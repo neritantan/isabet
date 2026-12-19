@@ -87,12 +87,17 @@ demo:
 # Demo backup: replay a live run (RUN_DIR: its raw video, frames.jsonl and
 # run.json) with its key-press DROPs, its mirroring and f_px, the overlay and the
 # sounds; d or space adds a DROP, q stops. Output in $(RUN_DIR)/replay. Refused
-# if the raw video dropped frames (tools/replay_args.py).
+# if the raw video dropped frames (tools/replay_args.py). The tips are the ones
+# the live run logged (TIP=log): the H.264 raw video fades a small marker, so
+# searching it again loses tips. TIP=search searches the video with the
+# DEMO_ARGS fake-marker instead (a later --tip-model wins).
+TIP ?= log
 demo-replay:
 > args=$$($(RUN) python tools/replay_args.py $(RUN_DIR)) && \
 > $(RUN) isabet run --source file $$args \
 >     --out-dir $(RUN_DIR)/replay --events-from $(RUN_DIR)/frames.jsonl \
->     $(DEMO_ARGS) --audio speaker --show
+>     $(DEMO_ARGS) $(if $(filter log,$(TIP)),--tip-model log:$(RUN_DIR)/frames.jsonl) \
+>     --audio speaker --show
 
 # Phone front camera into /dev/video10 via scrcpy: MODE=normal (30 fps, upright) or
 # MODE=fast (up to 120 fps, sideways: record with --rotate 270). Run it at the machine.

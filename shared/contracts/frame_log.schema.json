@@ -152,6 +152,14 @@
       "maximum": 255,
       "description": "Mean luma (BT.601 Y, 0..255) of the face region in the corrected frame; null without a face. Optional: older lines lack it"
     },
+    "face_width_px": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0,
+      "description": "Face width in pixels of the corrected frame: distance between the face-oval points 234 and 454 (cheeks); null without a face. Scales the calibration mm_per_px for the guidance (contracts README). Optional: older lines lack it"
+    },
     "tip": {
       "oneOf": [
         {
@@ -345,6 +353,9 @@
             "type": "null"
           },
           "face_luma": {
+            "type": "null"
+          },
+          "face_width_px": {
             "type": "null"
           }
         }

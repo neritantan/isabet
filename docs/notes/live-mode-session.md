@@ -35,3 +35,21 @@ result = session.result(started_at=..., app_version=..., git_commit=..., models=
   and start the new one: the alert manager assumes the new sound starts now.
 - Sound lengths come from `shared/audio/<language>/*.wav`; the alert manager
   counts a sound as playing for that long, so the player should play the same files.
+
+## Fake tip model for live mode
+
+```python
+from isabet.infer.fake_marker import FakeMarker, MarkerSettings
+
+tip = FakeMarker()                                        # default: fluorescent green
+tip = FakeMarker(MarkerSettings.from_file(Path("marker.json")))   # tuned settings
+session = Session(..., tip_detector=tip)
+```
+
+A brightly coloured sticker right at the bottle tip; its box is used as the tip.
+Settings (OpenCV HSV, areas in pixels of the corrected frame), any of them in
+the JSON file: `hue_min`, `hue_max` (`hue_min > hue_max` wraps around 0 for
+red), `sat_min`, `sat_max`, `val_min`, `val_max`, `min_area_px`, `open_px`. They
+are the stand-in's settings, not app rules, so they are not in rules.json. There
+is no drop model or event detector with it yet: give DROP with `extra_events`
+(e.g. a key). About 5 ms per 1080x1920 frame on this machine.

@@ -763,7 +763,7 @@ Each model gets a runner under `infer/`; they all carry the interface from §6. 
 - **Live flow (PDF Phase 8):** Setup, alerts in three stages, one miss, a tip contact on a mannequin head and the result screen.
 - **Backup 1, playback:** The same software processes a recorded video and the sounds really play. If the live demo breaks, the same flow starts within a few seconds (PDF).
 - **Backup 2, screen recording video:** OBS Studio for the PC (a screen recording program; not to be confused with Huawei Cloud's OBS storage service). For the phone, `scrcpy --record demo.mp4`; scrcpy mirrors the phone screen to the PC and records it.
-- **Checklist:** Light, charge, cables, volume, backup videos ready on the desktop. The app works offline; the demo should not be connected to a network.
+- **Checklist:** Light, charge, cables, volume, backup videos ready on the desktop. The app works offline; the demo should not be connected to a network. The full checklist and the commands are in [docs/demo.md](demo.md).
 
 **Done when (PDF Phase 8):** At least one rehearsal including the backup has been done.
 

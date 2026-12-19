@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from pathlib import Path
 from typing import ClassVar
 
 import numpy as np
@@ -592,3 +593,42 @@ def test_cli_camera_goes_to_live_mode(monkeypatch):
 def test_cli_camera_rejects_before_opening_the_camera(extra, message, capsys):
     assert main(["run", "--source", "camera", *extra]) == 2
     assert message in capsys.readouterr().err
+
+
+# --- make demo -----------------------------------------------------------------------
+
+
+def test_make_demo_runs_live_without_video_and_with_the_red_preset():
+    import shlex
+    import shutil
+    import subprocess
+
+    from isabet.cli import build_parser
+    from isabet.infer.fake_marker import MarkerSettings
+    from isabet.paths import REPO
+
+    if shutil.which("make") is None:
+        pytest.skip("no make")
+    printed = subprocess.run(
+        ["make", "-n", "--no-print-directory", "demo"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    (cmd,) = [x for x in printed.splitlines() if "isabet run" in x]
+    words = shlex.split(cmd)
+    args = build_parser().parse_args(words[words.index("isabet") + 1 :])
+    assert (args.source, args.show, args.audio) == ("camera", True, "speaker")
+    assert args.save_video is False
+    assert args.tip_model == "fake-marker:red"
+    tip, name = live._tip_model(args.tip_model)  # the preset resolves
+    assert name == "fake-marker"
+    assert tip.s == MarkerSettings.from_file(Path("red"))
+
+
+def test_demo_checklist_has_the_privacy_line():
+    from isabet.paths import REPO
+
+    text = (REPO / "docs" / "demo.md").read_text(encoding="utf-8")
+    assert "video saving off, or consent from everyone in view" in text

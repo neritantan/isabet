@@ -7,7 +7,7 @@ MODEL := $(ISABET_DATA)/models/face_landmarker.task
 MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
 MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
 
-.PHONY: setup model doctor fmt lint test check scenarios check-scenarios run-file t1-report test-data audio android record live install-phone phone-cam
+.PHONY: setup model doctor fmt lint test check scenarios check-scenarios run-file t1-report test-data audio android record live demo install-phone phone-cam
 
 setup:
 > uv sync --project app --locked
@@ -66,6 +66,11 @@ record:
 
 live:
 > $(RUN) isabet run --source camera --show --audio speaker
+
+# The demo (docs/demo.md): live mode without saving video, red-stripe tip preset.
+# TODO after #34 merges: add --rules-override shared/rules/demo.json
+demo:
+> $(RUN) isabet run --source camera --show --audio speaker --no-save-video --tip-model fake-marker:red
 
 # Phone front camera into /dev/video10 via scrcpy: MODE=normal (30 fps, upright) or
 # MODE=fast (up to 120 fps, sideways: record with --rotate 270). Run it at the machine.

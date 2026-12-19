@@ -2,6 +2,7 @@
 
 import dataclasses
 
+import numpy as np
 import pytest
 from isabet.contracts import Box, Event, FrameMeasures, Point
 from isabet.guidance.rules import GuidanceRules, merge_overrides
@@ -103,12 +104,12 @@ class Run:
         self.hold(R.calibration_ms + DT, make=make)
         assert self.g.state == State.SETUP
 
-    def to_aiming(self):
-        self.calibrate()
+    def to_aiming(self, cal=straight):
+        self.calibrate(make=cal)
         assert self.frame(tip=GOOD_TIP).state == State.AIMING
 
-    def drop(self, p=0.9, p_drop=None, extra=()):
-        self.to_aiming()
+    def drop(self, p=0.9, p_drop=None, extra=(), cal=straight):
+        self.to_aiming(cal)
         self.frame(tip=GOOD_TIP, events=[Event("DROP", self.t, p), *extra])
         assert self.g.state == State.DROP
         self.hold(R.drop_window_ms, p_drop=p_drop)
@@ -557,11 +558,106 @@ def test_face_lost_while_eye_closed_keeps_timer():
 
 
 def test_dont_squeeze_eye():
+    # Calibration squint 0 on both eyes: threshold = 0 + squeeze.margin.
     run = Run()
     run.drop()
-    s = run.frame(face(run.t, squint_score_l=R.squint_score_min))
+    assert run.g.squeeze_threshold("l") == pytest.approx(R.squeeze_margin)
+    s = run.frame(face(run.t, squint_score_l=R.squeeze_margin))
     assert s.conditions == ("DONT_SQUEEZE_EYE",)
     assert run.frame(face(run.t, squint_score_r=1.0)).conditions == ()  # other eye
+
+
+# ---- squint baseline (calibration part a) ----
+
+
+def test_rules_squeeze_margin_and_reference():
+    assert RULES["squeeze"]["margin"] == 0.2
+    assert RULES["calibration"]["straight_pitch_deg"] == -13
+
+
+@pytest.mark.parametrize("n", [1, 2, 5, 11, 12, 37])
+def test_p90_matches_numpy(n):
+    from isabet.guidance.state import _p90_or_none
+
+    rng = np.random.default_rng(n)
+    v = list(rng.random(n))
+    assert _p90_or_none(v) == pytest.approx(float(np.percentile(v, 90)))
+    assert _p90_or_none([]) is None
+
+
+def _squinting(base_l, base_r=0.0):
+    """Calibration frames whose squint goes 0 .. base (p90 known)."""
+    k = {"i": 0}
+
+    def make(t):
+        k["i"] += 1
+        f = (k["i"] % 10) / 9  # 0 .. 1 in ten steps
+        return straight(t, squint_score_l=base_l * f, squint_score_r=base_r * f)
+
+    return make
+
+
+def test_squint_p90_baseline_per_eye():
+    run = Run()
+    run.calibrate(make=_squinting(0.4, 0.1))
+    b = run.g.baseline
+    assert 0.3 < b.squint_l_p90 <= 0.4 and 0.07 < b.squint_r_p90 <= 0.1
+    assert run.g.squeeze_threshold("l") == pytest.approx(
+        b.squint_l_p90 + R.squeeze_margin
+    )
+    assert run.g.squeeze_threshold("r") == pytest.approx(
+        b.squint_r_p90 + R.squeeze_margin
+    )
+
+
+def _eye_closed_with(base, squint):
+    """A person with squint baseline `base` on the treated (left) eye; the
+    conditions of an eye-closed frame with that eye's squint at `squint`."""
+    run = Run()
+    run.drop(cal=lambda t: straight(t, squint_score_l=base, squint_score_r=base))
+    assert run.g.baseline.squint_l_p90 == pytest.approx(base)
+    return run.frame(face(run.t, ear_l=0.1, squint_score_l=squint)).conditions
+
+
+def test_a_squinty_person_is_not_told_off_for_their_own_level():
+    # Baseline 0.45: threshold 0.65. 0.55 is above the fixed 0.5 but normal here.
+    assert "DONT_SQUEEZE_EYE" not in _eye_closed_with(0.45, 0.55)
+    assert "DONT_SQUEEZE_EYE" in _eye_closed_with(0.45, 0.65)
+
+
+def test_a_low_baseline_catches_a_squeeze_below_the_fixed_threshold():
+    # Baseline 0.05: threshold 0.25. 0.3 is below the fixed 0.5 yet a squeeze.
+    assert "DONT_SQUEEZE_EYE" in _eye_closed_with(0.05, 0.3)
+    assert "DONT_SQUEEZE_EYE" not in _eye_closed_with(0.05, 0.2)
+
+
+def test_no_squint_while_calibrating_falls_back_to_squint_score_min():
+    run = Run()
+    run.drop(cal=lambda t: straight(t, squint_score_l=None, squint_score_r=None))
+    assert run.g.baseline.squint_l_p90 is None
+    assert run.g.squeeze_threshold("l") == R.squint_score_min
+    below = face(run.t, squint_score_l=R.squint_score_min - 0.01)
+    assert "DONT_SQUEEZE_EYE" not in run.frame(below).conditions
+    at = face(run.t, squint_score_l=R.squint_score_min)
+    assert "DONT_SQUEEZE_EYE" in run.frame(at).conditions
+
+
+def test_squint_of_tilted_calibration_frames_stays_out():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(R.calibration_ms // 2, make=lambda t: straight(t, pitch_deg=STRAIGHT))
+    run.frame(straight(run.t, pitch_deg=STRAIGHT + 30, squint_score_l=0.9))
+    run.calibrate(make=lambda t: straight(t, pitch_deg=STRAIGHT))
+    assert run.g.baseline.squint_l_p90 == pytest.approx(0.0)
+
+
+def test_squint_baseline_on_the_timeout():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(
+        R_REAL_STRAIGHT.calibration_timeout_ms + DT,
+        make=lambda t: straight(t, pitch_deg=STRAIGHT + 30, squint_score_l=0.3),
+    )
+    assert run.g.state == State.SETUP and not run.g.calibration_verified
+    assert run.g.baseline.squint_l_p90 == pytest.approx(0.3)
 
 
 # ---- calibration part (b): open-eye EAR in the drop posture ----

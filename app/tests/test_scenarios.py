@@ -28,7 +28,7 @@ def first(out, state):
 
 
 def test_there_are_scenarios():
-    assert len(FILES) >= 11
+    assert len(FILES) >= 12
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -153,3 +153,12 @@ def test_calibration_timeout_unverified():
     assert "TILT_HEAD_BACK" not in ids(o)
     for name in ("drop_yes_left", "calibration_refused_then_upright"):
         assert out(name)["result"]["calibration_verified"] is True
+
+
+def test_squint_baseline_squeeze():
+    sc = load(FOLDER / "squint_baseline_squeeze.json")
+    o = sc["expected"]
+    squeeze = [a["t_ms"] for a in o["alerts"] if a["id"] == "DONT_SQUEEZE_EYE"]
+    assert squeeze
+    first_high = next(f["t_ms"] for f in sc["frames"] if f.get("squint_score_l") == 0.7)
+    assert min(squeeze) >= first_high  # 0.55 alone never raised it

@@ -112,3 +112,57 @@ def test_the_guard_is_not_vacuous():
     )
     got = [a["id"] for a in run_scenario(sc)["alerts"]]
     assert SECOND_DRUG <= set(got)
+
+
+# ---- unverified calibration: never lead the person to tilt further ----
+#
+# A baseline accepted on calibration.timeout_s was not checked as a straight
+# look and may already hold a tilt; TILT_HEAD_BACK on it could push the head
+# too far back.
+
+
+def _ids(actual):
+    return [a["id"] for a in actual["alerts"]]
+
+
+@pytest.mark.parametrize("path", SCENARIOS, ids=lambda p: p.stem)
+def test_no_tilt_back_on_an_unverified_baseline_in_any_scenario(path):
+    sc = json.loads(path.read_text(encoding="utf-8"))
+    actual = run_scenario(sc)
+    if actual["result"]["calibration_verified"] is False:
+        assert "TILT_HEAD_BACK" not in _ids(actual), sc["name"]
+
+
+def _timed_out_then(pitch_offset):
+    """Tilted 30 deg until the timeout accepts that baseline, then the head at
+    pitch_offset from it for a while."""
+    t = _tool()
+    tilted = t.STRAIGHT + 30
+    b = t.Builder().add(6000, lambda: t.face(pitch=tilted))
+    b.add(3000, lambda: t.face(pitch=tilted + pitch_offset))
+    return run_scenario(t.build("edge", "", {}, b))
+
+
+PITCH = RULES["head_pitch_deg"]
+
+
+@pytest.mark.parametrize(
+    "offset", [-40, -20, 0, PITCH["min"] - 1, PITCH["min"], PITCH["max"] + 5]
+)
+def test_no_tilt_back_on_an_unverified_baseline_at_any_pitch(offset):
+    actual = _timed_out_then(offset)
+    assert actual["result"]["calibration_verified"] is False
+    assert "TILT_HEAD_BACK" not in _ids(actual)
+
+
+def test_other_setup_alerts_still_play_on_an_unverified_baseline():
+    assert "HEAD_TILTED_TOO_FAR" in _ids(_timed_out_then(PITCH["max"] + 5))
+
+
+def test_tilt_back_plays_on_a_verified_baseline():
+    """Not vacuous: the same low pitch after a checked calibration does raise it."""
+    t = _tool()
+    b = t.Builder().calibrate().add(3000, lambda: t.face(pitch=t.STRAIGHT))
+    actual = run_scenario(t.build("edge", "", {}, b))
+    assert actual["result"]["calibration_verified"] is True
+    assert "TILT_HEAD_BACK" in _ids(actual)

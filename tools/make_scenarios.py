@@ -1,7 +1,7 @@
 """Write shared/fixtures/scenarios/*.json: synthetic measurement series with
 their golden expected output (docs/plan.md §10, contracts README "Scenarios").
 
-Usage: uv run --project app python tools/make_scenarios.py [--check]
+Usage: make scenarios (write) / make check-scenarios (part of make check and CI)
 
 The frames are built here from a few phases (calibrate looking straight, wait
 in the drop posture, aim, drop, keep the eye closed ...). `expected` is filled
@@ -23,7 +23,7 @@ RULES = load_rules()
 DT = 100  # ms per frame: 10 fps keeps the files small
 SOUND_MS = 1500  # every alert sound, fixed so times do not depend on the audio
 FAST = {  # short timers; thresholds, cooldowns and persistence stay the real ones
-    "calibration": {"duration_s": 1, "ear_window_s": 0.5},
+    "calibration": {"duration_s": 1, "ear_window_s": 0.5, "timeout_s": 5},
     "timers_s": {"close_eye": 2, "second_drug_wait": 1},
     "drop": {"window_ms": 300},
 }
@@ -172,6 +172,20 @@ def scenarios() -> dict[str, tuple[str, dict, Builder]]:
         .calibrate()
         .wait_for_bottle(500),
     )
+    s["calibration_timeout_unverified"] = (
+        (
+            "The head stays tilted back 30 deg: LOOK_STRAIGHT every cooldown until "
+            "calibration.timeout_s, then the baseline (the tilted pitch) is "
+            "accepted unchecked (calibration_verified false). In SETUP the same "
+            "pitch is relative 0, below head_pitch_deg.min, yet TILT_HEAD_BACK is "
+            "never raised on an unverified baseline; then the head goes back by "
+            "the mid-range relative to that baseline."
+        ),
+        {},
+        Builder()
+        .add(6000, lambda: face(pitch=STRAIGHT + 30))
+        .add(1000, lambda: face(pitch=STRAIGHT + 30 + (POSTURE - STRAIGHT))),
+    )
     s["tip_too_close_interrupts"] = (
         (
             "BOTTLE_NOT_VISIBLE is playing when the tip appears 3 mm above the eye: "
@@ -278,7 +292,14 @@ def main(argv=None) -> int:
                 path.write_text(text, encoding="utf-8")
     for n in changed:
         print(("differs: " if a.check else "wrote: ") + n)
-    return 1 if a.check and changed else 0
+    if a.check and changed:
+        print(
+            "Scenario files are out of date with rules.json or the guidance code: "
+            "run `make scenarios` and review the diff.",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

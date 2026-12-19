@@ -85,6 +85,10 @@
     "git_commit": {
       "type": "string",
       "pattern": "^[0-9a-f]{7,40}$"
+    },
+    "calibration_verified": {
+      "type": "boolean",
+      "description": "true: the pitch baseline came from a checked straight look (calibration.straight_pitch_deg +- straight_pitch_tolerance_deg); false: calibration timed out (calibration.timeout_s) and the baseline was accepted unchecked, or the session never left CALIBRATION"
     }
   },
   "required": [
@@ -96,6 +100,7 @@
     "drop_count",
     "eye_closed_s",
     "second_drug_enabled",
+    "calibration_verified",
     "app_version",
     "rules_version",
     "models"

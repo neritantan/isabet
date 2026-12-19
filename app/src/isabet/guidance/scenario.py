@@ -38,7 +38,14 @@ _MEASURES = (
     "face_luma",
     "face_width_px",
 )
-RESULT_FIELDS = ("eye", "entered_eye", "tip_contact", "drop_count", "eye_closed_s")
+RESULT_FIELDS = (
+    "eye",
+    "entered_eye",
+    "tip_contact",
+    "drop_count",
+    "eye_closed_s",
+    "calibration_verified",
+)
 
 
 def measures_from(f: Mapping) -> FrameMeasures:

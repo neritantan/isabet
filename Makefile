@@ -7,7 +7,7 @@ MODEL := $(ISABET_DATA)/models/face_landmarker.task
 MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
 MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
 
-.PHONY: setup model doctor fmt lint test check run-file t1-report test-data audio android record live install-phone phone-cam
+.PHONY: setup model doctor fmt lint test check scenarios check-scenarios run-file t1-report test-data audio android record live install-phone phone-cam
 
 setup:
 > uv sync --project app --locked
@@ -28,13 +28,22 @@ fmt:
 
 lint:
 > $(RUN) ruff check app tools
+> $(RUN) ruff format --check app tools
 > $(RUN) pre-commit run check-jsonschema --all-files
 
 test:
 > $(RUN) pytest app/tests -m "not data and not live"
 
-check: lint test
+check: lint check-scenarios test
 > $(RUN) isabet check-audio
+
+# Golden scenario outputs (shared/fixtures/scenarios): regenerate after a rule or
+# behaviour change, then review the diff. check-scenarios fails if they are stale.
+scenarios:
+> $(RUN) python tools/make_scenarios.py
+
+check-scenarios:
+> $(RUN) python tools/make_scenarios.py --check
 
 run-file:
 > $(RUN) isabet run --source file --video $(VIDEO) --audio log --out-dir $(ISABET_DATA)/derived/$(basename $(notdir $(VIDEO))) $(if $(FOCAL_PX),--focal-px $(FOCAL_PX)) $(if $(ASSUME_FOCAL_PX),--assume-focal-px $(ASSUME_FOCAL_PX)) $(if $(MIRRORED),--mirrored $(MIRRORED))

@@ -176,6 +176,7 @@ RESULT = {
     "drop_count": 1,
     "eye_closed_s": 118,
     "second_drug_enabled": False,
+    "calibration_verified": True,
     "app_version": "0.1.0",
     "rules_version": "0.1.0",
     "models": {"tip_detector": "fake-marker"},

@@ -9,6 +9,7 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarkerResult
@@ -29,17 +30,42 @@ class FaceFrame(
  * mirrored) and handed to FaceLandmarker in LIVE_STREAM mode. The MediaPipe time of a
  * frame is from detectAsync to its result; prep is ImageProxy -> upright Bitmap.
  * Every result is logged with tag [TAG] for the T5 numbers (tools: logcat).
+ *
+ * `preferred` is the MediaPipe delegate to try; if it cannot start (e.g. no usable
+ * GPU) the landmarker falls back to the CPU. [delegate] is the one in use.
  */
-class FaceAnalyzer(context: Context, private val onFrame: (FaceFrame) -> Unit) :
-    ImageAnalysis.Analyzer {
+class FaceAnalyzer(
+    context: Context,
+    preferred: Delegate,
+    private val onFrame: (FaceFrame) -> Unit,
+) : ImageAnalysis.Analyzer {
 
     private val started = ConcurrentHashMap<Long, Pair<Long, Double>>() // ts -> (start ns, prep ms)
     private var lastTs = -1L
 
-    private val landmarker: FaceLandmarker = FaceLandmarker.createFromOptions(
+    /** The delegate in use: [preferred], or CPU when that failed to start. */
+    val delegate: Delegate
+    private val landmarker: FaceLandmarker
+
+    init {
+        var chosen = preferred
+        val lm = try {
+            create(context, preferred)
+        } catch (e: Exception) { // MediaPipe throws RuntimeException / IllegalStateException
+            if (preferred == Delegate.CPU) throw e
+            Log.w(TAG, "delegate $preferred failed, falling back to CPU", e)
+            chosen = Delegate.CPU
+            create(context, Delegate.CPU)
+        }
+        landmarker = lm
+        delegate = chosen
+        Log.i(TAG, "delegate=$chosen (preferred $preferred)")
+    }
+
+    private fun create(context: Context, d: Delegate): FaceLandmarker = FaceLandmarker.createFromOptions(
         context,
         FaceLandmarker.FaceLandmarkerOptions.builder()
-            .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL).build())
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL).setDelegate(d).build())
             .setRunningMode(RunningMode.LIVE_STREAM)
             .setNumFaces(1)
             .setResultListener { result, image -> onResult(result, image.width, image.height) }
@@ -69,7 +95,7 @@ class FaceAnalyzer(context: Context, private val onFrame: (FaceFrame) -> Unit) :
                 lms.forEachIndexed { i, p -> a[2 * i] = p.x(); a[2 * i + 1] = p.y() }
             }
         }
-        Log.i(TAG, "frame ts=${result.timestampMs()} face=${face != null} " +
+        Log.i(TAG, "frame ts=${result.timestampMs()} face=${face != null} delegate=$delegate " +
             "prep_ms=%.2f mp_ms=%.2f size=${width}x$height".format(prepMs, mpMs))
         onFrame(FaceFrame(width, height, points, prepMs, mpMs))
     }

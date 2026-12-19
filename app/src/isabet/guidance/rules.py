@@ -10,6 +10,9 @@ from dataclasses import dataclass
 class GuidanceRules:
     calibration_ms: int
     ear_window_ms: int
+    straight_pitch_deg: float
+    straight_pitch_tolerance_deg: float
+    calibration_reset_after_ms: int
     closed_ratio: float
     face_lost_tolerance_ms: int
     min_luma: float
@@ -32,6 +35,11 @@ class GuidanceRules:
         return cls(
             calibration_ms=round(r["calibration"]["duration_s"] * 1000),
             ear_window_ms=round(r["calibration"]["ear_window_s"] * 1000),
+            straight_pitch_deg=r["calibration"]["straight_pitch_deg"],
+            straight_pitch_tolerance_deg=r["calibration"][
+                "straight_pitch_tolerance_deg"
+            ],
+            calibration_reset_after_ms=r["calibration"]["reset_after_ms"],
             closed_ratio=r["ear"]["closed_ratio"],
             face_lost_tolerance_ms=r["face_lost"]["tolerance_ms"],
             min_luma=r["light"]["min_luma"],

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "rules_version": "0.4.0",
+  "rules_version": "0.5.0",
   "language": "tr",
   "timers_s": {
     "close_eye": 120,
@@ -36,6 +36,9 @@
   },
   "calibration": {
     "duration_s": 12,
+    "straight_pitch_deg": -17,
+    "straight_pitch_tolerance_deg": 10,
+    "reset_after_ms": 1000,
     "ear_window_s": 2
   },
   "face_lost": {

@@ -175,6 +175,22 @@
           "exclusiveMinimum": 0,
           "description": "Part (a), at the start: face-visible time collected in CALIBRATION while the person looks straight at the camera, for the pitch baseline (head_pitch_deg is relative to it), iris_px, mm_per_px and face_width_px"
         },
+        "straight_pitch_deg": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90,
+          "description": "Part (a) guard: raw pitch_deg expected while the person holds the head upright and looks straight at the camera. [Estimate] T1 (P01, camera at eye level): about -17 deg; camera and person dependent"
+        },
+        "straight_pitch_tolerance_deg": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Part (a) guard: a CALIBRATION frame whose raw pitch_deg differs from straight_pitch_deg by more than this raises LOOK_STRAIGHT and is left out of the baseline and of the time sum, so the pitch baseline comes only from frames within it. [Estimate]"
+        },
+        "reset_after_ms": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "description": "Part (a) guard: calibration restarts (time sum and collected values dropped) only when frames are off the straight reference without a break for this long; a single tilted frame does not reset it. [Estimate]"
+        },
         "ear_window_s": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -183,6 +199,9 @@
       },
       "required": [
         "duration_s",
+        "straight_pitch_deg",
+        "straight_pitch_tolerance_deg",
+        "reset_after_ms",
         "ear_window_s"
       ],
       "additionalProperties": false

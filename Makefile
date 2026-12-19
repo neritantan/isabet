@@ -28,6 +28,7 @@ fmt:
 
 lint:
 > $(RUN) ruff check app tools
+> $(RUN) ruff format --check app tools
 > $(RUN) pre-commit run check-jsonschema --all-files
 
 test:

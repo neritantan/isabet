@@ -14,10 +14,10 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: sudo apt-get update && sudo apt-get install -y libportaudio2 libgl1 libegl1 libgles2
       - run: uv sync --project app --locked
-      - run: uv run --project app ruff check app tools
-      - run: uv run --project app python tools/make_scenarios.py --check   # stale golden outputs: run make scenarios
       - run: make model
-      - run: uv run --project app pytest app/tests -m "not data and not live"
+      # The same make check as locally: ruff, schema checks, scenario files,
+      # tests and check-audio. Change the Makefile, not this file.
+      - run: make check
   android:            # enabled when WP7 starts
     if: false
     runs-on: ubuntu-24.04

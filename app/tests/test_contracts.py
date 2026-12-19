@@ -151,6 +151,9 @@ FRAME = {
     "eye_r": {"x": 868.0, "y": 501.25},
     "blink_score_l": 0.04,
     "blink_score_r": 0.05,
+    "squint_score_l": 0.1,
+    "squint_score_r": 0.12,
+    "face_luma": 118.5,
     "tip": {"x": 812, "y": 455, "score": 0.81},
     "p_drop": None,
     "events": [],
@@ -163,20 +166,42 @@ def test_frame_log_sample():
     assert errors("frame_log", FRAME) == []
 
 
+RESULT = {
+    "schema_version": 1,
+    "started_at": "2026-12-13T14:05:00+03:00",
+    "eye": "left",
+    "entered_eye": {"p": 0.82, "decision": "yes"},
+    "tip_contact": False,
+    "drop_count": 1,
+    "eye_closed_s": 118,
+    "second_drug_enabled": False,
+    "app_version": "0.1.0",
+    "rules_version": "0.1.0",
+    "models": {"tip_detector": "fake-marker"},
+}
+
+
 def test_session_result_sample():
-    result = {
-        "schema_version": 1,
-        "started_at": "2026-12-13T14:05:00+03:00",
-        "eye": "left",
-        "entered_eye": {"p": 0.82, "decision": "yes"},
-        "tip_contact": False,
-        "drop_count": 1,
-        "eye_closed_s": 118,
-        "app_version": "0.1.0",
-        "rules_version": "0.1.0",
-        "models": {"tip_detector": "fake-marker"},
-    }
-    assert errors("session_result", result) == []
+    assert errors("session_result", RESULT) == []
+
+
+@pytest.mark.parametrize("eye", ["left", "right", "unknown"])
+def test_session_result_eye(eye):
+    assert errors("session_result", {**RESULT, "eye": eye}) == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"eye": "both"}, {"eye": None}, {"second_drug_enabled": "yes"}],
+    ids=lambda c: f"{next(iter(c))}={next(iter(c.values()))}",
+)
+def test_session_result_rejects(change):
+    assert errors("session_result", {**RESULT, **change})
+
+
+def test_session_result_requires_second_drug_enabled():
+    result = {k: v for k, v in RESULT.items() if k != "second_drug_enabled"}
+    assert errors("session_result", result)
 
 
 def test_model_card_sample():
@@ -413,3 +438,96 @@ def test_run_requires_field(field):
 )
 def test_run_rejects(change):
     assert errors("run", {**RUN, **change})
+
+
+# --- Guidance contract (alerts timing, new rules, new frame fields) ---
+
+
+def _alert(**over):
+    alert = {
+        "id": "X",
+        "phase": "after_drop",
+        "trigger": "On entering EYE_CLOSED.",
+        "text": {"tr": "Tamam.", "en": "Fine."},
+        "audio": "x.wav",
+        "priority": 30,
+    }
+    return {"schema_version": 1, "alerts": [{**alert, **over}]}
+
+
+def test_alert_without_timing_fields():
+    assert errors("alerts", _alert()) == []
+    assert errors("alerts", _alert(cooldown_s=0, min_persist_ms=100)) == []
+
+
+def test_alert_requires_trigger():
+    alerts = _alert()
+    del alerts["alerts"][0]["trigger"]
+    assert errors("alerts", alerts)
+    assert errors("alerts", _alert(trigger=""))
+
+
+def test_every_alert_has_trigger():
+    for a in ALERTS:
+        assert a.get("trigger"), a["id"]
+
+
+def _ranges(node, path=""):
+    """Every {"min": .., "max": ..} object in rules.json, with its path."""
+    if isinstance(node, dict):
+        if "min" in node and "max" in node:
+            yield path, node["min"], node["max"]
+        for key, value in node.items():
+            yield from _ranges(value, f"{path}.{key}" if path else key)
+
+
+def test_rules_have_ranges():
+    assert {p for p, _, _ in _ranges(RULES)} >= {"head_pitch_deg", "distance_mm"}
+
+
+@pytest.mark.parametrize("path,lo,hi", list(_ranges(RULES)), ids=lambda v: str(v))
+def test_rules_range_min_le_max(path, lo, hi):
+    assert lo <= hi, path
+
+
+def test_drop_decision_thresholds_ordered():
+    drop = RULES["drop"]
+    assert drop["p_no_max"] <= drop["p_yes_min"]
+
+
+def test_preempt_priority_in_alert_range():
+    assert 0 <= RULES["alerts"]["preempt_min_priority"] <= 100
+
+
+def test_frame_line_without_new_optional_fields():
+    """frames.jsonl lines written before squint_score/face_luma existed stay valid."""
+    line = {
+        k: v
+        for k, v in FRAME.items()
+        if k not in {"squint_score_l", "squint_score_r", "face_luma"}
+    }
+    assert errors("frame_log", line) == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"face_luma": 256}, {"face_luma": -1}, {"squint_score_l": 1.5}],
+    ids=lambda c: next(iter(c)),
+)
+def test_new_frame_fields_ranges(change):
+    assert errors("frame_log", {**FRAME, **change})
+
+
+def test_scenario_session_settings():
+    scenario = {
+        "schema_version": 1,
+        "name": "mirrored_null",
+        "eye": "left",
+        "second_drug_enabled": True,
+        "mirrored": None,
+        "frames": [{"t_ms": 0, "i": 0, "face": True, "face_luma": 90.0}],
+        "expected": {"alerts": [], "result": {"eye": "unknown"}},
+    }
+    assert errors("scenario", scenario) == []
+    scenario["expected"]["result"]["eye"] = "both"
+    assert errors("scenario", scenario)

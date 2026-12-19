@@ -179,7 +179,7 @@
           "type": "number",
           "minimum": -90,
           "maximum": 90,
-          "description": "Part (a) guard: raw pitch_deg expected while the person holds the head upright and looks straight at the camera. [Estimate] T1 (P01, camera at eye level): about -17 deg; camera and person dependent"
+          "description": "Part (a) guard: raw pitch_deg expected while the person holds the head upright and looks straight at the camera. [Estimate] -7 from a measurement on 2026-12-19: phone held in the hand at about 37 cm, one person; median raw pitch -7.2 deg looking at the camera, -1.8 deg looking at the wall. To be validated again in the demo setup (phone on a stand, at eye level). Camera and person dependent; T1 (P01, camera at eye level) gave about -17 deg"
         },
         "straight_pitch_tolerance_deg": {
           "type": "number",

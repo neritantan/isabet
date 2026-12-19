@@ -200,11 +200,13 @@ sum and every collected value are dropped) only when such frames follow each
 other without a break for `calibration.reset_after_ms` **[Estimate]**; any
 other frame ends the run, so a single tilted frame never resets it. The baseline
 is taken only from frames within the tolerance. Frames without a pitch are not
-checked. Both values are **[Estimate]**: T1 (P01, camera at eye level) gave a
-raw pitch of about -17° looking straight; it depends on the camera and the
-person, so the tolerance is wide (12°: a head tilted back 15° or more is
-refused, T1 raw pitch at 15° was -2°). The reference is to be measured in the
-demo setup.
+checked. Both values are **[Estimate]**. The reference -7° comes from one
+measurement on 2026-12-19: phone held in the hand at about 37 cm, one person,
+median raw pitch -7.2° looking at the camera and -1.8° looking at the wall. It
+is to be validated again in the demo setup (phone on a stand, at eye level).
+The raw pitch depends on the camera and the person (T1, P01, camera at eye
+level: about -17° looking straight), so the tolerance is wide (12°: raw pitch
+from -19° to +5° is accepted).
 
 Timeout: if no straight look is found within `calibration.timeout_s`
 **[Estimate]** of the first CALIBRATION frame, the baseline is accepted anyway,

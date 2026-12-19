@@ -44,3 +44,7 @@ def to_pixels(normalized: np.ndarray, width: int, height: int) -> np.ndarray:
 # subject's side (eyeBlinkLeft = the person's left eye) in an un-mirrored image.
 LEFT_BLINK = "eyeBlinkLeft"
 RIGHT_BLINK = "eyeBlinkRight"
+
+# Squint scores (eye squeezed shut), same side convention as the blink scores.
+LEFT_SQUINT = "eyeSquintLeft"
+RIGHT_SQUINT = "eyeSquintRight"

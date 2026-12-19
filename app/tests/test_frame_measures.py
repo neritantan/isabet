@@ -73,3 +73,37 @@ def test_bad_values_do_not_crash():
     assert m.blink_score_l is None
     assert m.blink_score_r == 1.0
     assert m.pitch_deg is None
+
+
+def test_squint_scores_by_anatomical_side():
+    m = frame_measures(
+        0,
+        0,
+        face_points(),
+        {"eyeSquintLeft": 0.7, "eyeSquintRight": 1.4},
+        iris_mm=IRIS_MM,
+        f_px=None,
+    )
+    assert m.squint_score_l == pytest.approx(0.7)
+    assert m.squint_score_r == 1.0  # clipped to the schema range
+    assert m.face_luma is None  # no image given
+
+
+def test_face_luma_from_image():
+    from isabet.measures.light import face_luma
+
+    img = np.zeros((600, 800, 3), np.uint8)
+    pts = face_points()
+    x1, y1 = pts[:, :2].min(axis=0).astype(int)
+    x2, y2 = pts[:, :2].max(axis=0).astype(int)
+    img[y1 : y2 + 1, x1 : x2 + 1] = (0, 0, 200)  # pure red face box in BGR
+    assert face_luma(img, pts) == pytest.approx(0.299 * 200)
+    m = frame_measures(0, 0, pts, iris_mm=IRIS_MM, f_px=None, bgr=img)
+    assert m.face_luma == pytest.approx(0.299 * 200)
+
+
+def test_face_luma_outside_image_is_none():
+    from isabet.measures.light import face_luma
+
+    img = np.zeros((10, 10, 3), np.uint8)
+    assert face_luma(img, np.array([[50.0, 50.0], [60.0, 70.0]])) is None

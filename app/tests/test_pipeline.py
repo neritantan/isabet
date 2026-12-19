@@ -188,7 +188,7 @@ def test_run_file_max_frames(tmp_path, schema_errors):
 @pytest.mark.parametrize(
     "argv",
     [
-        ["run", "--source", "camera"],
+        ["run", "--source", "camera", "--video", "x.mp4"],  # refused before the camera
         ["run", "--source", "file", "--video", "x.mp4", "--out-dir", "o", "--show"],
         [
             "run",

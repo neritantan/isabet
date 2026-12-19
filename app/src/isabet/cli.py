@@ -67,10 +67,12 @@ def cmd_check_audio(_args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    """isabet run: file mode only for now (docs/plan.md WP4, §6)."""
-    missing = []
+    """isabet run: file mode here; --source camera is live mode (isabet.live)."""
     if args.source == "camera":
-        missing.append("--source camera")
+        from isabet.live import cmd_live
+
+        return cmd_live(args)
+    missing = []
     if args.show:
         missing.append("--show")
     if args.audio == "speaker":
@@ -160,7 +162,9 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
     run.add_argument("--source", choices=("camera", "file"), required=True)
     run.add_argument("--video", help="input video (--source file)")
     run.add_argument(
-        "--out-dir", help="exact output folder: frames.jsonl, run.json, video"
+        "--out-dir",
+        help="exact output folder: frames.jsonl, run.json, video; "
+        "camera: default $ISABET_DATA/derived/live_<timestamp>",
     )
     run.add_argument("--out-video", help="annotated .mp4 path (default in --out-dir)")
     focal = run.add_mutually_exclusive_group()

@@ -1,0 +1,367 @@
+"""Live mode without camera, window or speaker: fake sources, synthetic faces."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+import numpy as np
+import pytest
+from isabet import live
+from isabet.cli import main
+from isabet.contracts import Box, Frame
+from isabet.guidance.alerts import Started
+from isabet.io.audio import SpeakerAudio, read_wav
+from isabet.io.camera import CameraInfo
+from isabet.io.window import NO_KEY, has_display
+from isabet.live import (
+    KEY_SPACE,
+    FpsMeter,
+    draw_live,
+    eye_boxes,
+    play_started,
+    run_live,
+)
+from isabet.paths import SHARED, load_alerts, load_rules
+from isabet.perception.face import FaceResult
+from isabet.pipeline import Focal
+from synthetic import face_points
+
+W, H = 1080, 1920  # scrcpy normal mode: portrait, upright
+
+
+class FakeCamera:
+    """`n` frames 33 ms apart (or at the given times); can raise Ctrl+C."""
+
+    def __init__(self, n=20, times=None, interrupt_at=None, size=(W, H)):
+        self.times = list(times) if times is not None else [33 * k for k in range(n)]
+        self.interrupt_at = interrupt_at
+        self.size = size
+        self.opened = self.closed = False
+
+    def open(self):
+        self.opened = True
+        return CameraInfo(self.size[0], self.size[1], 30.0, "YU12", "MJPG")
+
+    def frames(self):
+        img = np.zeros((self.size[1], self.size[0], 3), np.uint8)
+        for k, t in enumerate(self.times):
+            if k == self.interrupt_at:
+                raise KeyboardInterrupt
+            yield Frame(idx=k, t_ms=t, bgr=img)
+
+    def close(self):
+        self.closed = True
+
+
+class FaceTracker:
+    """Always the same synthetic face; records the times it was given."""
+
+    def __init__(self, face=True):
+        self.face = face
+        self.t = []
+
+    def detect(self, bgr, t_ms):
+        self.t.append(t_ms)
+        if not self.face:
+            return None
+        return FaceResult(points=face_points(), blendshapes={}, matrix=None)
+
+
+class FakeAudio:
+    def __init__(self):
+        self.calls = []
+
+    def play(self, alert_id):
+        self.calls.append(("play", alert_id))
+
+    def stop(self):
+        self.calls.append(("stop",))
+
+
+class FakeWindow:
+    """Returns `keys[k]` after showing frame k."""
+
+    def __init__(self, keys=None):
+        self.keys = dict(keys or {})
+        self.shown = []
+        self.closed = False
+
+    def show(self, img):
+        k = len(self.shown)
+        self.shown.append(img.shape)
+        return self.keys.get(k, NO_KEY)
+
+    def close(self):
+        self.closed = True
+
+
+class FixedTip:
+    name = "fixed"
+
+    def detect(self, frame):
+        return [Box(520, 200, 540, 220, 0.9, "tip")]
+
+
+@pytest.fixture
+def model(tmp_path):
+    p = tmp_path / "face_landmarker.task"
+    p.write_bytes(b"not a real model")
+    return p
+
+
+def _run(tmp_path, model, camera=None, **kw):
+    out = tmp_path / "live"
+    kw.setdefault("tracker", FaceTracker())
+    summary = run_live(
+        camera or FakeCamera(),
+        out,
+        model=model,
+        focal=Focal(1360.7, "cli"),
+        device="/dev/video10",
+        log=lambda _s: None,
+        **kw,
+    )
+    lines = [json.loads(x) for x in (out / "frames.jsonl").read_text().splitlines()]
+    return summary, out, lines
+
+
+# --- files ---------------------------------------------------------------------
+
+
+def test_writes_schema_valid_files(tmp_path, model, schema_errors):
+    cam = FakeCamera(n=10)
+    summary, out, lines = _run(tmp_path, model, cam)
+    assert cam.opened and cam.closed
+    assert summary.frames == 10 and summary.faces == 10
+    assert len(lines) == 10
+    for line in lines:
+        assert schema_errors("frame_log", line) == []
+    run = json.loads((out / "run.json").read_text())
+    assert schema_errors("run", run) == []
+    assert run["video"]["path"] == "/dev/video10"
+    assert (run["video"]["width"], run["video"]["height"]) == (W, H)
+    assert run["video"]["mirrored"] is False
+    assert run["video"]["mirror_source"] == "camera"
+    assert run["timestamps"] == {"source": "camera", "fixes": 0}
+    assert (run["f_px"], run["f_source"]) == (1360.7, "cli")
+    assert (run["frames_processed"], run["faces_found"]) == (10, 10)
+    result = json.loads((out / "result.json").read_text())
+    assert schema_errors("session_result", result) == []
+
+
+def test_frames_processed_with_distance_from_f_px(tmp_path, model):
+    _summary, _out, lines = _run(tmp_path, model)
+    iris_mm = load_rules()["measures"]["iris_diameter_mm"]
+    assert lines[0]["dist_mm"] == pytest.approx(1360.7 * iris_mm / 40.0, rel=0.01)
+
+
+def test_times_that_do_not_increase_are_fixed(tmp_path, model):
+    tracker = FaceTracker()
+    cam = FakeCamera(times=[0, 33, 33, 66, 60, 100])
+    _summary, out, lines = _run(tmp_path, model, cam, tracker=tracker)
+    assert tracker.t == [0, 33, 34, 66, 67, 100]
+    assert [x["t_ms"] for x in lines] == tracker.t
+    assert json.loads((out / "run.json").read_text())["timestamps"]["fixes"] == 2
+
+
+def test_ctrl_c_still_writes_the_files(tmp_path, model):
+    cam = FakeCamera(n=10, interrupt_at=4)
+    summary, out, lines = _run(tmp_path, model, cam)
+    assert summary.frames == len(lines) == 4
+    assert cam.closed
+    assert (out / "run.json").is_file() and (out / "result.json").is_file()
+
+
+def test_max_frames(tmp_path, model):
+    summary, _out, lines = _run(tmp_path, model, FakeCamera(n=10), max_frames=3)
+    assert summary.frames == len(lines) == 3
+
+
+# --- states, alerts and sound ------------------------------------------------------
+
+
+def test_no_face_plays_an_alert_and_logs_it(tmp_path, model):
+    audio = FakeAudio()
+    summary, _out, lines = _run(
+        tmp_path, model, FakeCamera(n=90), tracker=FaceTracker(face=False), audio=audio
+    )
+    played = [c[1] for c in audio.calls if c[0] == "play"]
+    assert played, "a session without a face must ask for the face"
+    assert played == summary.alerts
+    assert [a for x in lines for a in x["alerts"]] == played
+    assert audio.calls[-1] == ("stop",)  # silence at the end
+    assert summary.states[0] == lines[0]["state"]
+
+
+def test_tip_model_output_is_logged(tmp_path, model):
+    _summary, _out, lines = _run(tmp_path, model, tip_detector=FixedTip())
+    assert lines[0]["tip"] == {"x": 530.0, "y": 210.0, "score": 0.9}
+
+
+def test_interrupting_alert_stops_the_playing_sound_first():
+    audio = FakeAudio()
+    play_started(audio, Started(0, "FACE_NOT_VISIBLE"))
+    play_started(audio, Started(500, "TIP_TOO_CLOSE", interrupted="FACE_NOT_VISIBLE"))
+    assert audio.calls == [
+        ("play", "FACE_NOT_VISIBLE"),
+        ("stop",),
+        ("play", "TIP_TOO_CLOSE"),
+    ]
+
+
+# --- keys --------------------------------------------------------------------------
+
+
+def test_space_gives_a_drop_event_on_the_next_frame(tmp_path, model):
+    window = FakeWindow({3: KEY_SPACE})
+    _summary, _out, lines = _run(tmp_path, model, window=window)
+    assert [(e["kind"], e["t_ms"]) for e in lines[4]["events"]] == [
+        ("DROP", lines[4]["t_ms"])
+    ]
+    assert all(x["events"] == [] for i, x in enumerate(lines) if i != 4)
+    assert window.closed
+
+
+def test_q_quits(tmp_path, model):
+    summary, out, lines = _run(tmp_path, model, window=FakeWindow({5: ord("q")}))
+    assert summary.frames == len(lines) == 6
+    assert (out / "run.json").is_file()
+
+
+def test_r_restarts_the_session(tmp_path, model, schema_errors):
+    summary, out, lines = _run(
+        tmp_path, model, window=FakeWindow({4: ord("r"), 9: ord("r")})
+    )
+    assert summary.restarts == 2
+    assert summary.frames == len(lines) == 20  # one frames.jsonl for the whole run
+    for name in ("result_1.json", "result_2.json", "result.json"):
+        assert (
+            schema_errors("session_result", json.loads((out / name).read_text())) == []
+        )
+
+
+def test_window_gets_a_scaled_frame(tmp_path, model):
+    window = FakeWindow()
+    _run(tmp_path, model, FakeCamera(n=2), window=window)
+    assert window.shown == [(960, 540, 3)] * 2
+
+
+# --- drawing -------------------------------------------------------------------------
+
+
+def test_draw_live_with_and_without_a_face():
+    from isabet.contracts import FrameMeasures, Point
+    from isabet.guidance.state import State, Step
+    from isabet.pipeline import FrameOutput
+
+    bgr = np.zeros((H, W, 3), np.uint8)
+    m = FrameMeasures(0, 0, True, eye_l=Point(500, 400), eye_r=Point(300, 400))
+    out = FrameOutput(
+        m,
+        face_points(),
+        Box(520, 200, 540, 220, 0.9, "tip"),
+        None,
+        (),
+        Step(0, State.SETUP, ("BOTTLE_NOT_VISIBLE",)),
+        Started(0, "BOTTLE_NOT_VISIBLE"),
+    )
+    img = draw_live(bgr, out, fps=29.9, f_source="cli")
+    assert img.shape == (960, 540, 3)
+    assert img.any()
+    empty = FrameOutput(
+        FrameMeasures(0, 0, False), None, None, None, (), Step(0, State.SETUP), None
+    )
+    assert draw_live(bgr, empty, fps=0.0, f_source="none").shape == (960, 540, 3)
+
+
+def test_eye_boxes_surround_the_eyes():
+    (r, l) = eye_boxes(face_points())
+    assert r[0] < 300 - 15 < 300 + 15 < r[2]  # right eye at x=300, 30 px wide
+    assert l[0] < 500 - 15 < 500 + 15 < l[2]
+    assert r[1] < 400 < r[3]
+
+
+def test_fps_meter():
+    meter = FpsMeter(window=5)
+    fps = [meter.update(t) for t in range(0, 400, 40)]
+    assert fps[0] == 0.0
+    assert fps[-1] == pytest.approx(25.0)
+
+
+# --- audio and window ------------------------------------------------------------
+
+
+class FakeBackend:
+    def __init__(self):
+        self.calls = []
+
+    def play(self, data, samplerate):
+        self.calls.append(("play", len(data), samplerate))
+
+    def stop(self):
+        self.calls.append(("stop",))
+
+
+def test_speaker_plays_the_alert_wav():
+    backend = FakeBackend()
+    audio = SpeakerAudio(backend=backend)
+    alert = load_alerts()[0]
+    data, rate = read_wav(SHARED / "audio" / load_rules()["language"] / alert["audio"])
+    audio.play(alert["id"])
+    audio.stop()
+    assert backend.calls == [("play", len(data), rate), ("stop",)]
+    assert set(audio.sounds) == {a["id"] for a in load_alerts()}
+
+
+def test_read_wav_rejects_stereo(tmp_path):
+    import wave
+
+    p = tmp_path / "x.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\0" * 400)
+    with pytest.raises(ValueError):
+        read_wav(p)
+
+
+def test_has_display(monkeypatch):
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert not has_display()
+    monkeypatch.setenv("DISPLAY", ":0")
+    assert has_display()
+
+
+# --- CLI -----------------------------------------------------------------------------
+
+
+def test_default_out_dir(monkeypatch, tmp_path):
+    monkeypatch.setenv("ISABET_DATA", str(tmp_path))
+    d = live.default_out_dir(datetime(2026, 12, 19, 15, 4, 5))
+    assert d == tmp_path / "derived" / "live_20261219_150405"
+
+
+def test_cli_camera_goes_to_live_mode(monkeypatch):
+    seen = []
+    monkeypatch.setattr(live, "cmd_live", lambda args: seen.append(args) or 0)
+    argv = ["run", "--source", "camera", "--out-dir", "o", "--focal-px", "1000"]
+    assert main(argv) == 0
+    (args,) = seen
+    assert (args.out_dir, args.focal_px) == ("o", 1000.0)
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--video", "x.mp4"], "takes no --video"),
+        (["--mirrored", "true"], "not mirrored"),
+        (["--tip-model", "scripted:x.json"], "not available in live mode"),
+        (["--tip-model", "fake-marker:missing.json"], "isabet run"),
+    ],
+)
+def test_cli_camera_rejects_before_opening_the_camera(extra, message, capsys):
+    assert main(["run", "--source", "camera", *extra]) == 2
+    assert message in capsys.readouterr().err

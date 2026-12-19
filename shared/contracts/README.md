@@ -77,6 +77,13 @@ frame_idx,t_ns
 - `frames.jsonl`: one line per frame, see `frame_log.schema.json`.
 - `run.json`: how the video was processed, see `run.schema.json`.
 
+Live mode, `isabet run --source camera [--out-dir <dir>]`, writes the same
+`frames.jsonl`, `run.json` and `result.json` into `<dir>`, or into
+`$ISABET_DATA/derived/live_<YYYYmmdd_HHMMSS>/` without `--out-dir`. Its
+`run.json` has `video.path` = the camera device, `video.mirror_source` =
+`camera` (frames as the device delivers them, `mirrored` false) and
+`timestamps.source` = `camera` (monotonic clock right after each grab).
+
 ### Pixel coordinate space
 
 Every pixel quantity in `frames.jsonl` (`eye_l`, `eye_r`, `tip`, `iris_px`,
@@ -91,7 +98,8 @@ back before writing, so `mm_per_px` also converts tip-to-eye pixel distances.
   front camera) and each frame was flipped horizontally before the landmark
   model; `null` means unknown: frames are used as they are and left/right may
   be swapped. `video.mirror_source` says where it came from: `cli`
-  (`--mirrored`), `meta` (`mirrored` in `<ID>.meta.json`) or `unknown`.
+  (`--mirrored`), `meta` (`mirrored` in `<ID>.meta.json`), `unknown`, or
+  `camera` (live mode).
 - `_l` / `_r` fields are always the person's anatomical left/right.
 
 ### Focal length

@@ -336,6 +336,7 @@ dependencies = [
     { name = "jsonschema" },
     { name = "mediapipe" },
     { name = "onnxruntime" },
+    { name = "sounddevice" },
 ]
 
 [package.dev-dependencies]
@@ -353,6 +354,7 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "mediapipe", specifier = ">=1.4.0" },
     { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "sounddevice", specifier = ">=0.5.6" },
 ]
 
 [package.metadata.requires-dev]

@@ -11,6 +11,7 @@ dependencies = [
     "jsonschema>=4.26.0",
     "mediapipe>=1.4.0",
     "onnxruntime>=1.32.0",
+    "sounddevice>=0.5.6",
 ]
 
 [project.scripts]

@@ -23,7 +23,7 @@ RULES = load_rules()
 DT = 100  # ms per frame: 10 fps keeps the files small
 SOUND_MS = 1500  # every alert sound, fixed so times do not depend on the audio
 FAST = {  # short timers; thresholds, cooldowns and persistence stay the real ones
-    "calibration": {"duration_s": 1, "ear_window_s": 0.5},
+    "calibration": {"duration_s": 1, "ear_window_s": 0.5, "timeout_s": 5},
     "timers_s": {"close_eye": 2, "second_drug_wait": 1},
     "drop": {"window_ms": 300},
 }
@@ -171,6 +171,19 @@ def scenarios() -> dict[str, tuple[str, dict, Builder]]:
         .add(2500, lambda: face(pitch=STRAIGHT + 30))
         .calibrate()
         .wait_for_bottle(500),
+    )
+    s["calibration_timeout_unverified"] = (
+        (
+            "The head stays tilted back 30 deg: LOOK_STRAIGHT every cooldown until "
+            "calibration.timeout_s, then the baseline (the tilted pitch) is "
+            "accepted unchecked (calibration_verified false). In SETUP the same "
+            "pitch is relative 0: TILT_HEAD_BACK; then the head goes back by the "
+            "mid-range relative to that baseline."
+        ),
+        {},
+        Builder()
+        .add(6000, lambda: face(pitch=STRAIGHT + 30))
+        .add(1000, lambda: face(pitch=STRAIGHT + 30 + (POSTURE - STRAIGHT))),
     )
     s["tip_too_close_interrupts"] = (
         (

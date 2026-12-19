@@ -14,7 +14,10 @@ Calibration has two parts (shared/contracts/README.md):
       face width (CalibBaseline). A frame whose raw pitch is off the straight
       reference (calibration.straight_pitch_deg +- straight_pitch_tolerance_deg)
       raises LOOK_STRAIGHT and is left out of the baseline; calibration
-      restarts after calibration.reset_after_ms of such frames without a break. head_pitch_deg is relative to the pitch
+      restarts after calibration.reset_after_ms of such frames without a break.
+      After calibration.timeout_s from the first frame the baseline is accepted
+      anyway, from the last duration_s of usable frames tilted or not, and
+      result.json calibration_verified is false. head_pitch_deg is relative to the pitch
       baseline; the aiming alerts use mm_per_px_calib x face_width_calib /
       face_width ([Estimate], to be validated on T3).
   (b) the drop posture: the open-eye EAR baseline (EarBaseline) is the median
@@ -81,6 +84,7 @@ class SessionResult:
     eye_closed_s: float | None  # None: could not be measured
     second_drug_enabled: bool
     completed: bool  # the session reached RESULT
+    calibration_verified: bool = False  # baseline from a checked straight look
 
     def fields(self) -> dict:
         return {
@@ -93,6 +97,7 @@ class SessionResult:
             "drop_count": self.drop_count,
             "eye_closed_s": self.eye_closed_s,
             "second_drug_enabled": self.second_drug_enabled,
+            "calibration_verified": self.calibration_verified,
         }
 
 
@@ -158,6 +163,11 @@ class GuidanceMachine:
         self.baseline: CalibBaseline | None = None
         self.ear_baseline: EarBaseline | None = None
         self._cal = _Calibration()
+        self._cal_start: int | None = None  # first frame, for calibration.timeout_s
+        self.calibration_verified = False
+        # Every usable calibration frame, tilted or not, for the timeout:
+        # (t_ms, pitch, iris_px, mm_per_px, face_width_px)
+        self._cal_any: deque[tuple] = deque()
         # (t_ms, ear_l, ear_r) of drop-posture frames, for calibration part (b)
         self._ear_window: deque[tuple[int, float, float]] = deque()
         self._t: int | None = None
@@ -221,6 +231,7 @@ class GuidanceMachine:
             eye_closed_s=self._eye_closed_s,
             second_drug_enabled=self.second_drug_enabled,
             completed=self._completed,
+            calibration_verified=self.calibration_verified,
         )
 
     # ---- calibration-relative measures ----
@@ -297,9 +308,31 @@ class GuidanceMachine:
             abs(pitch - self.r.straight_pitch_deg) > self.r.straight_pitch_tolerance_deg
         )
 
+    def _accept(self, pitch, iris, mm, fw, *, verified: bool):
+        self.baseline = CalibBaseline(
+            pitch_deg=_median_or_none(pitch),
+            iris_px=_median_or_none(iris),
+            mm_per_px=_median_or_none(mm),
+            face_width_px=_median_or_none(fw),
+        )
+        self.calibration_verified = verified
+        self.state = State.SETUP
+
     def _calibration(self, m, tip, p_drop, events, dt):
         issues = self._visibility(m)
         usable = m.face and m.eye_l is not None and m.eye_r is not None
+        if self._cal_start is None:
+            self._cal_start = m.t_ms
+        pool = self._cal_any
+        if usable:
+            pool.append((m.t_ms, m.pitch_deg, m.iris_px, m.mm_per_px, m.face_width_px))
+        while pool and pool[0][0] <= m.t_ms - self.r.calibration_ms:
+            pool.popleft()
+        if m.t_ms - self._cal_start >= self.r.calibration_timeout_ms and pool:
+            # Timed out: accept the last duration_s as it is, not verified.
+            cols = [[v for v in col if _finite(v)] for col in list(zip(*pool))[1:]]
+            self._accept(*cols, verified=False)
+            return [], []
         cal = self._cal
         if usable and self._not_straight(m.pitch_deg):
             # Left out of the baseline and of the time sum; a run of them
@@ -327,13 +360,9 @@ class GuidanceMachine:
             cal.prev_t = None  # only continuous face-visible time counts
         if cal.ms >= self.r.calibration_ms:
             # Every pitch collected is within the tolerance, so is the median.
-            self.baseline = CalibBaseline(
-                pitch_deg=_median_or_none(cal.pitch),
-                iris_px=_median_or_none(cal.iris),
-                mm_per_px=_median_or_none(cal.mm_per_px),
-                face_width_px=_median_or_none(cal.face_width),
+            self._accept(
+                cal.pitch, cal.iris, cal.mm_per_px, cal.face_width, verified=True
             )
-            self.state = State.SETUP
             return [], []
         return issues, []
 

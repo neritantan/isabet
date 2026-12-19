@@ -202,8 +202,18 @@ other frame ends the run, so a single tilted frame never resets it. The baseline
 is taken only from frames within the tolerance. Frames without a pitch are not
 checked. Both values are **[Estimate]**: T1 (P01, camera at eye level) gave a
 raw pitch of about -17° looking straight; it depends on the camera and the
-person, so the tolerance is wide (10°: a head tilted back 15° or more is
-refused, T1 raw pitch at 15° was -2°).
+person, so the tolerance is wide (12°: a head tilted back 15° or more is
+refused, T1 raw pitch at 15° was -2°). The reference is to be measured in the
+demo setup.
+
+Timeout: if no straight look is found within `calibration.timeout_s`
+**[Estimate]** of the first CALIBRATION frame, the baseline is accepted anyway,
+from the usable frames (face and both eyes) of the last `duration_s`, straight
+or not, so a session is never stuck in CALIBRATION. `LOOK_STRAIGHT` stops, and
+result.json `calibration_verified` is false: the relative pitch may then contain
+the person's tilt. A normal acceptance writes true; a session that never leaves
+CALIBRATION writes false. Without any usable frame in that window CALIBRATION
+keeps waiting (FACE_NOT_VISIBLE / EYE_NOT_VISIBLE).
 
 **(b) Drop posture, before DROP**: the open-eye EAR baseline is the median
 `ear_l` / `ear_r` over the last `rules.calibration.ear_window_s` seconds of SETUP

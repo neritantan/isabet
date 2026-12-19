@@ -57,6 +57,7 @@ class Params:
     pass_ratio: float = 0.95  # PDF: more than 95% of frames
     target_min_deg: float = 20.0  # default: rules.json head_pitch_deg.min
     target_max_deg: float = 60.0  # default: rules.json head_pitch_deg.max
+    min_people: int = 5  # plan WP3: T1 needs at least 5 people
 
 
 def parse_id(stem: str) -> tuple[str, int] | None:
@@ -195,6 +196,25 @@ def _f(v, spec: str) -> str:
     return "–" if v is None else format(v, spec)
 
 
+def people(summaries: Sequence[dict]) -> int:
+    return len({s["person"] for s in summaries})
+
+
+def _preliminary(summaries: Sequence[dict], p: Params) -> list[str]:
+    n = people(summaries)
+    if n >= p.min_people:
+        return []
+    return [
+        "",
+        (
+            f"**Preliminary:** {n} {'person' if n == 1 else 'people'}. The plan (WP3) "
+            f"requires at least {p.min_people} people before T1 decides anything; "
+            "read this as an early check of the pipeline and the protocol, not as "
+            "the T1 result."
+        ),
+    ]
+
+
 def render_markdown(
     summaries: Sequence[dict],
     p: Params,
@@ -216,6 +236,7 @@ def render_markdown(
             f"{p.pass_ratio:.0%} of frames have a valid iris, for every recording "
             f"with a labelled angle in {p.target_min_deg:g}–{p.target_max_deg:g}°."
         ),
+        *_preliminary(summaries, p),
         "",
         "## Versions",
         "",
@@ -231,6 +252,7 @@ def render_markdown(
         f"| jump: max deviation from the window median | {p.jump_max:.0%} | [Tahmin] |",
         f"| jump: median window | {p.jump_window_s:g} s | [Tahmin] |",
         f"| pass line (valid iris frames) | > {p.pass_ratio:.0%} | PDF |",
+        f"| people needed | >= {p.min_people} | plan WP3 |",
         (
             f"| target angle range | {p.target_min_deg:g}–{p.target_max_deg:g}° "
             "| rules.json head_pitch_deg (placeholder, T1 decides) |"

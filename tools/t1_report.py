@@ -41,6 +41,7 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--pass-ratio", type=float, default=d.pass_ratio)
     ap.add_argument("--target-min-deg", type=float, default=d.target_min_deg)
     ap.add_argument("--target-max-deg", type=float, default=d.target_max_deg)
+    ap.add_argument("--min-people", type=int, default=d.min_people)
     return ap
 
 
@@ -104,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         pass_ratio=a.pass_ratio,
         target_min_deg=a.target_min_deg,
         target_max_deg=a.target_max_deg,
+        min_people=a.min_people,
     )
     if not a.dir.is_dir():
         print(f"t1-report: {a.dir} is not a folder", file=sys.stderr)

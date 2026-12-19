@@ -181,6 +181,15 @@ def test_markdown_has_params_and_aggregates_only():
     assert "`abc1234`" in md
     assert "2 file(s) skipped" in md
     assert "t_ms" not in md  # no per-frame data
+    assert "**Preliminary:** 2 people" in md and "at least 5 people" in md
+
+
+def test_markdown_not_preliminary_with_enough_people():
+    summaries = [_s(f"P{k:02d}", 30, 100) for k in range(1, 6)]
+    md = t1.render_markdown(summaries, P, {})
+    assert "Preliminary" not in md
+    one = t1.render_markdown(summaries[:1], P, {})
+    assert "**Preliminary:** 1 person." in one
 
 
 def test_frame_rows_from_run_outputs():

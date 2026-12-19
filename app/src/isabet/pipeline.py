@@ -1,0 +1,277 @@
+"""The processing loop. File mode (headless) is implemented here; live mode
+plugs into the same steps later (docs/notes/ownership-file-mode.md).
+
+Today the loop is: video file -> FaceLandmarker -> measures -> frames.jsonl,
+run.json, landmarks.npy and the annotated video. There is no tip model, event
+detector or state machine yet, so tip/p_drop/state are null and events/alerts
+are empty in every line.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+import cv2
+import numpy as np
+
+from isabet.contracts import FrameMeasures
+from isabet.io.video_file import VideoFileSource, VideoInfo
+from isabet.io.video_writer import MjpgWriter, to_h264
+from isabet.measures import landmarks as lm
+from isabet.measures.frame import frame_measures
+from isabet.measures.scale import scale_focal
+from isabet.paths import load_json, load_rules
+from isabet.perception.draw import annotate
+from isabet.perception.face import FaceResult
+
+FRAME_LOG_VERSION = 1
+RUN_VERSION = 1
+
+
+class FaceTracker(Protocol):
+    def detect(self, bgr: np.ndarray, t_ms: int) -> FaceResult | None: ...
+
+
+@dataclass(frozen=True)
+class Focal:
+    f_px: float | None
+    source: str  # "meta" | "cli" | "assumed" | "none"
+
+
+@dataclass(frozen=True)
+class Mirror:
+    mirrored: bool | None
+    source: str  # "cli" | "meta" | "unknown"
+
+
+def meta_path(video: Path) -> Path:
+    return video.with_name(video.stem + ".meta.json")
+
+
+def _meta(video: Path) -> dict:
+    path = meta_path(video)
+    return load_json(path) if path.is_file() else {}
+
+
+def resolve_focal(
+    cli_f_px: float | None,
+    video: Path,
+    width: int,
+    *,
+    assumed_f_px: float | None = None,
+) -> Focal:
+    """f in pixels at `width` (the corrected full-resolution frame width).
+
+    --focal-px (a real measurement, "cli") or --assume-focal-px ("assumed"),
+    both given at that width; else focal_px from <stem>.meta.json scaled from
+    focal_px_width to `width` ("meta"); else unknown ("none").
+    """
+    if cli_f_px is not None and assumed_f_px is not None:
+        raise ValueError("give --focal-px or --assume-focal-px, not both")
+    for value, source, flag in (
+        (cli_f_px, "cli", "--focal-px"),
+        (assumed_f_px, "assumed", "--assume-focal-px"),
+    ):
+        if value is not None:
+            if not value > 0:
+                raise ValueError(f"{flag} must be > 0, got {value}")
+            return Focal(float(value), source)
+    meta = _meta(video)
+    f = scale_focal(meta.get("focal_px"), meta.get("focal_px_width") or 0, width)
+    return Focal(f, "meta") if f is not None else Focal(None, "none")
+
+
+def resolve_mirror(cli_mirrored: bool | None, video: Path) -> Mirror:
+    """--mirrored wins; else a boolean `mirrored` in <stem>.meta.json; else unknown."""
+    if cli_mirrored is not None:
+        return Mirror(bool(cli_mirrored), "cli")
+    value = _meta(video).get("mirrored")
+    if isinstance(value, bool):
+        return Mirror(value, "meta")
+    return Mirror(None, "unknown")
+
+
+def frame_line(m: FrameMeasures) -> dict:
+    """One frames.jsonl line (shared/contracts/frame_log.schema.json)."""
+    return {
+        "schema_version": FRAME_LOG_VERSION,
+        **dataclasses.asdict(m),
+        "tip": None,
+        "p_drop": None,
+        "events": [],
+        "state": None,
+        "alerts": [],
+    }
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def build_run_json(
+    *,
+    info: VideoInfo,
+    processing: tuple[int, int],
+    focal: Focal,
+    mirror: Mirror,
+    model: Path,
+    model_sha256: str,
+    started_at: str,
+    app_version: str,
+    git_commit: str | None,
+    rules_version: str,
+    frames_processed: int,
+    faces_found: int,
+) -> dict:
+    """run.json (shared/contracts/run.schema.json)."""
+    return {
+        "schema_version": RUN_VERSION,
+        "app_version": app_version,
+        "git_commit": git_commit,
+        "rules_version": rules_version,
+        "started_at": started_at,
+        "model": {"name": model.name, "sha256": model_sha256},
+        "video": {
+            "path": info.path,
+            "width": info.width,
+            "height": info.height,
+            "fps": info.fps,
+            "frames_total": info.frames_total,
+            "rotation_applied": info.rotation_applied,
+            "mirrored": mirror.mirrored,
+            "mirror_source": mirror.source,
+        },
+        "processing": {"width": processing[0], "height": processing[1]},
+        "f_px": focal.f_px,
+        "f_source": focal.source,
+        "timestamps": {"source": info.ts_source, "fixes": info.ts_fixes},
+        "frames_processed": frames_processed,
+        "faces_found": faces_found,
+    }
+
+
+def _half(n: int) -> int:
+    return max(2, n // 4 * 2)  # half size, kept even for H.264
+
+
+def run_file(
+    video: Path,
+    out_dir: Path,
+    *,
+    tracker: FaceTracker,
+    model: Path,
+    focal_px: float | None = None,
+    assume_focal_px: float | None = None,
+    mirrored: bool | None = None,
+    out_video: Path | None = None,
+    max_frames: int | None = None,
+    log=print,
+) -> dict:
+    """Processes `video` into `out_dir`; returns the run.json content.
+
+    Writes frames.jsonl, run.json, landmarks.npy ((N, 478, 3) float32,
+    NaN without a face) and the annotated video as MJPG .avi and H.264 .mp4
+    (`out_video` names the .mp4; default <out_dir>/annotated.mp4).
+    """
+    from isabet.record.meta import app_version, git_commit, now_iso
+
+    started_at = now_iso()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    mp4 = out_video or out_dir / "annotated.mp4"
+    avi = out_dir / (mp4.stem + ".avi")
+    rules = load_rules()
+    iris_mm = rules["measures"]["iris_diameter_mm"]
+
+    mirror = resolve_mirror(mirrored, video)
+    if mirror.mirrored is None:
+        log(
+            "WARNING: unknown whether the video is mirrored (no --mirrored, no "
+            "mirrored in meta.json); frames are used as they are and L/R may be "
+            "swapped"
+        )
+    with VideoFileSource(video, mirrored=mirror.mirrored) as src:
+        info = src.info
+        focal = resolve_focal(focal_px, video, info.width, assumed_f_px=assume_focal_px)
+        log(
+            f"video {info.width}x{info.height}, rotation applied "
+            f"{info.rotation_applied} deg, mirrored {mirror.mirrored} "
+            f"({mirror.source}), fps {info.fps}, f_px {focal.f_px} ({focal.source})"
+        )
+        if focal.source == "assumed":
+            log("WARNING: f_px is assumed, not measured: every dist_mm is unvalidated")
+        writer = MjpgWriter(
+            avi, _half(info.width), _half(info.height), info.fps or 30.0
+        )
+        scale = writer.size[0] / info.width
+        all_points: list[np.ndarray] = []
+        processed = faces = 0
+        try:
+            with (out_dir / "frames.jsonl").open("w", encoding="utf-8") as fl:
+                for frame in src.frames():
+                    face = tracker.detect(frame.bgr, frame.t_ms)
+                    pts = face.points if face else None
+                    m = frame_measures(
+                        frame.t_ms,
+                        frame.idx,
+                        pts,
+                        face.blendshapes if face else None,
+                        face.matrix if face else None,
+                        iris_mm=iris_mm,
+                        f_px=focal.f_px,
+                    )
+                    fl.write(json.dumps(frame_line(m)) + "\n")
+                    all_points.append(
+                        pts.astype(np.float32)
+                        if pts is not None
+                        else np.full((lm.NUM_LANDMARKS, 3), np.nan, np.float32)
+                    )
+                    small = cv2.resize(
+                        frame.bgr, writer.size, interpolation=cv2.INTER_AREA
+                    )
+                    writer.write(
+                        annotate(
+                            small,
+                            pts[:, :2] * scale if pts is not None else None,
+                            m,
+                            f_source=focal.source,
+                        )
+                    )
+                    processed += 1
+                    faces += int(m.face)
+                    if processed % 300 == 0:
+                        log(f"{processed} frames, {faces} with a face")
+                    if max_frames is not None and processed >= max_frames:
+                        break
+        finally:
+            writer.close()
+    empty = np.zeros((0, lm.NUM_LANDMARKS, 3), np.float32)
+    np.save(out_dir / "landmarks.npy", np.stack(all_points) if all_points else empty)
+    to_h264(avi, mp4)
+    run = build_run_json(
+        info=info,
+        processing=(info.width, info.height),
+        focal=focal,
+        mirror=mirror,
+        model=model,
+        model_sha256=sha256_file(model),
+        started_at=started_at,
+        app_version=app_version(),
+        git_commit=git_commit(),
+        rules_version=rules["rules_version"],
+        frames_processed=processed,
+        faces_found=faces,
+    )
+    (out_dir / "run.json").write_text(
+        json.dumps(run, indent=2) + "\n", encoding="utf-8"
+    )
+    log(f"done: {processed} frames, {faces} with a face -> {out_dir}")
+    return run

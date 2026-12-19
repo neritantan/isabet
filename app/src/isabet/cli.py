@@ -66,6 +66,77 @@ def cmd_check_audio(_args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    """isabet run: file mode only for now (docs/plan.md WP4, §6)."""
+    missing = []
+    if args.source == "camera":
+        missing.append("--source camera")
+    if args.show:
+        missing.append("--show")
+    if args.audio == "speaker":
+        missing.append("--audio speaker")
+    if args.tip_model:
+        missing.append("--tip-model")
+    if missing:
+        print(f"isabet run: {', '.join(missing)} not implemented yet", file=sys.stderr)
+        return 2
+    if not args.video or not args.out_dir:
+        print("isabet run --source file needs --video and --out-dir", file=sys.stderr)
+        return 2
+
+    from isabet.perception.face import FaceLandmarkerVideo, default_model_path
+    from isabet.pipeline import run_file
+
+    model = default_model_path()
+    with FaceLandmarkerVideo(model) as tracker:
+        run_file(
+            Path(args.video),
+            Path(args.out_dir),
+            tracker=tracker,
+            model=model,
+            focal_px=args.focal_px,
+            assume_focal_px=args.assume_focal_px,
+            mirrored=args.mirrored,
+            out_video=Path(args.out_video) if args.out_video else None,
+        )
+    return 0
+
+
+def _bool(text: str) -> bool:
+    if text not in ("true", "false"):
+        raise argparse.ArgumentTypeError("expected true or false")
+    return text == "true"
+
+
+def add_run_arguments(run: argparse.ArgumentParser) -> None:
+    run.add_argument("--source", choices=("camera", "file"), required=True)
+    run.add_argument("--video", help="input video (--source file)")
+    run.add_argument(
+        "--out-dir", help="exact output folder: frames.jsonl, run.json, video"
+    )
+    run.add_argument("--out-video", help="annotated .mp4 path (default in --out-dir)")
+    focal = run.add_mutually_exclusive_group()
+    focal.add_argument(
+        "--focal-px",
+        type=float,
+        help="measured focal length in pixels at the corrected full-resolution width",
+    )
+    focal.add_argument(
+        "--assume-focal-px",
+        type=float,
+        help="assumed (not measured) focal length; distances are unvalidated",
+    )
+    run.add_argument(
+        "--mirrored",
+        type=_bool,
+        help="true|false: is the video a mirror image (front camera)? "
+        "default: mirrored in <stem>.meta.json, else unknown",
+    )
+    run.add_argument("--audio", choices=("speaker", "log", "none"), default="log")
+    run.add_argument("--show", action="store_true", help="show a window (live)")
+    run.add_argument("--tip-model", help="fake-marker | scripted:<path> | onnx:<path>")
+
+
 def cmd_not_implemented(args: argparse.Namespace) -> int:
     print(f"isabet {args.command}: not implemented yet")
     return 1
@@ -86,9 +157,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("check-audio", help="check alert audio files").set_defaults(
         func=cmd_check_audio
     )
-    sub.add_parser("run", help="run the pipeline (placeholder)").set_defaults(
-        func=cmd_not_implemented
-    )
+    run = sub.add_parser("run", help="run the pipeline on a video file")
+    add_run_arguments(run)
+    run.set_defaults(func=cmd_run)
     return parser
 
 

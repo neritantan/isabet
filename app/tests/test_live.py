@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -13,6 +14,7 @@ from isabet.contracts import Box, Frame
 from isabet.guidance.alerts import Started
 from isabet.io.audio import SpeakerAudio, read_wav
 from isabet.io.camera import CameraInfo
+from isabet.io.video_writer import RecordingReport
 from isabet.io.window import NO_KEY, has_display
 from isabet.live import (
     KEY_SPACE,
@@ -102,6 +104,28 @@ class FakeWindow:
         self.closed = True
 
 
+class FakeRecorder:
+    """Stands in for RecordingWriter: keeps the frames it is given."""
+
+    made: ClassVar[list[FakeRecorder]] = []
+
+    def __init__(self, stem, width, height, fps):
+        self.stem, self.size, self.fps = stem, (width, height), fps
+        self.frames = []
+        self.closed = False
+        self.error = None
+        FakeRecorder.made.append(self)
+
+    def write(self, bgr):
+        self.frames.append(bgr)
+
+    def close(self):
+        self.closed = True
+        return RecordingReport(
+            self.stem.with_suffix(".mp4"), len(self.frames), 0, len(self.frames) / 30, 0
+        )
+
+
 class FixedTip:
     name = "fixed"
 
@@ -121,6 +145,7 @@ def _run(tmp_path, model, camera=None, **kw):
     kw.setdefault("tracker", FaceTracker())
     kw.setdefault("log", lambda _s: None)
     kw.setdefault("disconnect_hold_s", 0)
+    kw.setdefault("recorder", FakeRecorder)
     summary = run_live(
         camera or FakeCamera(),
         out,
@@ -185,6 +210,66 @@ def test_max_frames(tmp_path, model):
     summary, out, lines = _run(tmp_path, model, FakeCamera(n=10), max_frames=3)
     assert summary.frames == len(lines) == 3
     assert _stop(out) == {"reason": "max_frames", "detail": None}
+
+
+# --- saved video --------------------------------------------------------------------
+
+
+def test_saves_raw_and_annotated_video_by_default(tmp_path, model):
+    FakeRecorder.made.clear()
+    logs = []
+    summary, out, lines = _run(tmp_path, model, FakeCamera(n=5), log=logs.append)
+    raw, ann = FakeRecorder.made
+    assert (raw.stem, ann.stem) == (out / "raw", out / "annotated")
+    assert raw.size == (W, H) and ann.size == (540, 960)
+    assert len(raw.frames) == len(ann.frames) == len(lines) == 5
+    assert raw.frames[0].shape == (H, W, 3)  # as received, not scaled
+    assert raw.closed and ann.closed
+    assert [r.frames for r in summary.videos] == [5, 5]
+    assert any(x.startswith("saved raw.mp4: 5 frames") for x in logs)
+
+
+def test_no_save_video(tmp_path, model):
+    FakeRecorder.made.clear()
+    summary, _out, _lines = _run(tmp_path, model, save_video=False)
+    assert FakeRecorder.made == [] and summary.videos == []
+
+
+def test_annotated_video_is_the_window_image(tmp_path, model):
+    FakeRecorder.made.clear()
+    window = FakeWindow()
+    _run(tmp_path, model, FakeCamera(n=3), window=window)
+    ann = FakeRecorder.made[1]
+    assert all(np.array_equal(a, b) for a, b in zip(ann.frames, window.images[:3]))
+
+
+def _frame_output():
+    from isabet.contracts import FrameMeasures
+    from isabet.guidance.state import State, Step
+    from isabet.pipeline import FrameOutput
+
+    return FrameOutput(
+        FrameMeasures(0, 0, False), None, None, None, (), Step(0, State.SETUP), None
+    )
+
+
+def test_rec_mark_only_while_recording():
+    out = _frame_output()
+    bgr = np.zeros((H, W, 3), np.uint8)
+    plain = draw_live(bgr, out, fps=30, f_source="cli")
+    rec = draw_live(bgr, out, fps=30, f_source="cli", recording=True)
+    top_right = (slice(0, 30), slice(470, 540))
+    assert not np.array_equal(plain[top_right], rec[top_right])
+    assert (rec[top_right][..., 2] > 200).any()  # red
+
+
+def test_cli_no_save_video_flag():
+    from isabet.cli import build_parser
+
+    args = build_parser().parse_args(["run", "--source", "camera", "--no-save-video"])
+    assert args.save_video is False
+    args = build_parser().parse_args(["run", "--source", "camera"])
+    assert args.save_video is True
 
 
 # --- why the run stopped ------------------------------------------------------------

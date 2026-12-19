@@ -8,25 +8,20 @@ import android.graphics.Path
 import android.view.View
 
 /**
- * Draws the eye outlines and iris centres of the last [FaceFrame] over the preview,
- * plus the speed numbers. Landmarks come from the NOT mirrored image; the front
+ * Draws the eye outlines and iris centres of the last [FaceFrame] over the preview
+ * (the speed numbers are in MainActivity's status bar). Landmarks come from the NOT mirrored image; the front
  * camera preview is shown mirrored, so x is flipped here, for display only.
  */
 class OverlayView(context: Context) : View(context) {
     private var frame: FaceFrame? = null
-    private var status = ""
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.GREEN; style = Paint.Style.STROKE; strokeWidth = 3f
     }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.RED }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.YELLOW; textSize = 44f; setShadowLayer(4f, 0f, 0f, Color.BLACK)
-    }
 
-    fun show(frame: FaceFrame, status: String) {
+    fun show(frame: FaceFrame) {
         this.frame = frame
-        this.status = status
         postInvalidate()
     }
 
@@ -48,7 +43,6 @@ class OverlayView(context: Context) : View(context) {
             }
             if (pts.size >= 2 * 478) for (i in IRIS_CENTRES) canvas.drawCircle(x(i), y(i), 7f, dot)
         }
-        status.lines().forEachIndexed { k, s -> canvas.drawText(s, 24f, 70f + 52f * k, text) }
     }
 
     companion object {

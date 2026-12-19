@@ -26,6 +26,9 @@ It watches eye drop use from a camera feed and guides the user by voice. Full pl
 12. All repository content is in English; only alert texts carry translations.
     Commit messages, branch names, PR titles and bodies are English too.
 13. Agents never force-push.
+14. A branch that is the base of another PR is not deleted; first retarget that PR to main with
+    `gh api -X PATCH repos/neritantan/isabet/pulls/<n> -f base=main` (`gh pr edit --base` fails here).
+15. Commits that change shared/ use the scope (contracts), e.g. `feat(contracts): ...`.
 
 ## Commands
 make setup · make doctor · make check · make test · make run-file VIDEO=<path> · make t1-report DIR=<folder>

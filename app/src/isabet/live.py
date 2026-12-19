@@ -487,6 +487,11 @@ def _tip_model(spec: str | None):
     from isabet.infer.fake_marker import FakeMarker, MarkerSettings
 
     kind, _, arg = (spec or "fake-marker").partition(":")
+    if kind == "onnx":
+        from isabet.infer.onnx_runner import OnnxTipDetector
+
+        detector = OnnxTipDetector.from_card(Path(arg))
+        return detector, detector.name
     if kind != "fake-marker":
         raise ValueError(f"--tip-model {kind} is not available in live mode")
     settings = MarkerSettings.from_file(Path(arg)) if arg else None

@@ -231,6 +231,12 @@ def test_model_card_sample():
         "postprocess": {"score_min": 0.25, "nms_iou": 0.5},
     }
     assert errors("model_card", card) == []
+    # The letterbox fill may be given; without coords the boxes cannot be
+    # mapped back to the frame, so it is required.
+    assert errors("model_card", {**card, "input": {**card["input"], "pad": 0}}) == []
+    assert errors("model_card", {**card, "input": {**card["input"], "pad": 256}})
+    no_coords = {k: v for k, v in card["output"].items() if k != "coords"}
+    assert errors("model_card", {**card, "output": no_coords})
 
 
 def test_scenario_sample():

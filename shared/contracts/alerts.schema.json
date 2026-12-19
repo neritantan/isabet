@@ -27,6 +27,11 @@
               "second_drug"
             ]
           },
+          "trigger": {
+            "type": "string",
+            "minLength": 1,
+            "description": "When the alert is raised, in terms of states, frames.jsonl fields and rules.json keys. Documentation for both implementations; the code is the executable form"
+          },
           "text": {
             "type": "object",
             "description": "Spoken text per language (ISO 639-1). Adjustable durations are never written into it. Must never say 'one more drop' (Turkish: 'damla daha').",
@@ -60,25 +65,27 @@
           "priority": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 100
+            "maximum": 100,
+            "description": "Higher plays first; >= rules.json alerts.preempt_min_priority interrupts a sound that is playing"
           },
           "cooldown_s": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Seconds before the same alert may play again; if absent, rules.json alerts.default_cooldown_s"
           },
           "min_persist_ms": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The condition must hold this long before the alert plays; if absent, rules.json alerts.default_min_persist_ms"
           }
         },
         "required": [
           "id",
           "phase",
+          "trigger",
           "text",
           "audio",
-          "priority",
-          "cooldown_s",
-          "min_persist_ms"
+          "priority"
         ],
         "additionalProperties": false
       }
@@ -88,5 +95,6 @@
     "schema_version",
     "alerts"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "description": "Alert catalogue. Timing precedence: an alert's own cooldown_s / min_persist_ms if present, else rules.json alerts.default_cooldown_s / alerts.default_min_persist_ms. When several alerts are due at once the higher priority plays; equal priorities keep catalogue order (earlier first)."
 }

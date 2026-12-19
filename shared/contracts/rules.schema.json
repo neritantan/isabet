@@ -77,17 +77,26 @@
         },
         "default_cooldown_s": {
           "type": "number",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Cooldown for alerts in alerts.json without their own cooldown_s"
         },
         "default_min_persist_ms": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Persistence (debounce) for alerts in alerts.json without their own min_persist_ms"
+        },
+        "preempt_min_priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Only an alert with priority >= this value interrupts a sound that is playing; any other alert waits until the channel is free"
         }
       },
       "required": [
         "max_latency_ms",
         "default_cooldown_s",
-        "default_min_persist_ms"
+        "default_min_persist_ms",
+        "preempt_min_priority"
       ],
       "additionalProperties": false
     },
@@ -142,11 +151,104 @@
       "properties": {
         "tip_over_eye_tolerance_mm": {
           "type": "number",
-          "minimum": 0
+          "minimum": 0,
+          "description": "TIP_NOT_OVER_EYE when the horizontal tip-to-eye distance |tip.x - eye.x| x mm_per_px is above this"
+        },
+        "tip_too_close_mm": {
+          "type": "number",
+          "minimum": 0,
+          "description": "TIP_TOO_CLOSE when the vertical gap between tip and eye centre (eye.y - tip.y) x mm_per_px is below this"
         }
       },
       "required": [
-        "tip_over_eye_tolerance_mm"
+        "tip_over_eye_tolerance_mm",
+        "tip_too_close_mm"
+      ],
+      "additionalProperties": false
+    },
+    "calibration": {
+      "type": "object",
+      "properties": {
+        "duration_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Face-visible time collected in CALIBRATION for the person's open-eye EAR and iris_px baselines"
+        }
+      },
+      "required": [
+        "duration_s"
+      ],
+      "additionalProperties": false
+    },
+    "face_lost": {
+      "type": "object",
+      "properties": {
+        "tolerance_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "In SETUP or AIMING, the face may be missing this long before the state falls back to SETUP; in EYE_CLOSED, any loss makes eye_closed_s not measurable"
+        }
+      },
+      "required": [
+        "tolerance_ms"
+      ],
+      "additionalProperties": false
+    },
+    "light": {
+      "type": "object",
+      "properties": {
+        "min_luma": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "LOW_LIGHT when face_luma (mean luma of the face region, 0..255) is below this"
+        }
+      },
+      "required": [
+        "min_luma"
+      ],
+      "additionalProperties": false
+    },
+    "squeeze": {
+      "type": "object",
+      "properties": {
+        "squint_score_min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "DONT_SQUEEZE_EYE in EYE_CLOSED when the treated eye's squint_score is at or above this"
+        }
+      },
+      "required": [
+        "squint_score_min"
+      ],
+      "additionalProperties": false
+    },
+    "drop": {
+      "type": "object",
+      "properties": {
+        "window_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How long DROP collects p_drop after a DROP event before the entered_eye decision"
+        },
+        "p_yes_min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "entered_eye decision yes when p >= this"
+        },
+        "p_no_max": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "entered_eye decision no when p <= this; between p_no_max and p_yes_min (or p unknown) the decision is unsure"
+        }
+      },
+      "required": [
+        "window_ms",
+        "p_yes_min",
+        "p_no_max"
       ],
       "additionalProperties": false
     },
@@ -176,6 +278,11 @@
     "head_pitch_deg",
     "distance_mm",
     "aim",
+    "calibration",
+    "face_lost",
+    "light",
+    "squeeze",
+    "drop",
     "safety"
   ],
   "additionalProperties": false

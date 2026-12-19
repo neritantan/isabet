@@ -389,6 +389,10 @@ class GuidanceMachine:
 
     def _decide(self) -> EnteredEye:
         """p = highest probability seen in the window; unknown p is unsure."""
+        # TODO(real drop model, with Enes): the highest p in the window is
+        # optimistic, and "yes" unlocks the second-drug alerts. When the real
+        # model arrives, evaluate the mean or median p, or a sustained
+        # threshold (p above p_yes_min for a minimum time), instead of max().
         if not self._drop_ps:
             return EnteredEye(None, "unsure")
         p = max(self._drop_ps)

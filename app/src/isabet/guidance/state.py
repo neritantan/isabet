@@ -11,7 +11,9 @@ on this frame (`cues`, e.g. CLOSE_EYE_GENTLY on entering EYE_CLOSED).
 
 Calibration has two parts (shared/contracts/README.md):
   (a) CALIBRATION, looking straight: pitch baseline, iris_px, mm_per_px and
-      face width (CalibBaseline). head_pitch_deg is relative to the pitch
+      face width (CalibBaseline). A frame whose raw pitch is off the straight
+      reference (calibration.straight_pitch_deg +- straight_pitch_tolerance_deg)
+      raises LOOK_STRAIGHT and restarts calibration. head_pitch_deg is relative to the pitch
       baseline; the aiming alerts use mm_per_px_calib x face_width_calib /
       face_width ([Estimate], to be validated on T3).
   (b) the drop posture: the open-eye EAR baseline (EarBaseline) is the median
@@ -287,9 +289,18 @@ class GuidanceMachine:
 
     # ---- states ----
 
+    def _not_straight(self, pitch: float | None) -> bool:
+        """Raw pitch off the straight-look reference; unknown pitch is not checked."""
+        return _finite(pitch) and (
+            abs(pitch - self.r.straight_pitch_deg) > self.r.straight_pitch_tolerance_deg
+        )
+
     def _calibration(self, m, tip, p_drop, events, dt):
         issues = self._visibility(m)
         usable = m.face and m.eye_l is not None and m.eye_r is not None
+        if usable and self._not_straight(m.pitch_deg):
+            self._cal = _Calibration()  # a tilted head: start again
+            return [*issues, "LOOK_STRAIGHT"], []
         cal = self._cal
         if usable:
             if cal.prev_t is not None:
@@ -306,6 +317,7 @@ class GuidanceMachine:
         else:
             cal.prev_t = None  # only continuous face-visible time counts
         if cal.ms >= self.r.calibration_ms:
+            # Every pitch collected is within the tolerance, so is the median.
             self.baseline = CalibBaseline(
                 pitch_deg=_median_or_none(cal.pitch),
                 iris_px=_median_or_none(cal.iris),

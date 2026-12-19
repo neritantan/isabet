@@ -155,6 +155,18 @@ camera: `rules.calibration.duration_s` of continuous face-visible time. Medians 
 - `iris_px` and `mm_per_px`: the calibration scale `mm_per_px_calib`;
 - `face_width_px`: `face_width_calib`.
 
+Straight-look guard: the person must hold the head upright, or the pitch
+baseline would already contain the tilt and every relative pitch would be off
+by it. A CALIBRATION frame whose raw `pitch_deg` differs from
+`calibration.straight_pitch_deg` by more than
+`calibration.straight_pitch_tolerance_deg` raises `LOOK_STRAIGHT` (a condition,
+with the usual persistence and cooldown) and restarts calibration: the time sum
+and every collected value are dropped. So the baseline is taken only from frames
+within the tolerance. Frames without a pitch are not checked. Both values are **[Estimate]**: T1 (P01, camera at eye level) gave a
+raw pitch of about -17° looking straight; it depends on the camera and the
+person, so the tolerance is wide (10°: a head tilted back 15° or more is
+refused, T1 raw pitch at 15° was -2°).
+
 **(b) Drop posture, before DROP**: the open-eye EAR baseline is the median
 `ear_l` / `ear_r` over the last `rules.calibration.ear_window_s` seconds of SETUP
 and AIMING frames whose relative pitch is inside `head_pitch_deg`, taken on

@@ -11,12 +11,24 @@ from isabet.paths import load_rules
 RULES = load_rules()
 # Short timers so the series stay small; thresholds stay the real ones.
 FAST = {
-    "calibration": {"duration_s": 1, "ear_window_s": 0.5},
+    # straight_pitch_deg 0: the synthetic face looks straight at pitch 0.
+    "calibration": {"duration_s": 1, "ear_window_s": 0.5, "straight_pitch_deg": 0},
     "timers_s": {"close_eye": 2, "second_drug_wait": 1},
     "drop": {"window_ms": 300},
 }
 DT = 100  # 10 frames per second
 R = GuidanceRules.from_rules(merge_overrides(RULES, FAST))
+# The rules.json straight-look reference (T1: about -17 deg raw pitch).
+STRAIGHT = RULES["calibration"]["straight_pitch_deg"]
+R_REAL_STRAIGHT = GuidanceRules.from_rules(
+    merge_overrides(
+        RULES,
+        {
+            **FAST,
+            "calibration": {**FAST["calibration"], "straight_pitch_deg": STRAIGHT},
+        },
+    )
+)
 MM = RULES["measures"]["iris_diameter_mm"] / 40.0  # 40 px iris
 EYE_L, EYE_R = Point(500.0, 400.0), Point(300.0, 400.0)
 FACE_W = 400.0
@@ -68,8 +80,8 @@ GOOD_TIP = tip_at(EYE_L, RULES["aim"]["tip_too_close_mm"] + 20)
 
 
 class Run:
-    def __init__(self, **kw):
-        self.g = GuidanceMachine(R, **kw)
+    def __init__(self, rules=R, **kw):
+        self.g = GuidanceMachine(rules, **kw)
         self.t = 0
         self.steps = []
 
@@ -130,7 +142,7 @@ def test_starts_in_calibration_and_needs_face_time():
 
 
 def test_calibration_part_a_is_per_person():
-    run = Run()
+    run = Run(rules=R_REAL_STRAIGHT)
     run.calibrate(make=lambda t: straight(t, pitch_deg=-17.0, face_width_px=350.0))
     b = run.g.baseline
     assert (b.pitch_deg, b.face_width_px) == (pytest.approx(-17.0), 350.0)
@@ -155,6 +167,56 @@ def test_calibration_counts_only_continuous_face_time():
     assert run.g.state == State.CALIBRATION  # the loss broke the sum
     run.hold(R.calibration_ms, make=straight)
     assert run.g.state == State.SETUP
+
+
+# ---- straight-look guard ----
+
+
+def test_calibration_refused_with_the_head_tilted_30_deg():
+    # T1 A30: raw pitch about +13 deg = straight reference + 30.
+    run = Run(rules=R_REAL_STRAIGHT)
+    s = run.hold(
+        3 * R.calibration_ms, make=lambda t: straight(t, pitch_deg=STRAIGHT + 30)
+    )
+    assert s.state == State.CALIBRATION and run.g.baseline is None
+    assert all("LOOK_STRAIGHT" in st.conditions for st in run.steps)
+
+
+def test_calibration_accepted_with_the_head_upright():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.calibrate(make=lambda t: straight(t, pitch_deg=STRAIGHT))
+    assert run.g.baseline.pitch_deg == pytest.approx(STRAIGHT)
+    assert not any("LOOK_STRAIGHT" in st.conditions for st in run.steps)
+
+
+@pytest.mark.parametrize("sign", [1, -1], ids=["back", "forward"])
+def test_straight_tolerance_edge(sign):
+    tol = R_REAL_STRAIGHT.straight_pitch_tolerance_deg
+    ok = Run(rules=R_REAL_STRAIGHT)
+    ok.calibrate(make=lambda t: straight(t, pitch_deg=STRAIGHT + sign * tol))
+    bad = Run(rules=R_REAL_STRAIGHT)
+    s = bad.frame(straight(0, pitch_deg=STRAIGHT + sign * (tol + 0.5)))
+    assert s.conditions == ("LOOK_STRAIGHT",)
+
+
+def test_a_tilt_restarts_calibration():
+    run = Run(rules=R_REAL_STRAIGHT)
+    up = lambda t: straight(t, pitch_deg=STRAIGHT)
+    run.hold(R.calibration_ms - DT, make=up)
+    s = run.frame(straight(run.t, pitch_deg=STRAIGHT + 30))
+    assert s.conditions == ("LOOK_STRAIGHT",)
+    run.hold(R.calibration_ms, make=up)
+    assert run.g.state == State.CALIBRATION  # the time before the tilt is gone
+    run.hold(2 * DT, make=up)
+    assert run.g.state == State.SETUP
+    # Only frames after the restart count: the baseline has no tilted pitch.
+    assert run.g.baseline.pitch_deg == pytest.approx(STRAIGHT)
+
+
+def test_frames_without_pitch_are_not_checked():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.calibrate(make=lambda t: straight(t, pitch_deg=None))
+    assert run.g.baseline.pitch_deg is None
 
 
 def test_calibration_reports_eye_and_light():
@@ -189,14 +251,14 @@ def test_setup_pitch_is_relative_to_the_baseline():
     # T1: raw pitch sat ~17 deg below the label at every angle. With the baseline
     # taken while looking straight, the posture is judged on the difference.
     offset = -17.0
-    run = Run()
+    run = Run(rules=R_REAL_STRAIGHT)
     run.calibrate(make=lambda t: straight(t, pitch_deg=offset))
     # Really tilted just inside the range, raw pitch below it: raw-pitch rules
     # would say TILT_HEAD_BACK.
     raw = offset + R.pitch_min_deg + 1
     assert raw < R.pitch_min_deg
     assert run.frame(face(run.t, pitch_deg=raw), tip=GOOD_TIP).state == State.AIMING
-    run = Run()
+    run = Run(rules=R_REAL_STRAIGHT)
     run.calibrate(make=lambda t: straight(t, pitch_deg=offset))
     # Raw pitch inside the range, relative pitch above it.
     raw = R.pitch_max_deg - 1

@@ -15,7 +15,7 @@ from synthetic import face_points
 
 RULES = load_rules()
 FAST = {
-    "calibration": {"duration_s": 1, "ear_window_s": 0.5},
+    "calibration": {"duration_s": 1, "ear_window_s": 0.5, "straight_pitch_deg": 0},
     "timers_s": {"close_eye": 2, "second_drug_wait": 1},
     "drop": {"window_ms": 300},
 }

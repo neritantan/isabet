@@ -695,6 +695,7 @@ Initial alert catalogue (the spoken texts are drafts; short sentences that ask f
 | ID | Phase | Spoken text (tr) | Spoken text (en) |
 | --- | --- | --- | --- |
 | `FACE_NOT_VISIBLE` | setup | Yüzün görünmüyor. Kameraya doğru bak. | Your face is not visible. Look at the camera. |
+| `LOOK_STRAIGHT` | setup (calibration) | Başını dik tut ve kameraya düz bak. | Hold your head upright and look straight at the camera. |
 | `EYE_NOT_VISIBLE` | setup | Gözün görünmüyor. Elini ya da saçını gözünün önünden çek. | Your eye is not visible. Move your hand or hair away from your eye. |
 | `BOTTLE_NOT_VISIBLE` | setup | Şişe görünmüyor. Şişeyi kameranın görebileceği yerde tut. | The bottle is not visible. Hold it where the camera can see it. |
 | `LOW_LIGHT` | setup | Ortam karanlık. Işığı aç. | It is dark. Turn on the light. |

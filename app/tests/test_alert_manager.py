@@ -248,3 +248,16 @@ def test_state_machine_steps_to_sounds():
         "CLOSE_EYE_GENTLY",
         "TIME_UP",
     ]
+
+
+def test_tilted_calibration_plays_look_straight():
+    from test_guidance_state import R_REAL_STRAIGHT, STRAIGHT, Run, straight
+
+    m = AlertManager.from_files(
+        load_alerts(), RULES, SHARED / "audio" / RULES["language"]
+    )
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(6000, make=lambda t: straight(t, pitch_deg=STRAIGHT + 30))
+    starts = [s for st in run.steps if (s := m.update(st.t_ms, st.conditions, st.cues))]
+    assert [s.id for s in starts] == ["LOOK_STRAIGHT", "LOOK_STRAIGHT"]
+    assert starts[1].t_ms - starts[0].t_ms == m.specs["LOOK_STRAIGHT"].cooldown_ms

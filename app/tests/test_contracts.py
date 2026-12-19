@@ -154,6 +154,7 @@ FRAME = {
     "squint_score_l": 0.1,
     "squint_score_r": 0.12,
     "face_luma": 118.5,
+    "face_width_px": 390.0,
     "tip": {"x": 812, "y": 455, "score": 0.81},
     "p_drop": None,
     "events": [],
@@ -500,18 +501,24 @@ def test_preempt_priority_in_alert_range():
 
 
 def test_frame_line_without_new_optional_fields():
-    """frames.jsonl lines written before squint_score/face_luma existed stay valid."""
+    """frames.jsonl lines written before squint_score/face_luma/face_width_px
+    existed stay valid."""
     line = {
         k: v
         for k, v in FRAME.items()
-        if k not in {"squint_score_l", "squint_score_r", "face_luma"}
+        if k not in {"squint_score_l", "squint_score_r", "face_luma", "face_width_px"}
     }
     assert errors("frame_log", line) == []
 
 
 @pytest.mark.parametrize(
     "change",
-    [{"face_luma": 256}, {"face_luma": -1}, {"squint_score_l": 1.5}],
+    [
+        {"face_luma": 256},
+        {"face_luma": -1},
+        {"squint_score_l": 1.5},
+        {"face_width_px": 0},
+    ],
     ids=lambda c: next(iter(c)),
 )
 def test_new_frame_fields_ranges(change):
@@ -525,7 +532,9 @@ def test_scenario_session_settings():
         "eye": "left",
         "second_drug_enabled": True,
         "mirrored": None,
-        "frames": [{"t_ms": 0, "i": 0, "face": True, "face_luma": 90.0}],
+        "frames": [
+            {"t_ms": 0, "i": 0, "face": True, "face_luma": 90.0, "face_width_px": 380.0}
+        ],
         "expected": {"alerts": [], "result": {"eye": "unknown"}},
     }
     assert errors("scenario", scenario) == []

@@ -104,6 +104,9 @@
           "face_luma": {
             "$ref": "frame_log.schema.json#/properties/face_luma"
           },
+          "face_width_px": {
+            "$ref": "frame_log.schema.json#/properties/face_width_px"
+          },
           "tip": {
             "$ref": "frame_log.schema.json#/properties/tip"
           },

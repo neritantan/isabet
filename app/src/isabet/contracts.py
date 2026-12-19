@@ -69,6 +69,7 @@ class FrameMeasures:
     squint_score_l: float | None = None  # squint blendshape score, 0 .. 1 squeezed
     squint_score_r: float | None = None
     face_luma: float | None = None  # mean luma of the face region, 0..255
+    face_width_px: float | None = None  # face-oval points 234 to 454 (cheeks)
 
 
 @dataclass(frozen=True)

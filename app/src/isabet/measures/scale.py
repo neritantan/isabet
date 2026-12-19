@@ -41,3 +41,23 @@ def scale_focal(f_px: float | None, from_width: float, to_width: float) -> float
     if not (_positive(f_px) and _positive(from_width) and _positive(to_width)):
         return None
     return f_px * to_width / from_width
+
+
+def scaled_mm_per_px(
+    mm_per_px_calib: float | None,
+    face_width_calib: float | None,
+    face_width: float | None,
+) -> float | None:
+    """Guidance scale: mm_per_px_calib x face_width_calib / face_width.
+
+    [Estimate] The calibration scale (iris, looking straight) follows the face
+    size instead of the iris, which looks smaller than the face scale says when
+    the head is tilted back (T1). To be validated on T3. None if any is unknown.
+    """
+    if not (
+        _positive(mm_per_px_calib)
+        and _positive(face_width_calib)
+        and _positive(face_width)
+    ):
+        return None
+    return mm_per_px_calib * face_width_calib / face_width

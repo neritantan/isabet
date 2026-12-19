@@ -1,0 +1,61 @@
+"""The rules.json values the guidance logic uses, read once and checked early."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class GuidanceRules:
+    calibration_ms: int
+    ear_window_ms: int
+    closed_ratio: float
+    face_lost_tolerance_ms: int
+    min_luma: float
+    dist_min_mm: float
+    dist_max_mm: float
+    pitch_min_deg: float
+    pitch_max_deg: float
+    tip_over_eye_tolerance_mm: float
+    tip_too_close_mm: float
+    squint_score_min: float
+    drop_window_ms: int
+    p_yes_min: float
+    p_no_max: float
+    close_eye_ms: int
+    second_drug_wait_ms: int
+
+    @classmethod
+    def from_rules(cls, r: Mapping) -> GuidanceRules:
+        """From a rules.json dict; a missing key raises KeyError at start-up."""
+        return cls(
+            calibration_ms=round(r["calibration"]["duration_s"] * 1000),
+            ear_window_ms=round(r["calibration"]["ear_window_s"] * 1000),
+            closed_ratio=r["ear"]["closed_ratio"],
+            face_lost_tolerance_ms=r["face_lost"]["tolerance_ms"],
+            min_luma=r["light"]["min_luma"],
+            dist_min_mm=r["distance_mm"]["min"],
+            dist_max_mm=r["distance_mm"]["max"],
+            pitch_min_deg=r["head_pitch_deg"]["min"],
+            pitch_max_deg=r["head_pitch_deg"]["max"],
+            tip_over_eye_tolerance_mm=r["aim"]["tip_over_eye_tolerance_mm"],
+            tip_too_close_mm=r["aim"]["tip_too_close_mm"],
+            squint_score_min=r["squeeze"]["squint_score_min"],
+            drop_window_ms=r["drop"]["window_ms"],
+            p_yes_min=r["drop"]["p_yes_min"],
+            p_no_max=r["drop"]["p_no_max"],
+            close_eye_ms=round(r["timers_s"]["close_eye"] * 1000),
+            second_drug_wait_ms=round(r["timers_s"]["second_drug_wait"] * 1000),
+        )
+
+
+def merge_overrides(base: Mapping, overrides: Mapping | None) -> dict:
+    """rules.json with a scenario's rules_overrides (same nested structure) applied."""
+    out = {k: (dict(v) if isinstance(v, Mapping) else v) for k, v in base.items()}
+    for key, value in (overrides or {}).items():
+        if isinstance(value, Mapping) and isinstance(out.get(key), Mapping):
+            out[key] = merge_overrides(out[key], value)
+        else:
+            out[key] = value
+    return out

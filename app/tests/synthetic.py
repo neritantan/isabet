@@ -59,4 +59,6 @@ def face_points(gap_l=9.0, gap_r=9.0, iris_d=40.0) -> np.ndarray:
         gap=gap_l,
         iris_d=iris_d,
     )
+    pts[lm.RIGHT_FACE_EDGE, :2] = (300 - 100, 400)  # face width 400 px
+    pts[lm.LEFT_FACE_EDGE, :2] = (500 + 100, 400)
     return pts

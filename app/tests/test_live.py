@@ -159,7 +159,6 @@ def _run(tmp_path, model, camera=None, **kw):
     kw.setdefault("log", lambda _s: None)
     kw.setdefault("disconnect_hold_s", 0)
     kw.setdefault("recorder", FakeRecorder)
-    kw.setdefault("save_video", True)  # the program default is off; see below
     summary = run_live(
         camera or FakeCamera(),
         out,
@@ -276,120 +275,13 @@ def test_rec_mark_only_while_recording():
     assert (rec[top_right][..., 2] > 200).any()  # red
 
 
-def test_run_live_does_not_save_by_default(tmp_path, model):
-    out = tmp_path / "live"
-    summary = run_live(
-        FakeCamera(n=3), out, tracker=FaceTracker(), model=model,
-        focal=Focal(1360.7, "cli"), device="/dev/video10", recorder=FakeRecorder,
-        log=lambda _s: None,
-    )  # fmt: skip
-    assert FakeRecorder.made == [] and summary.videos == []
-
-
-@pytest.mark.parametrize(
-    ("argv", "save"),
-    [([], None), (["--save-video"], True), (["--no-save-video"], False)],
-)
-def test_cli_save_video_flags(argv, save):
+def test_cli_no_save_video_flag():
     from isabet.cli import build_parser
 
-    args = build_parser().parse_args(["run", "--source", "camera", *argv])
-    assert args.save_video is save
-
-
-def test_cli_save_video_flags_exclude_each_other(capsys):
-    from isabet.cli import build_parser
-
-    with pytest.raises(SystemExit):
-        build_parser().parse_args(
-            ["run", "--source", "camera", "--save-video", "--no-save-video"]
-        )
-
-
-@pytest.mark.parametrize(
-    ("flag", "env", "save", "why"),
-    [
-        (None, {}, False, "default"),
-        (None, {"ISABET_SAVE_VIDEO": "1"}, True, "ISABET_SAVE_VIDEO=1"),
-        (None, {"ISABET_SAVE_VIDEO": "yes"}, True, "ISABET_SAVE_VIDEO=yes"),
-        (None, {"ISABET_SAVE_VIDEO": "0"}, False, "ISABET_SAVE_VIDEO=0"),
-        (True, {}, True, "--save-video"),
-        (False, {"ISABET_SAVE_VIDEO": "1"}, False, "--no-save-video"),  # flag wins
-        (True, {"ISABET_SAVE_VIDEO": "0"}, True, "--save-video"),
-    ],
-)
-def test_resolve_save_video(flag, env, save, why):
-    assert live.resolve_save_video(flag, env) == (save, why)
-
-
-def test_resolve_save_video_odd_value_is_off():
-    save, why = live.resolve_save_video(None, {"ISABET_SAVE_VIDEO": "maybe"})
-    assert save is False and "not understood" in why
-
-
-def test_resolve_save_video_reads_the_environment(monkeypatch):
-    monkeypatch.setenv("ISABET_SAVE_VIDEO", "1")
-    assert live.resolve_save_video(None) == (True, "ISABET_SAVE_VIDEO=1")
-    monkeypatch.delenv("ISABET_SAVE_VIDEO")
-    assert live.resolve_save_video(None) == (False, "default")
-
-
-def test_video_start_line():
-    assert live.video_line(True, "--save-video") == (
-        "video: saving raw.mp4 and annotated.mp4 (--save-video)"
-    )
-    assert live.video_line(True, "ISABET_SAVE_VIDEO=1").endswith(
-        "(ISABET_SAVE_VIDEO=1)"
-    )
-    off = live.video_line(False, "default")
-    assert off.startswith("video: not saving (default;") and "--save-video" in off
-    assert live.video_line(False, "--no-save-video") == (
-        "video: not saving (--no-save-video)"
-    )
-
-
-@pytest.mark.parametrize(
-    ("argv", "env", "expected"),
-    [
-        ([], None, False),
-        ([], "1", True),
-        (["--no-save-video"], "1", False),
-        (["--save-video"], None, True),
-    ],
-)
-def test_cmd_live_passes_the_choice_and_prints_it(
-    monkeypatch, capsys, argv, env, expected
-):
-    from isabet.perception import face
-
-    if env is None:
-        monkeypatch.delenv("ISABET_SAVE_VIDEO", raising=False)
-    else:
-        monkeypatch.setenv("ISABET_SAVE_VIDEO", env)
-    seen = {}
-
-    class NoTracker:
-        def __init__(self, model):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            pass
-
-    def fake_run_live(*a, **kw):
-        seen.update(kw)
-        return live.LiveSummary(a[1])
-
-    monkeypatch.setattr(face, "FaceLandmarkerVideo", NoTracker)
-    monkeypatch.setattr(face, "default_model_path", lambda: "model.task")
-    monkeypatch.setattr(live, "run_live", fake_run_live)
-    assert main(["run", "--source", "camera", "--out-dir", "o", *argv]) == 0
-    assert seen["save_video"] is expected
-    out = capsys.readouterr().out
-    assert ("video: saving" in out) is expected
-    assert ("video: not saving" in out) is not expected
+    args = build_parser().parse_args(["run", "--source", "camera", "--no-save-video"])
+    assert args.save_video is False
+    args = build_parser().parse_args(["run", "--source", "camera"])
+    assert args.save_video is True
 
 
 def test_run_json_lists_the_videos(tmp_path, model, schema_errors):

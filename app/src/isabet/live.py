@@ -11,18 +11,16 @@ the camera, the window, the sound and the keys:
 Keys need the window (--show and a display). Ctrl+C also stops cleanly.
 Writes frames.jsonl, run.json and result.json like file mode, into --out-dir
 or $ISABET_DATA/derived/live_<YYYYmmdd_HHMMSS>/, however the run stops; why it
-stopped goes to run.json `stop` and the console (STOP_REASONS). With
---save-video, or ISABET_SAVE_VIDEO=1 in the environment (--no-save-video wins
-over it), the same folder gets raw.mp4 (the camera frames as received,
+stopped goes to run.json `stop` and the console (STOP_REASONS). Unless
+--no-save-video, the same folder gets raw.mp4 (the camera frames as received,
 upright) and annotated.mp4 (the window image), H.264; frame k of each is line k
-of frames.jsonl unless the console reports dropped frames. Off by default.
+of frames.jsonl unless the console reports dropped frames.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -265,7 +263,7 @@ def run_live(
     rotation_applied: int = 0,
     max_frames: int | None = None,
     disconnect_hold_s: float = DISCONNECT_HOLD_S,
-    save_video: bool = False,
+    save_video: bool = True,
     recorder: Callable[..., RecordingWriter] = RecordingWriter,
     log: Callable[[str], None] = print,
 ) -> LiveSummary:
@@ -479,36 +477,6 @@ def _tip_model(spec: str | None):
     return FakeMarker(settings), "fake-marker"
 
 
-SAVE_VIDEO_ENV = "ISABET_SAVE_VIDEO"
-_ENV_ON = ("1", "true", "yes", "on")
-_ENV_OFF = ("", "0", "false", "no", "off")
-
-
-def resolve_save_video(
-    flag: bool | None, env: Mapping[str, str] | None = None
-) -> tuple[bool, str]:
-    """(save, why): --save-video / --no-save-video win, then ISABET_SAVE_VIDEO,
-    else off. `why` is for the start-up line."""
-    if flag is not None:
-        return flag, "--save-video" if flag else "--no-save-video"
-    raw = (os.environ if env is None else env).get(SAVE_VIDEO_ENV)
-    if raw is None:
-        return False, "default"
-    value = raw.strip().lower()
-    if value in _ENV_ON:
-        return True, f"{SAVE_VIDEO_ENV}={raw}"
-    if value in _ENV_OFF:
-        return False, f"{SAVE_VIDEO_ENV}={raw}"
-    return False, f"{SAVE_VIDEO_ENV}={raw!r} not understood (use 1 or 0)"
-
-
-def video_line(save: bool, why: str) -> str:
-    if save:
-        return f"video: saving raw.mp4 and annotated.mp4 ({why})"
-    hint = "; --save-video or ISABET_SAVE_VIDEO=1 to save" if why == "default" else ""
-    return f"video: not saving ({why}{hint})"
-
-
 def cmd_live(args: argparse.Namespace) -> int:
     """isabet run --source camera: the CLI hook (cli.cmd_run calls this)."""
     from isabet.io.camera import DEFAULT_DEVICE, CameraSettings, CameraSource
@@ -554,8 +522,6 @@ def cmd_live(args: argparse.Namespace) -> int:
     # scrcpy normal mode: 1080x1920 at 30 fps, already upright (tools/phone_cam.sh).
     settings = CameraSettings(device=DEFAULT_DEVICE, width=1080, height=1920, fps=30.0)
     out_dir = Path(args.out_dir) if args.out_dir else default_out_dir()
-    save_video, why = resolve_save_video(args.save_video)
-    print(video_line(save_video, why))
     model = default_model_path()
     with FaceLandmarkerVideo(model) as tracker:
         summary = run_live(
@@ -570,6 +536,6 @@ def cmd_live(args: argparse.Namespace) -> int:
             audio=audio,
             window=window,
             second_drug_enabled=args.second_drug,
-            save_video=save_video,
+            save_video=args.save_video,
         )
     return 1 if summary.stop_reason == "error" else 0

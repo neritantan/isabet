@@ -221,7 +221,7 @@
     },
     "videos": {
       "type": "array",
-      "description": "Live mode with saving on (--save-video or ISABET_SAVE_VIDEO=1; off by default): the videos written next to run.json, raw then annotated. Frame k of a video is frames.jsonl line k while dropped is 0",
+      "description": "Live mode with saving on (the default; off with --no-save-video): the videos written next to run.json, raw then annotated. Frame k of a video is frames.jsonl line k while dropped is 0",
       "items": {
         "type": "object",
         "properties": {

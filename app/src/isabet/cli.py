@@ -186,21 +186,11 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
     )
     run.add_argument("--audio", choices=("speaker", "log", "none"), default="log")
     run.add_argument("--show", action="store_true", help="show a window (live)")
-    video = run.add_mutually_exclusive_group()
-    video.add_argument(
-        "--save-video",
-        dest="save_video",
-        action="store_const",
-        const=True,
-        help="live: save raw.mp4 and annotated.mp4 in the output folder "
-        "(default: off, or on with ISABET_SAVE_VIDEO=1)",
-    )
-    video.add_argument(
+    run.add_argument(
         "--no-save-video",
         dest="save_video",
-        action="store_const",
-        const=False,
-        help="live: do not save video, even with ISABET_SAVE_VIDEO=1",
+        action="store_false",
+        help="live: do not save raw.mp4 and annotated.mp4 in the output folder",
     )
     run.add_argument(
         "--tip-model",

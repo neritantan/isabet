@@ -196,6 +196,12 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
     run.add_argument("--audio", choices=("speaker", "log", "none"), default="log")
     run.add_argument("--show", action="store_true", help="show a window (live)")
     run.add_argument(
+        "--no-save-video",
+        dest="save_video",
+        action="store_false",
+        help="live: do not save raw.mp4 and annotated.mp4 in the output folder",
+    )
+    run.add_argument(
         "--tip-model",
         help="scripted:<scenario.json> (tip, p_drop and events replayed by frame "
         "index) | fake-marker[:<settings.json>] (coloured sticker at the tip; no "

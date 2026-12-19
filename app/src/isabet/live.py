@@ -11,7 +11,10 @@ the camera, the window, the sound and the keys:
 Keys need the window (--show and a display). Ctrl+C also stops cleanly.
 Writes frames.jsonl, run.json and result.json like file mode, into --out-dir
 or $ISABET_DATA/derived/live_<YYYYmmdd_HHMMSS>/, however the run stops; why it
-stopped goes to run.json `stop` and the console (STOP_REASONS).
+stopped goes to run.json `stop` and the console (STOP_REASONS). Unless
+--no-save-video, the same folder gets raw.mp4 (the camera frames as received,
+upright) and annotated.mp4 (the window image), H.264; frame k of each is line k
+of frames.jsonl unless the console reports dropped frames.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from isabet.contracts import Event, Frame, TipDetector
 from isabet.guidance.alerts import Started
 from isabet.guidance.rules import load_rules_override
 from isabet.io.video_file import VideoInfo
+from isabet.io.video_writer import RecordingReport, RecordingWriter
 from isabet.io.window import NO_KEY
 from isabet.measures import landmarks as lm
 from isabet.paths import data_dir, load_rules
@@ -112,6 +116,7 @@ class LiveSummary:
     restarts: int = 0
     stop_reason: str = "camera_ended"  # one of STOP_REASONS
     stop_detail: str | None = None  # the error, for stop_reason "error"
+    videos: list[RecordingReport] = field(default_factory=list)  # saved videos
 
     @property
     def fps(self) -> float:
@@ -140,6 +145,7 @@ _MAGENTA = (255, 0, 255)
 _ORANGE = (0, 165, 255)
 _WHITE = (255, 255, 255)
 _BLACK = (0, 0, 0)
+_RED = (0, 0, 255)
 _FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
@@ -166,8 +172,10 @@ def draw_live(
     fps: float,
     f_source: str,
     width: int = DISPLAY_WIDTH,
+    recording: bool = False,
 ) -> np.ndarray:
-    """The window image: the frame scaled to `width`, with eyes, tip and state."""
+    """The window image: the frame scaled to `width`, with eyes, tip and state;
+    a red "REC" mark at the top right while `recording`."""
     s = width / bgr.shape[1]
     img = cv2.resize(
         bgr, (width, round(bgr.shape[0] * s)), interpolation=cv2.INTER_AREA
@@ -201,6 +209,10 @@ def draw_live(
         _text(img, text, (8, y), color, 0.55 if y == 22 else 0.5)
         y += 20
     _text(img, "space: drop  r: restart  q: quit", (8, img.shape[0] - 10), _WHITE, 0.45)
+    if recording:
+        x = img.shape[1] - 62
+        cv2.circle(img, (x, 17), 7, _RED, -1, cv2.LINE_AA)
+        _text(img, "REC", (x + 12, 23), _RED, 0.55)
     return img
 
 
@@ -252,6 +264,8 @@ def run_live(
     rotation_applied: int = 0,
     max_frames: int | None = None,
     disconnect_hold_s: float = DISCONNECT_HOLD_S,
+    save_video: bool = True,
+    recorder: Callable[..., RecordingWriter] = RecordingWriter,
     rules: Mapping | None = None,
     rules_override: Mapping | None = None,
     log: Callable[[str], None] = print,
@@ -260,7 +274,9 @@ def run_live(
 
     The files are written whatever stopped it, with the reason in run.json
     `stop` (summary.stop_reason). When the camera stream ends the window shows
-    "camera disconnected" for `disconnect_hold_s` (or until a key). An error
+    "camera disconnected" for `disconnect_hold_s` (or until a key). With
+    `save_video`, raw.mp4 and annotated.mp4 are written by `recorder` on
+    background threads (io.video_writer.RecordingWriter). An error
     while running is caught and reported, not raised: what ran is kept.
     Camera frames are taken as not mirrored (mirror_source "camera"); their
     times come from the capture clock (timestamps.source "camera").
@@ -298,6 +314,8 @@ def run_live(
         )
 
     summary = LiveSummary(out_dir)
+    writers: list[RecordingWriter] = []
+    raw_w = ann_w = None
     session = new_session()
     meter = FpsMeter()
     drop_pending = False
@@ -306,6 +324,13 @@ def run_live(
     last_img = None
     try:
         with (out_dir / "frames.jsonl").open("w", encoding="utf-8") as fl:
+            if save_video:  # in the try: a writer that cannot start is an error
+                rec_fps = info.fps_reported or 30.0
+                ann_h = round(info.height * DISPLAY_WIDTH / info.width)
+                raw_w = recorder(out_dir / "raw", info.width, info.height, rec_fps)
+                writers.append(raw_w)
+                ann_w = recorder(out_dir / "annotated", DISPLAY_WIDTH, ann_h, rec_fps)
+                writers.append(ann_w)
             for frame in camera.frames():
                 t = frame.t_ms
                 if last_t is not None and t <= last_t:
@@ -320,6 +345,8 @@ def run_live(
                     play_started(audio, out.started)
                     summary.alerts.append(out.started.id)
                 fl.write(json.dumps(out.line()) + "\n")
+                if raw_w is not None:
+                    raw_w.write(frame.bgr)  # after its line: frame k = line k
                 summary.frames += 1
                 summary.faces += int(out.measures.face)
                 state = out.step.state.value
@@ -327,8 +354,17 @@ def run_live(
                     summary.states.append(state)
                     log(f"t {t} ms: {state}")
                 fps = meter.update(t)
+                if window is not None or ann_w is not None:
+                    last_img = draw_live(
+                        frame.bgr,
+                        out,
+                        fps=fps,
+                        f_source=focal.source,
+                        recording=save_video,
+                    )
+                    if ann_w is not None:
+                        ann_w.write(last_img)
                 if window is not None:
-                    last_img = draw_live(frame.bgr, out, fps=fps, f_source=focal.source)
                     key = window.show(last_img)
                     if key == ord("q"):
                         summary.stop_reason = "q_pressed"
@@ -356,6 +392,7 @@ def run_live(
     finally:
         camera.close()
         audio.stop()
+        _close_writers(writers, summary, log)
     log(
         f"stopped: {summary.stop_reason}"
         + (f" ({summary.stop_detail})" if summary.stop_detail else "")
@@ -392,6 +429,8 @@ def run_live(
         rules_override=rules_override,
     )
     run["stop"] = {"reason": summary.stop_reason, "detail": summary.stop_detail}
+    if save_video:
+        run["videos"] = [v.entry() for v in summary.videos]
     _write_json(out_dir / "run.json", run)
     _write_json(out_dir / "result.json", result_of(session))
     log(
@@ -400,6 +439,25 @@ def run_live(
         f"states {' -> '.join(summary.states)} -> {out_dir}"
     )
     return summary
+
+
+def _close_writers(
+    writers: list[RecordingWriter], summary: LiveSummary, log: Callable[[str], None]
+) -> None:
+    """Finishes every video (each close is bounded); a failure is reported, and
+    one writer failing does not keep the others from finishing."""
+    for w in writers:
+        try:
+            report = w.close()
+        except Exception as exc:  # noqa: BLE001 - finish the others, report it
+            report = RecordingReport(
+                w.path, w.codec, w.frames, w.dropped, w.frames / w.fps, 0,
+                f"{type(exc).__name__}: {exc}",
+            )  # fmt: skip
+        summary.videos.append(report)
+        log(f"saved {report.line()}")
+        if report.error:
+            log(f"WARNING: {report.path.name} may be incomplete: {report.error}")
 
 
 def _hold(window: LiveWindow, img: np.ndarray, seconds: float) -> None:
@@ -487,6 +545,7 @@ def cmd_live(args: argparse.Namespace) -> int:
             audio=audio,
             window=window,
             second_drug_enabled=args.second_drug,
+            save_video=args.save_video,
             rules=rules,
             rules_override=rules_override,
         )

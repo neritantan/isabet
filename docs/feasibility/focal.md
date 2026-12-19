@@ -30,6 +30,6 @@ One-off measurement of the phone front camera's focal length in pixels (`f_px`),
 
 Rotation does not change the size of a pixel: the portrait 1080x1920 frame is the same sensor image turned by 90°, so the focal length in pixels is the same for portrait recordings of the same camera mode (front camera, 1080p, no extra zoom or stabilisation crop).
 
-focal_px_width means the long side of the frame the focal length was measured on: write 1920, not 1080, also for portrait videos (the pipeline will scale by the long side). For now f is not written into meta.json; pass --focal-px 1360.7 to isabet run.
+`focal_px_long_edge` is the long side of the frame the focal length was measured on: write `focal_px_long_edge` = 1920, not 1080, also for portrait videos (`isabet run` scales `focal_px` by `max(width, height) / focal_px_long_edge`). On `isabet record` the flag is `--focal-px-long-edge 1920`, together with `--focal-px 1360.7`. For now f is not written into meta.json; pass `--focal-px 1360.7` to `isabet run`.
 
 Earlier runs used `--assume-focal-px 1371`, 0.8% above this measurement.

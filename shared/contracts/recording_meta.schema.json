@@ -11,8 +11,8 @@
     },
     "id": {
       "type": "string",
-      "pattern": "^(P\\d{2}_S\\d_T\\d{2}|T1_P\\d{2}_A\\d{2}|T3_P\\d{2}_L\\d_R\\d{2})$",
-      "description": "Recording ID and base name of its files: P07_S2_T05 (data), T1_P01_A30 (T1: person, head angle), T3_P01_L2_R03 (T3: person, location, repeat)"
+      "pattern": "^(P\\d{2}_S\\d_T\\d{2}|T1_P\\d{2}_A\\d{2}|T3_P\\d{2}_L\\d_R\\d{2}|dev\\d{2})$",
+      "description": "Recording ID and base name of its files: P07_S2_T05 (data), T1_P01_A30 (T1: person, head angle), T3_P01_L2_R03 (T3: person, location, repeat), dev01 (development clip)"
     },
     "source": {
       "enum": [

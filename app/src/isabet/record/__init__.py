@@ -16,7 +16,7 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
         "--id",
         required=True,
         dest="rec_id",
-        help="P07_S2_T05, T1_P01_A30 or T3_P01_L2_R03",
+        help="P07_S2_T05, T1_P01_A30, T3_P01_L2_R03 or dev01",
     )
     p.add_argument(
         "--device", default=DEFAULT_DEVICE, help="V4L2 device (default %(default)s)"

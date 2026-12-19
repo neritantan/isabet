@@ -18,6 +18,8 @@ It watches eye drop use from a camera feed and guides the user by voice. Full pl
 8. Do not touch a folder owned by someone else in the ownership table (docs/plan.md §7); if needed, leave a note under docs/notes/.
 9. No direct pushes to main: branch + PR. `make check` must pass before every commit.
    (Only exception: the initial project skeleton commit goes straight to main.)
+   [CONTRACT] goes only in the PR title, never in commit messages; remove it from the
+   suggested message when squash merging.
 10. app/tests/test_safety.py is never deleted or loosened: when the result is uncertain,
     the "put in one more drop" alert must never be produced.
 11. Never write secret keys, passwords or tokens to files; .env never enters the repo.

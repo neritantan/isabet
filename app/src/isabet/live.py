@@ -21,9 +21,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -244,6 +247,25 @@ def default_out_dir(now: datetime | None = None) -> Path:
     return data_dir() / "derived" / f"live_{stamp}"
 
 
+SHUTTING_DOWN = "shutting down, please wait..."
+NOT_FINALISED = "not finalised: the run stopped before the video was closed"
+
+
+@contextmanager
+def _ignore_sigint(log: Callable[[str], None]) -> Iterator[None]:
+    """While the files are written, Ctrl+C prints SHUTTING_DOWN instead of
+    stopping (a second Ctrl+C used to lose run.json). SIGTERM or kill still
+    stop at once. Signal handlers can only be set from the main thread."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGINT, lambda *_: log(SHUTTING_DOWN))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
 def _write_json(path: Path, data: Mapping) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
@@ -273,7 +295,11 @@ def run_live(
     """Runs until q, Ctrl+C, the camera stops, an error or `max_frames`.
 
     The files are written whatever stopped it, with the reason in run.json
-    `stop` (summary.stop_reason). When the camera stream ends the window shows
+    `stop` (summary.stop_reason). Shutdown ignores Ctrl+C (_ignore_sigint)
+    and writes run.json and result.json before closing the videos, whose
+    entries say NOT_FINALISED until they are closed and run.json is written
+    again: a hard stop (kill) while a video is finishing keeps the results,
+    and run.json tells that video may be incomplete. When the camera stream ends the window shows
     "camera disconnected" for `disconnect_hold_s` (or until a key). With
     `save_video`, raw.mp4 and annotated.mp4 are written by `recorder` on
     background threads (io.video_writer.RecordingWriter). An error
@@ -311,6 +337,33 @@ def run_live(
             app_version=app_version(),
             git_commit=git_commit(),
             models=models or {},
+        )
+
+    def _run_json() -> dict:
+        return build_run_json(
+            info=VideoInfo(
+                path=device,
+                width=info.width,
+                height=info.height,
+                fps=info.fps_reported or None,
+                rotation_applied=rotation_applied,
+                mirrored=mirror.mirrored,
+                ts_source="camera",
+                frames_total=summary.frames,
+                ts_fixes=fixes,
+            ),
+            processing=(info.width, info.height),
+            focal=focal,
+            mirror=mirror,
+            model=model,
+            model_sha256=sha256_file(model),
+            started_at=started_at,
+            app_version=app_version(),
+            git_commit=git_commit(),
+            rules_version=rules["rules_version"],
+            frames_processed=summary.frames,
+            faces_found=summary.faces,
+            rules_override=rules_override,
         )
 
     summary = LiveSummary(out_dir)
@@ -390,55 +443,63 @@ def run_live(
         summary.stop_reason = "error"
         summary.stop_detail = f"{type(exc).__name__}: {exc}"
     finally:
-        camera.close()
-        audio.stop()
-        _close_writers(writers, summary, log)
+        with _ignore_sigint(log):
+            camera.close()
+            audio.stop()
+            if first_t is not None:
+                summary.seconds = (last_t - first_t) / 1000
+            _finish(
+                out_dir, summary, writers, window, last_img, disconnect_hold_s,
+                run_json=_run_json,
+                result_json=lambda: result_of(session),
+                log=log,
+            )  # fmt: skip
+    return summary
+
+
+def _finish(
+    out_dir: Path,
+    summary: LiveSummary,
+    writers: list[RecordingWriter],
+    window: LiveWindow | None,
+    last_img: np.ndarray | None,
+    disconnect_hold_s: float,
+    *,
+    run_json: Callable[[], dict],
+    result_json: Callable[[], dict],
+    log: Callable[[str], None],
+) -> None:
+    """Shutdown: results first (frames.jsonl is already closed), then the
+    videos, then run.json again with their final entries."""
     log(
         f"stopped: {summary.stop_reason}"
         + (f" ({summary.stop_detail})" if summary.stop_detail else "")
     )
+    run = run_json()
+    run["stop"] = {"reason": summary.stop_reason, "detail": summary.stop_detail}
+    if writers:
+        run["videos"] = [
+            RecordingReport(
+                w.path, w.codec, w.frames, w.dropped, w.frames / w.fps, 0,
+                NOT_FINALISED,
+            ).entry()
+            for w in writers
+        ]  # fmt: skip
+    _write_json(out_dir / "run.json", run)
+    _write_json(out_dir / "result.json", result_json())
+    if writers:
+        _close_writers(writers, summary, log)
+        run["videos"] = [v.entry() for v in summary.videos]
+        _write_json(out_dir / "run.json", run)
     if window is not None:
         if summary.stop_reason == "camera_ended":
             _hold(window, draw_disconnected(last_img), disconnect_hold_s)
         window.close()
-
-    summary.seconds = (last_t - first_t) / 1000 if first_t is not None else 0.0
-    run = build_run_json(
-        info=VideoInfo(
-            path=device,
-            width=info.width,
-            height=info.height,
-            fps=info.fps_reported or None,
-            rotation_applied=rotation_applied,
-            mirrored=mirror.mirrored,
-            ts_source="camera",
-            frames_total=summary.frames,
-            ts_fixes=fixes,
-        ),
-        processing=(info.width, info.height),
-        focal=focal,
-        mirror=mirror,
-        model=model,
-        model_sha256=sha256_file(model),
-        started_at=started_at,
-        app_version=app_version(),
-        git_commit=git_commit(),
-        rules_version=rules["rules_version"],
-        frames_processed=summary.frames,
-        faces_found=summary.faces,
-        rules_override=rules_override,
-    )
-    run["stop"] = {"reason": summary.stop_reason, "detail": summary.stop_detail}
-    if save_video:
-        run["videos"] = [v.entry() for v in summary.videos]
-    _write_json(out_dir / "run.json", run)
-    _write_json(out_dir / "result.json", result_of(session))
     log(
         f"done: {summary.frames} frames in {summary.seconds:.1f} s "
         f"({summary.fps:.1f} fps), {summary.faces} with a face; "
         f"states {' -> '.join(summary.states)} -> {out_dir}"
     )
-    return summary
 
 
 def _close_writers(

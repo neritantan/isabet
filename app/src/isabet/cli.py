@@ -148,6 +148,15 @@ def cmd_run(args: argparse.Namespace) -> int:
         window = Window("isabet replay") if has_display() else None
         if window is None:
             print("no display: running without a window")
+    events_by_frame = None
+    if args.events_from:
+        from isabet.pipeline import events_from_frames_log
+
+        try:
+            events_by_frame = events_from_frames_log(Path(args.events_from))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"isabet run: --events-from: {exc}", file=sys.stderr)
+            return 2
     model = default_model_path()
     with FaceLandmarkerVideo(model) as tracker:
         run_file(
@@ -169,6 +178,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             rules_override=rules_override,
             window=window,
             realtime=args.audio == "speaker" or window is not None,
+            events_by_frame=events_by_frame,
         )
         if window is not None:
             window.close()
@@ -225,6 +235,12 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         "index) | fake-marker[:<settings.json>] (coloured sticker at the tip; no "
         "drop model or events) ; onnx:<path> not implemented yet. "
         "Left out: no tip model, the session stays in SETUP",
+    )
+    run.add_argument(
+        "--events-from",
+        metavar="FRAMES_JSONL",
+        help="file mode: replay the events (e.g. a DROP key press) of a live "
+        "run's frames.jsonl on the same frames of its raw.mp4",
     )
     run.add_argument(
         "--rules-override",

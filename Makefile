@@ -9,7 +9,7 @@ MODEL := $(ISABET_DATA)/models/face_landmarker.task
 MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
 MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
 
-.PHONY: setup model doctor fmt lint test check scenarios check-scenarios run-file t1-report test-data audio android record live demo install-phone phone-cam
+.PHONY: setup model doctor fmt lint test check scenarios check-scenarios run-file t1-report test-data audio android record live demo demo-replay install-phone phone-cam
 
 setup:
 > uv sync --project app --locked
@@ -74,6 +74,15 @@ live:
 demo:
 > $(RUN) isabet run --source camera --show --audio speaker $(DEMO_ARGS) \
 >     --no-save-video
+
+# Demo backup: replay a live run (RUN_DIR with raw.mp4, frames.jsonl, run.json)
+# with its key-press DROPs, its f_px, the overlay and the sounds; d or space adds
+# a DROP, q stops. Output in $(RUN_DIR)/replay.
+demo-replay:
+> f=$$($(RUN) python tools/run_f_px.py $(RUN_DIR)/run.json) && \
+> $(RUN) isabet run --source file --video $(RUN_DIR)/raw.mp4 \
+>     --out-dir $(RUN_DIR)/replay --events-from $(RUN_DIR)/frames.jsonl \
+>     --mirrored false $${f:+--focal-px $$f} $(DEMO_ARGS) --audio speaker --show
 
 # Phone front camera into /dev/video10 via scrcpy: MODE=normal (30 fps, upright) or
 # MODE=fast (up to 120 fps, sideways: record with --rotate 270). Run it at the machine.

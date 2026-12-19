@@ -2,14 +2,16 @@
 spoken, real-time pacing, and --show / --audio speaker in file mode. No test
 uses the real speaker or a real window."""
 
+import json
+
 import numpy as np
 import pytest
 from isabet.cli import main
-from isabet.contracts import Box, Point
+from isabet.contracts import Box, Event, Point
 from isabet.guidance.alerts import Started
 from isabet.perception import draw
 from isabet.perception.draw import draw_guidance, wrap
-from isabet.pipeline import NowSpeaking, Pacer
+from isabet.pipeline import NowSpeaking, Pacer, events_from_frames_log
 from test_pipeline import FakeTracker, needs_ffmpeg, write_video
 
 
@@ -187,3 +189,139 @@ def test_cli_file_mode_speaker_and_show(tmp_path, monkeypatch):
     assert FakeWindowCM.closed
     assert main(argv) == 0
     assert got["realtime"] is False and got["window"] is None
+
+
+# ---- --events-from: the live run's key-press DROP, replayed ----
+
+
+def _live_log(path, n, drop_at):
+    """A live run's frames.jsonl: line k <-> raw.mp4 frame k; a DROP key press
+    logged on line `drop_at` (live clock times differ from the replay's)."""
+    with path.open("w") as f:
+        for k in range(n):
+            events = (
+                [{"kind": "DROP", "t_ms": 987654, "p": None}] if k == drop_at else []
+            )
+            f.write(json.dumps({"i": k, "t_ms": 900000 + k, "events": events}) + "\n")
+    return path
+
+
+def test_events_from_frames_log(tmp_path):
+    log = _live_log(tmp_path / "frames.jsonl", 5, drop_at=3)
+    assert events_from_frames_log(log) == {3: [Event("DROP", 987654, None)]}
+
+
+class TipAboveLeftEye:
+    """A tip 30 mm above the synthetic face's left eye on every frame."""
+
+    name = "fake-tip"
+
+    def detect(self, frame):
+        from test_session import LEFT_EYE, RULES
+
+        mm = RULES["measures"]["iris_diameter_mm"] / 40  # face_points: 40 px iris
+        x, y = LEFT_EYE[0], LEFT_EYE[1] - 30 / mm
+        return [Box(x - 5, y - 5, x + 5, y + 5, 0.9, "tip")]
+
+
+def _replay(tmp_path, events_by_frame, n=60, window=None):
+    from isabet import pipeline
+    from isabet.guidance.rules import merge_overrides
+    from test_session import FAST, RULES, PoseTracker
+
+    video = write_video(tmp_path / "raw.avi", n=n, size=(800, 600), fps=10.0)
+    model = tmp_path / "m.task"
+    model.write_bytes(b"x")
+    out = tmp_path / "replay"
+    pipeline.run_file(
+        video,
+        out,
+        tracker=PoseTracker(),
+        model=model,
+        mirrored=False,
+        tip_detector=TipAboveLeftEye(),
+        rules=merge_overrides(RULES, FAST),
+        audio=RecordAudio(),
+        window=window,
+        events_by_frame=events_by_frame,
+        log=lambda _: None,
+    )
+    lines = [json.loads(x) for x in (out / "frames.jsonl").read_text().splitlines()]
+    return lines, json.loads((out / "result.json").read_text())
+
+
+@needs_ffmpeg
+def test_live_drop_is_replayed_on_the_same_frame_and_reaches_result(tmp_path):
+    drop_at = 25  # 2.5 s: calibrated, tip over the eye, AIMING
+    log = _live_log(tmp_path / "frames.jsonl", 60, drop_at)
+    lines, result = _replay(tmp_path, events_from_frames_log(log))
+    assert lines[drop_at - 1]["state"] == "AIMING"
+    assert lines[drop_at]["events"] == [
+        {"kind": "DROP", "t_ms": lines[drop_at]["t_ms"], "p": None}
+    ]  # same frame, re-timed to the replay's clock
+    assert all(not x["events"] for k, x in enumerate(lines) if k != drop_at)
+    states = [x["state"] for x in lines]
+    assert states[drop_at] == "DROP"
+    assert "EYE_CLOSED" in states and states[-1] == "RESULT"
+    assert result["drop_count"] == 1 and result["eye"] == "left"
+
+
+@needs_ffmpeg
+def test_events_after_the_video_are_reported(tmp_path):
+    from isabet import pipeline
+
+    logged = []
+    video = write_video(tmp_path / "v.avi", n=3, size=(320, 240))
+    model = tmp_path / "m.task"
+    model.write_bytes(b"x")
+    pipeline.run_file(
+        video,
+        tmp_path / "o",
+        tracker=FakeTracker(),
+        model=model,
+        events_by_frame={1: [Event("DROP", 0)], 7: [Event("DROP", 0)]},
+        log=logged.append,
+    )
+    assert any("1 frame(s) with events after the last frame" in s for s in logged)
+
+
+@needs_ffmpeg
+def test_without_the_events_the_replay_stays_in_aiming(tmp_path):
+    # The bug: the key-press DROP was lost and the session never left AIMING.
+    lines, result = _replay(tmp_path, None)
+    assert lines[-1]["state"] == "AIMING" and result["drop_count"] == 0
+
+
+@needs_ffmpeg
+def test_d_key_in_the_window_adds_a_drop(tmp_path):
+    class PressD(FakeWindow):
+        def show(self, img):
+            super().show(img)
+            return ord("d") if len(self.shown) == 25 else -1
+
+    lines, result = _replay(tmp_path, None, window=PressD())
+    assert lines[25]["events"][0]["kind"] == "DROP"  # the frame after the key
+    assert lines[-1]["state"] == "RESULT" and result["drop_count"] == 1
+
+
+def test_cli_events_from(tmp_path, monkeypatch):
+    import contextlib
+
+    import isabet.perception.face
+    import isabet.pipeline
+
+    got = {}
+    monkeypatch.setattr(
+        isabet.perception.face,
+        "FaceLandmarkerVideo",
+        lambda _m: contextlib.nullcontext("tracker"),
+    )
+    monkeypatch.setattr(isabet.pipeline, "run_file", lambda *a, **kw: got.update(kw))
+    log = _live_log(tmp_path / "frames.jsonl", 4, drop_at=2)
+    argv = ["run", "--source", "file", "--video", "v.mp4", "--out-dir", str(tmp_path)]
+    assert main([*argv, "--events-from", str(log)]) == 0
+    assert got["events_by_frame"] == {2: [Event("DROP", 987654, None)]}
+    assert main([*argv, "--events-from", str(tmp_path / "none.jsonl")]) == 2
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text("not json\n")
+    assert main([*argv, "--events-from", str(bad)]) == 2

@@ -273,6 +273,24 @@ class Session:
         return out
 
 
+KEY_DROP = (ord("d"), 32)  # d or space in the replay window: a DROP, as live
+
+
+def events_from_frames_log(path: Path) -> dict[int, list[Event]]:
+    """{line index: events} from a run's frames.jsonl, for a replay of that
+    run's raw.mp4: frame k of raw.mp4 is line k of frames.jsonl (live mode;
+    not after dropped frames). Lines without events are left out."""
+    out: dict[int, list[Event]] = {}
+    with Path(path).open(encoding="utf-8") as f:
+        for k, text in enumerate(f):
+            if not text.strip():
+                continue
+            events = json.loads(text).get("events") or []
+            if events:
+                out[k] = [Event(e["kind"], int(e["t_ms"]), e.get("p")) for e in events]
+    return out
+
+
 class NowSpeaking:
     """Which alert sound is playing at a frame time: the last one started, for
     the length of its file (the alert manager's timing); a later one replaces
@@ -408,6 +426,7 @@ def run_file(
     rules_override: Mapping | None = None,
     window=None,
     realtime: bool = False,
+    events_by_frame: Mapping[int, Sequence[Event]] | None = None,
     log=print,
 ) -> dict:
     """Processes `video` into `out_dir`; returns the run.json content.
@@ -424,7 +443,12 @@ def run_file(
     the text of the alert being spoken, eye centres and the tip box (a demo
     replay). `window` (io.window.Window): also shown there; q stops.
     `realtime`: frames are held to their own times, so `audio` (e.g. the
-    speaker) is heard as it would be live.
+    speaker) is heard as it would be live. `events_by_frame` ({frame index:
+    events}, e.g. events_from_frames_log of the live run): given to Session
+    as extra_events on that frame, re-timed to it, so a DROP pressed live is
+    replayed (the live run had no event detector, so its logged events are
+    all such extra ones). In the window, d or space adds a DROP on the next
+    frame.
     """
     from isabet.record.meta import app_version, git_commit, now_iso
 
@@ -478,8 +502,16 @@ def run_file(
         processed = faces = 0
         try:
             with (out_dir / "frames.jsonl").open("w", encoding="utf-8") as fl:
+                key_drop = False
                 for frame in src.frames():
-                    out = session.process(frame)
+                    extra = [
+                        Event(e.kind, frame.t_ms, e.p)
+                        for e in (events_by_frame or {}).get(frame.idx, ())
+                    ]
+                    if key_drop:
+                        extra.append(Event("DROP", frame.t_ms))
+                        key_drop = False
+                    out = session.process(frame, extra)
                     m, pts = out.measures, out.points
                     if pacer is not None:
                         pacer.wait(frame.t_ms)
@@ -516,14 +548,24 @@ def run_file(
                         log(f"{processed} frames, {faces} with a face")
                     if max_frames is not None and processed >= max_frames:
                         break
-                    if window is not None and window.show(img) == ord("q"):
+                    key = window.show(img) if window is not None else -1
+                    if key == ord("q"):
                         log("stopped (q)")
                         break
+                    if key in KEY_DROP:
+                        key_drop = True
+                        log(f"t {frame.t_ms} ms: DROP (key)")
                 if pacer is not None and speaking.id is not None:
                     # let the last sound end before returning
                     pacer.wait(max(speaking.until_ms, frame.t_ms))
         finally:
             writer.close()
+    missed = sorted(k for k in (events_by_frame or {}) if k >= processed)
+    if missed:
+        log(
+            f"WARNING: {len(missed)} frame(s) with events after the last frame "
+            f"replayed (first: {missed[0]}); not given to the session"
+        )
     empty = np.zeros((0, lm.NUM_LANDMARKS, 3), np.float32)
     np.save(out_dir / "landmarks.npy", np.stack(all_points) if all_points else empty)
     to_h264(avi, mp4)

@@ -9,7 +9,7 @@ MODEL := $(ISABET_DATA)/models/face_landmarker.task
 MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
 MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
 
-.PHONY: setup model doctor fmt lint test check scenarios check-scenarios run-file t1-report marker-diag test-data audio android record live demo demo-replay install-phone phone-cam
+.PHONY: setup model doctor fmt lint test check scenarios check-scenarios run-file t1-report run-report marker-diag test-data audio android record live demo demo-replay install-phone phone-cam
 
 setup:
 > uv sync --project app --locked
@@ -52,6 +52,10 @@ run-file:
 
 t1-report:
 > $(RUN) python tools/t1_report.py $(DIR)
+
+# Summary of one run folder (file or live): stdout and $(RUN_DIR)/report.md.
+run-report:
+> $(RUN) python tools/run_report.py $(RUN_DIR)
 
 # Fake-marker diagnostics on a live run (raw video saved): RUN_DIR/check/.
 MARKER ?= red

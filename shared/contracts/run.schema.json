@@ -59,7 +59,7 @@
         "path": {
           "type": "string",
           "minLength": 1,
-          "description": "Input video path as given on the command line"
+          "description": "Input video path as given on the command line; live mode (--source camera): the camera device"
         },
         "width": {
           "type": "integer",
@@ -76,12 +76,12 @@
             "null"
           ],
           "exclusiveMinimum": 0,
-          "description": "Nominal frame rate from the container; null if it reports none. Not used for time unless timestamps.source is fps"
+          "description": "Nominal frame rate from the container (live: what the camera driver reports); null if it reports none. Not used for time unless timestamps.source is fps"
         },
         "frames_total": {
           "type": "integer",
           "minimum": 0,
-          "description": "Frames decoded from the file"
+          "description": "Frames decoded from the file (live: frames read from the camera)"
         },
         "rotation_applied": {
           "enum": [
@@ -103,9 +103,10 @@
           "enum": [
             "cli",
             "meta",
-            "unknown"
+            "unknown",
+            "camera"
           ],
-          "description": "cli: --mirrored; meta: mirrored in <name>.meta.json; unknown: neither (mirrored is null)"
+          "description": "cli: --mirrored; meta: mirrored in <name>.meta.json; unknown: neither (mirrored is null); camera: live camera, frames as the device delivers them (mirrored is false)"
         }
       },
       "required": [
@@ -163,9 +164,10 @@
           "enum": [
             "frames_csv",
             "container",
-            "fps"
+            "fps",
+            "camera"
           ],
-          "description": "frames_csv: <name>.frames.csv t_ns; container: the file's presentation timestamps; fps: frame index x 1000 / fps"
+          "description": "frames_csv: <name>.frames.csv t_ns; container: the file's presentation timestamps; fps: frame index x 1000 / fps; camera: live mode, monotonic clock right after each frame was grabbed"
         },
         "fixes": {
           "type": "integer",

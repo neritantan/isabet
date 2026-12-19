@@ -27,8 +27,13 @@ RUN_OUTPUTS = ("frames.jsonl", "landmarks.npy", "run.json")
 
 
 def _parser() -> argparse.ArgumentParser:
-    rules = load_rules()["head_pitch_deg"]
-    d = t1.Params(target_min_deg=rules["min"], target_max_deg=rules["max"])
+    all_rules = load_rules()
+    rules = all_rules["head_pitch_deg"]
+    d = t1.Params(
+        target_min_deg=rules["min"],
+        target_max_deg=rules["max"],
+        ear_closed_ratio=all_rules["ear"]["closed_ratio"],
+    )
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("dir", type=Path, help="folder with T1 recordings")
     ap.add_argument("--derived", type=Path, default=data_dir() / "derived" / "T1")
@@ -38,9 +43,12 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--ratio-max", type=float, default=d.ratio_max)
     ap.add_argument("--jump-max", type=float, default=d.jump_max)
     ap.add_argument("--jump-window-s", type=float, default=d.jump_window_s)
+    ap.add_argument("--ear-closed-ratio", type=float, default=d.ear_closed_ratio)
+    ap.add_argument("--blink-score-min", type=float, default=d.blink_score_min)
     ap.add_argument("--pass-ratio", type=float, default=d.pass_ratio)
     ap.add_argument("--target-min-deg", type=float, default=d.target_min_deg)
     ap.add_argument("--target-max-deg", type=float, default=d.target_max_deg)
+    ap.add_argument("--min-people", type=int, default=d.min_people)
     return ap
 
 
@@ -101,9 +109,12 @@ def main(argv: list[str] | None = None) -> int:
         ratio_max=a.ratio_max,
         jump_max=a.jump_max,
         jump_window_s=a.jump_window_s,
+        ear_closed_ratio=a.ear_closed_ratio,
+        blink_score_min=a.blink_score_min,
         pass_ratio=a.pass_ratio,
         target_min_deg=a.target_min_deg,
         target_max_deg=a.target_max_deg,
+        min_people=a.min_people,
     )
     if not a.dir.is_dir():
         print(f"t1-report: {a.dir} is not a folder", file=sys.stderr)
@@ -124,7 +135,8 @@ def main(argv: list[str] | None = None) -> int:
         lines, landmarks, run = load_run(out)
         rows = t1.mark(t1.frame_rows(lines, landmarks), p)
         t1.write_frame_csv(rows, out / "t1_frames.csv")
-        summaries.append(t1.summarize(rows, person, angle, p))
+        h = run.get("video", {}).get("height")
+        summaries.append(t1.summarize(rows, person, angle, p, image_h=h))
         runs.append(run)
     t1.write_summary_csv(summaries, a.derived / "t1_summary.csv")
     a.out_md.parent.mkdir(parents=True, exist_ok=True)

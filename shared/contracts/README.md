@@ -97,9 +97,22 @@ back before writing, so `mm_per_px` also converts tip-to-eye pixel distances.
 ### Focal length
 
 `f_source` in `run.json`: `meta` (`focal_px` from `<ID>.meta.json`, scaled to
-`video.width`), `cli` (`--focal-px`, a real measurement typed in by hand),
-`assumed` (`--assume-focal-px`, not a measurement: distances are unvalidated)
-or `none` (`f_px` and every `dist_mm` are null).
+the corrected frame as below), `cli` (`--focal-px`, a real measurement typed in
+by hand, for the corrected frame as it is), `assumed` (`--assume-focal-px`, not a
+measurement: distances are unvalidated) or `none` (`f_px` and every `dist_mm`
+are null).
+
+`focal_px_long_edge` in meta.json is the long edge (pixels) of the frame f was
+measured on. f does not change with rotation: a camera mode gives the same f for
+its portrait and landscape frames, and a frame resized by a factor k has f x k.
+So for the corrected frame `video.width` x `video.height`:
+
+    f_px = focal_px x max(width, height) / focal_px_long_edge
+
+e.g. f = 1371 measured on 1920 x 1080 is 1371 for a 1080 x 1920 portrait video
+and 914 for 1280 x 720. Scaling by the width instead would give the portrait
+video 1080 / 1920 of its f, and every distance 44% too short. Record it with
+`isabet record ... --focal-px <f> --focal-px-long-edge <px>`.
 
 `squint_score_l/_r`, `face_luma` and `face_width_px` were added after the first
 frames.jsonl files were written, so they are optional in the schema; the app

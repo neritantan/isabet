@@ -74,7 +74,7 @@ def build_meta(
     operator: str,
     device_model: str | None = None,
     focal_px: float | None = None,
-    focal_px_width: int | None = None,
+    focal_px_long_edge: int | None = None,
 ) -> dict:
     meta = {
         "schema_version": SCHEMA_VERSION,
@@ -101,8 +101,8 @@ def build_meta(
         meta["device_model"] = device_model
     if focal_px is not None:
         meta["focal_px"] = focal_px
-    if focal_px_width is not None:
-        meta["focal_px_width"] = focal_px_width
+    if focal_px_long_edge is not None:
+        meta["focal_px_long_edge"] = focal_px_long_edge
     return meta
 
 

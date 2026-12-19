@@ -39,38 +39,66 @@ class FakeTracker:
 def test_resolve_focal_cli_wins(tmp_path):
     video = tmp_path / "T1_P01_A30.mp4"
     (tmp_path / "T1_P01_A30.meta.json").write_text(
-        json.dumps({"focal_px": 1371, "focal_px_width": 1920})
+        json.dumps({"focal_px": 1371, "focal_px_long_edge": 1920})
     )
-    assert resolve_focal(1000.0, video, 1080) == Focal(1000.0, "cli")
+    assert resolve_focal(1000.0, video, 1080, 1920) == Focal(1000.0, "cli")
 
 
 def test_resolve_focal_from_meta_scaled(tmp_path):
     video = tmp_path / "T1_P01_A30.mp4"
     (tmp_path / "T1_P01_A30.meta.json").write_text(
-        json.dumps({"focal_px": 1371, "focal_px_width": 1920})
+        json.dumps({"focal_px": 1371, "focal_px_long_edge": 1920})
     )
-    f = resolve_focal(None, video, 960)
+    f = resolve_focal(None, video, 960, 540)  # landscape, half size
     assert f.source == "meta"
     assert f.f_px == pytest.approx(1371 * 960 / 1920)
 
 
+@pytest.mark.parametrize(
+    "size", [(1080, 1920), (1920, 1080)], ids=["portrait", "landscape"]
+)
+def test_resolve_focal_uses_the_long_edge(tmp_path, size):
+    # f measured on a 1920 x 1080 frame. A phone video of the same camera mode
+    # is 1080 x 1920 after rotation: same long edge, so the same f. Scaling
+    # by the width would give 1371 x 1080 / 1920 for the portrait video.
+    video = tmp_path / "v.mp4"
+    (tmp_path / "v.meta.json").write_text(
+        json.dumps({"focal_px": 1371, "focal_px_long_edge": 1920})
+    )
+    assert resolve_focal(None, video, *size) == Focal(1371.0, "meta")
+
+
+@pytest.mark.parametrize(
+    "size", [(720, 1280), (1280, 720)], ids=["portrait", "landscape"]
+)
+def test_resolve_focal_scales_by_the_long_edge(tmp_path, size):
+    video = tmp_path / "v.mp4"
+    (tmp_path / "v.meta.json").write_text(
+        json.dumps({"focal_px": 1360.7, "focal_px_long_edge": 1920})
+    )
+    f = resolve_focal(None, video, *size)
+    assert f.f_px == pytest.approx(1360.7 * 1280 / 1920)
+
+
 def test_resolve_focal_unknown(tmp_path):
     (tmp_path / "v.meta.json").write_text(json.dumps({"id": "x"}))
-    assert resolve_focal(None, tmp_path / "v.mp4", 1080) == Focal(None, "none")
+    assert resolve_focal(None, tmp_path / "v.mp4", 1080, 1920) == Focal(None, "none")
     with pytest.raises(ValueError):
-        resolve_focal(0.0, tmp_path / "v.mp4", 1080)
+        resolve_focal(0.0, tmp_path / "v.mp4", 1080, 1920)
 
 
 def test_resolve_focal_assumed(tmp_path):
     video = tmp_path / "v.mp4"
     (tmp_path / "v.meta.json").write_text(
-        json.dumps({"focal_px": 1371, "focal_px_width": 1920})
+        json.dumps({"focal_px": 1371, "focal_px_long_edge": 1920})
     )
-    assert resolve_focal(None, video, 1080, assumed_f_px=900) == Focal(900.0, "assumed")
+    assert resolve_focal(None, video, 1080, 1920, assumed_f_px=900) == Focal(
+        900.0, "assumed"
+    )
     with pytest.raises(ValueError):
-        resolve_focal(1000, video, 1080, assumed_f_px=900)
+        resolve_focal(1000, video, 1080, 1920, assumed_f_px=900)
     with pytest.raises(ValueError):
-        resolve_focal(None, video, 1080, assumed_f_px=-1)
+        resolve_focal(None, video, 1080, 1920, assumed_f_px=-1)
 
 
 def test_resolve_mirror(tmp_path):

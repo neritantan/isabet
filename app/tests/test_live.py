@@ -108,22 +108,29 @@ class FakeRecorder:
     """Stands in for RecordingWriter: keeps the frames it is given."""
 
     made: ClassVar[list[FakeRecorder]] = []
+    error_for: ClassVar[dict[str, str]] = {}  # stem name -> error at close
+    codec = "h264"
+    dropped = 0
 
     def __init__(self, stem, width, height, fps):
         self.stem, self.size, self.fps = stem, (width, height), fps
-        self.frames = []
+        self.path = stem.with_suffix(".mp4")
+        self.images = []
         self.closed = False
-        self.error = None
+        self.error = FakeRecorder.error_for.get(stem.name)
         FakeRecorder.made.append(self)
 
+    @property
+    def frames(self):
+        return len(self.images)
+
     def write(self, bgr):
-        self.frames.append(bgr)
+        self.images.append(bgr)
 
     def close(self):
         self.closed = True
-        return RecordingReport(
-            self.stem.with_suffix(".mp4"), len(self.frames), 0, len(self.frames) / 30, 0
-        )
+        n = len(self.images)
+        return RecordingReport(self.path, "h264", n, 0, n / 30, 1000, self.error)
 
 
 class FixedTip:
@@ -138,6 +145,12 @@ def model(tmp_path):
     p = tmp_path / "face_landmarker.task"
     p.write_bytes(b"not a real model")
     return p
+
+
+@pytest.fixture(autouse=True)
+def _fresh_recorders():
+    FakeRecorder.made.clear()
+    FakeRecorder.error_for.clear()
 
 
 def _run(tmp_path, model, camera=None, **kw):
@@ -216,31 +229,30 @@ def test_max_frames(tmp_path, model):
 
 
 def test_saves_raw_and_annotated_video_by_default(tmp_path, model):
-    FakeRecorder.made.clear()
     logs = []
     summary, out, lines = _run(tmp_path, model, FakeCamera(n=5), log=logs.append)
     raw, ann = FakeRecorder.made
     assert (raw.stem, ann.stem) == (out / "raw", out / "annotated")
     assert raw.size == (W, H) and ann.size == (540, 960)
-    assert len(raw.frames) == len(ann.frames) == len(lines) == 5
-    assert raw.frames[0].shape == (H, W, 3)  # as received, not scaled
+    assert raw.frames == ann.frames == len(lines) == 5
+    assert raw.images[0].shape == (H, W, 3)  # as received, not scaled
     assert raw.closed and ann.closed
     assert [r.frames for r in summary.videos] == [5, 5]
     assert any(x.startswith("saved raw.mp4: 5 frames") for x in logs)
 
 
 def test_no_save_video(tmp_path, model):
-    FakeRecorder.made.clear()
     summary, _out, _lines = _run(tmp_path, model, save_video=False)
     assert FakeRecorder.made == [] and summary.videos == []
 
 
 def test_annotated_video_is_the_window_image(tmp_path, model):
-    FakeRecorder.made.clear()
     window = FakeWindow()
     _run(tmp_path, model, FakeCamera(n=3), window=window)
     ann = FakeRecorder.made[1]
-    assert all(np.array_equal(a, b) for a, b in zip(ann.frames, window.images[:3]))
+    assert all(
+        np.array_equal(a, b) for a, b in zip(ann.images, window.images[:3], strict=True)
+    )
 
 
 def _frame_output():
@@ -270,6 +282,77 @@ def test_cli_no_save_video_flag():
     assert args.save_video is False
     args = build_parser().parse_args(["run", "--source", "camera"])
     assert args.save_video is True
+
+
+def test_run_json_lists_the_videos(tmp_path, model, schema_errors):
+    _summary, out, _lines = _run(tmp_path, model, FakeCamera(n=4))
+    run = json.loads((out / "run.json").read_text())
+    assert schema_errors("run", run) == []
+    assert run["videos"] == [
+        {"file": f, "codec": "h264", "frames": 4, "dropped": 0, "size_bytes": 1000,
+         "error": None}
+        for f in ("raw.mp4", "annotated.mp4")
+    ]  # fmt: skip
+    _s, out2, _l = _run(tmp_path / "b", model, save_video=False)
+    assert "videos" not in json.loads((out2 / "run.json").read_text())
+
+
+def test_encoder_error_is_reported_at_once(tmp_path, model, schema_errors):
+    FakeRecorder.error_for["raw"] = "OSError: ffmpeg exited with 1 while writing"
+    logs = []
+    _summary, out, _lines = _run(tmp_path, model, FakeCamera(n=4), log=logs.append)
+    run = json.loads((out / "run.json").read_text())
+    assert schema_errors("run", run) == []
+    assert run["videos"][0]["error"] == "OSError: ffmpeg exited with 1 while writing"
+    assert run["videos"][1]["error"] is None
+    assert any("ERROR: OSError: ffmpeg exited" in x for x in logs)
+    assert any(x.startswith("WARNING: raw.mp4 may be incomplete") for x in logs)
+
+
+class ExplodingCloseRecorder(FakeRecorder):
+    def close(self):
+        self.closed = True
+        raise RuntimeError("boom")
+
+
+def test_one_failing_close_does_not_stop_the_others(tmp_path, model):
+    made = []
+
+    def recorder(stem, *a):
+        cls = ExplodingCloseRecorder if stem.name == "raw" else FakeRecorder
+        made.append(cls(stem, *a))
+        return made[-1]
+
+    summary, out, _lines = _run(tmp_path, model, FakeCamera(n=3), recorder=recorder)
+    assert all(r.closed for r in made)
+    assert summary.videos[0].error == "RuntimeError: boom"
+    assert summary.videos[1].error is None and summary.videos[1].frames == 3
+    assert (out / "run.json").is_file()
+
+
+@pytest.mark.parametrize("how", ["error", "ctrl_c"])
+def test_writers_are_closed_when_the_run_breaks(tmp_path, model, how):
+    cam = (
+        FakeCamera(n=10, fail_at=4)
+        if how == "error"
+        else FakeCamera(n=10, interrupt_at=4)
+    )
+    summary, out, _lines = _run(tmp_path, model, cam)
+    assert [r.closed for r in FakeRecorder.made] == [True, True]
+    assert [v.frames for v in summary.videos] == [4, 4]
+    assert len(json.loads((out / "run.json").read_text())["videos"]) == 2
+
+
+def test_a_writer_that_cannot_start_is_an_error(tmp_path, model):
+    def recorder(stem, *a):
+        if stem.name == "annotated":
+            raise OSError("no space left")
+        return FakeRecorder(stem, *a)
+
+    summary, out, lines = _run(tmp_path, model, FakeCamera(n=3), recorder=recorder)
+    assert summary.stop_reason == "error" and "no space left" in summary.stop_detail
+    assert FakeRecorder.made[0].closed  # the raw writer already made is finished
+    assert (out / "run.json").is_file() and lines == []
 
 
 # --- why the run stopped ------------------------------------------------------------

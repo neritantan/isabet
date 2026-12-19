@@ -11,6 +11,7 @@ import queue
 import shutil
 import subprocess
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -79,11 +80,15 @@ H264_CRF = 23
 class _Backend(Protocol):
     def write(self, bgr: np.ndarray) -> None: ...
 
-    def close(self) -> None: ...
+    def close(self, timeout_s: float) -> None: ...
+
+    def abort(self) -> None: ...
 
 
 class _FfmpegH264:
     """Raw BGR frames piped to ffmpeg, encoded with libx264 into an .mp4."""
+
+    codec = "h264"
 
     def __init__(self, path: Path, width: int, height: int, fps: float) -> None:
         ffmpeg = shutil.which("ffmpeg")
@@ -105,33 +110,75 @@ class _FfmpegH264:
         )  # fmt: skip
 
     def write(self, bgr: np.ndarray) -> None:
+        if self._p.poll() is not None:
+            raise OSError(f"ffmpeg exited with {self._p.returncode} while writing")
         assert self._p.stdin is not None
         self._p.stdin.write(np.ascontiguousarray(bgr).tobytes())
 
-    def close(self) -> None:
-        if self._p.stdin is not None:
-            self._p.stdin.close()
-        if self._p.wait() != 0:
-            raise OSError(f"ffmpeg exited with {self._p.returncode}")
+    def close(self, timeout_s: float) -> None:
+        try:
+            if self._p.stdin is not None and not self._p.stdin.closed:
+                self._p.stdin.close()
+        except OSError:
+            pass  # ffmpeg already gone; its exit code says so below
+        try:
+            code = self._p.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            self.abort()
+            raise OSError(f"ffmpeg did not finish within {timeout_s:g} s; killed")
+        if code != 0:
+            raise OSError(f"ffmpeg exited with {code}")
+
+    def abort(self) -> None:
+        self._p.kill()
+        self._p.wait()
+
+
+class _Mjpg(MjpgWriter):
+    codec = "mjpg"
+
+    def close(self, timeout_s: float = 0) -> None:
+        super().close()
+
+    def abort(self) -> None:
+        super().close()
 
 
 @dataclass
 class RecordingReport:
     path: Path
+    codec: str  # "h264" or "mjpg"
     frames: int  # written to the file
-    dropped: int  # not written: the queue was full (the encoder fell behind)
+    dropped: int  # not written: the encoder fell behind, or after an error
     seconds: float  # frames / fps
     size_bytes: int
+    error: str | None = None  # the encoder failed: the file may be cut short
 
     @property
     def mb_per_min(self) -> float:
         return self.size_bytes / 1e6 / (self.seconds / 60) if self.seconds else 0.0
 
     def line(self) -> str:
-        return (
+        text = (
             f"{self.path.name}: {self.frames} frames, {self.dropped} dropped, "
             f"{self.size_bytes / 1e6:.1f} MB, {self.mb_per_min:.1f} MB/min"
         )
+        return text + (f"; ERROR: {self.error}" if self.error else "")
+
+    def entry(self) -> dict:
+        """run.json `videos` item (shared/contracts/run.schema.json)."""
+        return {
+            "file": self.path.name,
+            "codec": self.codec,
+            "frames": self.frames,
+            "dropped": self.dropped,
+            "size_bytes": self.size_bytes,
+            "error": self.error,
+        }
+
+
+def _describe(exc: BaseException) -> str:
+    return f"{type(exc).__name__}: {exc}"
 
 
 class RecordingWriter:
@@ -140,6 +187,11 @@ class RecordingWriter:
     the encoder. If the encoder falls `queue_frames` behind, a frame is dropped
     and counted instead of slowing the caller; frame k of the file is then no
     longer frames.jsonl line k, so the report says how many.
+
+    The thread is a daemon and close() waits at most `close_timeout_s` (the
+    encoder is killed after that), so a stuck encoder can neither keep the
+    process alive nor hang the end of a run. An encoder error (e.g. ffmpeg
+    died) ends the writing, and the report's `error` says so.
     """
 
     def __init__(
@@ -150,10 +202,12 @@ class RecordingWriter:
         fps: float,
         *,
         queue_frames: int = 30,
+        close_timeout_s: float = 10.0,
         backend: Callable[[Path, int, int, float], _Backend] | None = None,
     ) -> None:
         self.size = (width, height)
         self.fps = fps
+        self.close_timeout_s = close_timeout_s
         stem.parent.mkdir(parents=True, exist_ok=True)
         if backend is not None:
             self.path = stem.with_suffix(".mp4")
@@ -164,41 +218,76 @@ class RecordingWriter:
                 self._b = _FfmpegH264(self.path, width, height, fps)
             except OSError:
                 self.path = stem.with_suffix(".avi")
-                self._b = MjpgWriter(self.path, width, height, fps)
-        self.frames = self.dropped = 0
-        self.error: BaseException | None = None
+                self._b = _Mjpg(self.path, width, height, fps)
+        self.codec = getattr(self._b, "codec", "h264")
+        self.frames = 0
+        # dropped frames, counted apart per thread (no shared counter to race on)
+        self._dropped_caller = self._dropped_worker = 0
+        self.error: str | None = None
         self._q: queue.Queue[np.ndarray | None] = queue.Queue(maxsize=queue_frames)
-        self._t = threading.Thread(target=self._run, name=f"rec-{stem.name}")
+        self._t = threading.Thread(
+            target=self._run, name=f"rec-{stem.name}", daemon=True
+        )
         self._t.start()
 
     def _run(self) -> None:
         while (img := self._q.get()) is not None:
             if self.error is not None:
-                continue  # keep draining so put() never blocks
+                self._dropped_worker += 1  # keep draining so write() never blocks
+                continue
             try:
                 self._b.write(img)
                 self.frames += 1
             except (OSError, ValueError) as exc:
-                self.error = exc
+                self.error = self.error or _describe(exc)
+                self._dropped_worker += 1
 
     def write(self, bgr: np.ndarray) -> None:
         """Queues a frame (resized to the writer's size); never blocks."""
+        if self.error is not None:
+            self._dropped_caller += 1
+            return
         if (bgr.shape[1], bgr.shape[0]) != self.size:
             bgr = cv2.resize(bgr, self.size, interpolation=cv2.INTER_AREA)
         try:
             self._q.put_nowait(bgr)
         except queue.Full:
-            self.dropped += 1
+            self._dropped_caller += 1
+
+    @property
+    def dropped(self) -> int:
+        return self._dropped_caller + self._dropped_worker
 
     def close(self) -> RecordingReport:
-        """Waits for the queue to empty and the file to be finished."""
-        self._q.put(None)
-        self._t.join()
+        """Finishes the file: waits for the queue, at most close_timeout_s."""
+        end = time.monotonic() + self.close_timeout_s
         try:
-            self._b.close()
-        except OSError as exc:
-            self.error = self.error or exc
+            self._q.put(None, timeout=self.close_timeout_s)
+        except queue.Full:
+            pass
+        self._t.join(timeout=max(0.0, end - time.monotonic()))
+        if self._t.is_alive():
+            self.error = self.error or (
+                f"encoder did not finish within {self.close_timeout_s:g} s; stopped"
+            )
+            self._b.abort()  # the stuck write fails; the thread drains and counts
+            try:
+                self._q.put_nowait(None)
+            except queue.Full:
+                pass
+            self._t.join(timeout=1.0)
+        else:
+            try:
+                self._b.close(max(0.1, end - time.monotonic()))
+            except OSError as exc:
+                self.error = self.error or _describe(exc)
         size = self.path.stat().st_size if self.path.exists() else 0
         return RecordingReport(
-            self.path, self.frames, self.dropped, self.frames / self.fps, size
+            self.path,
+            self.codec,
+            self.frames,
+            self.dropped,
+            self.frames / self.fps,
+            size,
+            self.error,
         )

@@ -313,13 +313,6 @@ def run_live(
     summary = LiveSummary(out_dir)
     writers: list[RecordingWriter] = []
     raw_w = ann_w = None
-    if save_video:
-        rec_fps = info.fps_reported or 30.0
-        ann_h = round(info.height * DISPLAY_WIDTH / info.width)
-        raw_w = recorder(out_dir / "raw", info.width, info.height, rec_fps)
-        writers.append(raw_w)
-        ann_w = recorder(out_dir / "annotated", DISPLAY_WIDTH, ann_h, rec_fps)
-        writers.append(ann_w)
     session = new_session()
     meter = FpsMeter()
     drop_pending = False
@@ -328,6 +321,13 @@ def run_live(
     last_img = None
     try:
         with (out_dir / "frames.jsonl").open("w", encoding="utf-8") as fl:
+            if save_video:  # in the try: a writer that cannot start is an error
+                rec_fps = info.fps_reported or 30.0
+                ann_h = round(info.height * DISPLAY_WIDTH / info.width)
+                raw_w = recorder(out_dir / "raw", info.width, info.height, rec_fps)
+                writers.append(raw_w)
+                ann_w = recorder(out_dir / "annotated", DISPLAY_WIDTH, ann_h, rec_fps)
+                writers.append(ann_w)
             for frame in camera.frames():
                 t = frame.t_ms
                 if last_t is not None and t <= last_t:
@@ -389,11 +389,7 @@ def run_live(
     finally:
         camera.close()
         audio.stop()
-        for w in writers:
-            report = w.close()
-            summary.videos.append(report)
-            err = f" (error: {w.error})" if w.error else ""
-            log(f"saved {report.line()}{err}")
+        _close_writers(writers, summary, log)
     log(
         f"stopped: {summary.stop_reason}"
         + (f" ({summary.stop_detail})" if summary.stop_detail else "")
@@ -429,6 +425,8 @@ def run_live(
         faces_found=summary.faces,
     )
     run["stop"] = {"reason": summary.stop_reason, "detail": summary.stop_detail}
+    if save_video:
+        run["videos"] = [v.entry() for v in summary.videos]
     _write_json(out_dir / "run.json", run)
     _write_json(out_dir / "result.json", result_of(session))
     log(
@@ -437,6 +435,25 @@ def run_live(
         f"states {' -> '.join(summary.states)} -> {out_dir}"
     )
     return summary
+
+
+def _close_writers(
+    writers: list[RecordingWriter], summary: LiveSummary, log: Callable[[str], None]
+) -> None:
+    """Finishes every video (each close is bounded); a failure is reported, and
+    one writer failing does not keep the others from finishing."""
+    for w in writers:
+        try:
+            report = w.close()
+        except Exception as exc:  # noqa: BLE001 - finish the others, report it
+            report = RecordingReport(
+                w.path, w.codec, w.frames, w.dropped, w.frames / w.fps, 0,
+                f"{type(exc).__name__}: {exc}",
+            )  # fmt: skip
+        summary.videos.append(report)
+        log(f"saved {report.line()}")
+        if report.error:
+            log(f"WARNING: {report.path.name} may be incomplete: {report.error}")
 
 
 def _hold(window: LiveWindow, img: np.ndarray, seconds: float) -> None:

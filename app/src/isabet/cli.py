@@ -74,7 +74,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return cmd_live(args)
     missing = []
     kind = args.tip_model.split(":")[0] if args.tip_model else None
-    if kind not in (None, "scripted", "fake-marker"):
+    if kind not in (None, "scripted", "fake-marker", "log"):
         missing.append(f"--tip-model {args.tip_model.split(':')[0]}")
     if missing:
         print(f"isabet run: {', '.join(missing)} not implemented yet", file=sys.stderr)
@@ -111,6 +111,15 @@ def cmd_run(args: argparse.Namespace) -> int:
             "tip_detector": FakeMarker(settings),
             "names": {"tip_detector": "fake-marker"},
         }
+    elif kind == "log":
+        from isabet.infer.log_tip import log_tip_model
+
+        try:
+            tip = log_tip_model(Path(args.tip_model.removeprefix("log:")))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"isabet run: --tip-model {args.tip_model}: {exc}", file=sys.stderr)
+            return 2
+        models = {"tip_detector": tip, "names": {"tip_detector": tip.name}}
     elif kind == "scripted":
         from isabet.events.scripted import ScriptedEventDetector
         from isabet.infer.scripted import ScriptedModels
@@ -233,7 +242,9 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         "--tip-model",
         help="scripted:<scenario.json> (tip, p_drop and events replayed by frame "
         "index) | fake-marker[:<settings.json>] (coloured sticker at the tip; no "
-        "drop model or events) ; onnx:<path> not implemented yet. "
+        "drop model or events) | log:<frames.jsonl> (file mode: the tips a live "
+        "run logged, on the same frames of its raw video) ; onnx:<path> not "
+        "implemented yet. "
         "Left out: no tip model, the session stays in SETUP",
     )
     run.add_argument(

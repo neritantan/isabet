@@ -100,3 +100,66 @@ back before writing, so `mm_per_px` also converts tip-to-eye pixel distances.
 `video.width`), `cli` (`--focal-px`, a real measurement typed in by hand),
 `assumed` (`--assume-focal-px`, not a measurement: distances are unvalidated)
 or `none` (`f_px` and every `dist_mm` are null).
+
+`squint_score_l/_r` and `face_luma` were added after the first frames.jsonl files
+were written, so they are optional in the schema; the app always writes them.
+
+## Guidance (state machine and alerts)
+
+### Alert timing
+
+Every alert in `alerts.json` has a `trigger`: when it is raised, in terms of
+states, frames.jsonl fields and rules.json keys. `cooldown_s` and
+`min_persist_ms` are optional; precedence:
+
+1. the alert's own `cooldown_s` / `min_persist_ms`, if present;
+2. else rules.json `alerts.default_cooldown_s` / `alerts.default_min_persist_ms`.
+
+Only one sound plays at a time. A due alert with priority >=
+`alerts.preempt_min_priority` interrupts the one playing; any other waits. Among
+alerts due at once the higher priority plays first; equal priorities keep
+catalogue order (earlier in `alerts.json` first).
+
+### Event kinds
+
+`events[].kind` in frames.jsonl and scenarios, from the event detector:
+
+| Kind | Meaning |
+| --- | --- |
+| `SQUEEZE` | The bottle is squeezed (AIMING -> DROP) |
+| `DROP` | A drop was released (AIMING -> DROP); `p`: probability it entered the eye, if known |
+| `TIP_CONTACT` | The bottle tip touched the eye or eyelid (result.json `tip_contact`) |
+
+### Calibration and the pitch baseline
+
+CALIBRATION (`rules.calibration.duration_s` of face-visible time) measures the
+person's baselines:
+
+- `pitch_baseline_deg`: median `pitch_deg` at the start of CALIBRATION, while the
+  person looks straight at the camera.
+- open-eye EAR and `iris_px`.
+
+`rules.head_pitch_deg` is **relative to the pitch baseline**: SETUP compares
+`pitch_deg - pitch_baseline_deg` with `head_pitch_deg.min` / `.max`
+(`TILT_HEAD_BACK`, `HEAD_TILTED_TOO_FAR`). `pitch_deg` in frames.jsonl stays the
+raw value from MediaPipe.
+
+Why: MediaPipe's pitch is relative to the camera, not to gravity. In T1 (P01,
+docs/feasibility/T1.md) raw pitch minus the inclinometer angle was a constant
+about -17° (-16 to -18°) at every angle from 0° to 60°. The camera was at eye level, so the
+possible causes are MediaPipe's zero point or the way the angle label was
+measured. The relative pitch (calibration baseline) removes this offset
+whatever its cause.
+
+### Left, right and mirroring
+
+When `video.mirrored` is null (run.json) or `mirrored` is null (scenario), left
+and right are unknown. Every eye-dependent output is then `"unknown"`: result.json
+`eye` is `"unknown"`, never a guess. The same applies when the treated eye
+could not be found.
+
+### Session settings
+
+`second_drug_enabled` (result.json, scenario) is a user setting, not a rule: wait
+`timers_s.second_drug_wait` for a second drug after a "yes" result. On the PC it
+comes from `isabet run --second-drug`; default false.

@@ -16,8 +16,10 @@
     "eye": {
       "enum": [
         "left",
-        "right"
-      ]
+        "right",
+        "unknown"
+      ],
+      "description": "The treated eye, the person's anatomical side. unknown when run.json video.mirrored is null (left/right cannot be told apart) or the eye could not be found; never guessed"
     },
     "entered_eye": {
       "type": "object",
@@ -62,6 +64,10 @@
       "minimum": 0,
       "description": "null: could not be measured"
     },
+    "second_drug_enabled": {
+      "type": "boolean",
+      "description": "User setting for this session (not a rule): wait for a second drug after a yes result. PC: isabet run --second-drug, default false"
+    },
     "app_version": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$"
@@ -89,6 +95,7 @@
     "tip_contact",
     "drop_count",
     "eye_closed_s",
+    "second_drug_enabled",
     "app_version",
     "rules_version",
     "models"

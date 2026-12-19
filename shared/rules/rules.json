@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "rules_version": "0.2.0",
+  "rules_version": "0.3.0",
   "language": "tr",
   "timers_s": {
     "close_eye": 120,
@@ -16,7 +16,8 @@
   "alerts": {
     "max_latency_ms": 500,
     "default_cooldown_s": 4,
-    "default_min_persist_ms": 300
+    "default_min_persist_ms": 300,
+    "preempt_min_priority": 80
   },
   "ear": {
     "closed_ratio": 0.6
@@ -30,7 +31,25 @@
     "max": 600
   },
   "aim": {
-    "tip_over_eye_tolerance_mm": 5
+    "tip_over_eye_tolerance_mm": 5,
+    "tip_too_close_mm": 10
+  },
+  "calibration": {
+    "duration_s": 12
+  },
+  "face_lost": {
+    "tolerance_ms": 1000
+  },
+  "light": {
+    "min_luma": 50
+  },
+  "squeeze": {
+    "squint_score_min": 0.5
+  },
+  "drop": {
+    "window_ms": 1000,
+    "p_yes_min": 0.7,
+    "p_no_max": 0.3
   },
   "safety": {
     "redrop_prompt_enabled": false

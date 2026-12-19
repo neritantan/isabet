@@ -30,6 +30,14 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
         help="requested fps; the real one is measured",
     )
     p.add_argument(
+        "--rotate",
+        type=int,
+        choices=(0, 90, 180, 270),
+        default=0,
+        help="rotate camera frames clockwise by this many degrees before writing,"
+        " so the recording is upright (e.g. 270 for the phone camera in fast mode)",
+    )
+    p.add_argument(
         "--duration", type=float, help="stop after this many seconds of recording"
     )
     p.add_argument(
@@ -73,6 +81,9 @@ def cmd_record(args: argparse.Namespace) -> int:
     if (args.focal_px is None) != (args.focal_px_long_edge is None):
         print("--focal-px and --focal-px-long-edge go together")
         return 2
+    if args.rotate and args.import_video is not None:
+        print("--rotate is for camera recordings; imports use the video's rotation")
+        return 2
     if args.mirrored is not None and args.import_video is None:
         print("--mirrored goes with --import; camera recordings are never mirrored")
         return 2
@@ -107,6 +118,9 @@ def cmd_record(args: argparse.Namespace) -> int:
         focal_px=args.focal_px,
         focal_px_long_edge=args.focal_px_long_edge,
         queue_frames=args.queue_frames,
+        rotate=args.rotate,
     )
-    settings = CameraSettings(args.device, args.width, args.height, args.fps)
+    settings = CameraSettings(
+        args.device, args.width, args.height, args.fps, rotate=args.rotate
+    )
     return record_camera(opts, lambda: CameraSource(settings))

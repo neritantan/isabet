@@ -254,12 +254,19 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "description": "DONT_SQUEEZE_EYE threshold = the person's squint baseline + this. The baseline is the 90th percentile (linear interpolation) of each eye's squint_score over the calibration part (a) frames that enter the pitch baseline (eyes open, looking straight). [Estimate]"
+          "description": "DONT_SQUEEZE_EYE threshold = the person's squint baseline + this, capped at max_threshold. The baseline is the 90th percentile (linear interpolation) of each eye's squint_score over the calibration part (a) frames that enter the pitch baseline (eyes open, looking straight). [Estimate]"
+        },
+        "max_threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "Cap on the personal DONT_SQUEEZE_EYE threshold: min(p90 + margin, this). Without it a person whose relaxed eye scores a p90 of 0.85 would get a threshold of 1.05, above any squint_score, and never hear the alert. [Estimate]"
         }
       },
       "required": [
         "squint_score_min",
-        "margin"
+        "margin",
+        "max_threshold"
       ],
       "additionalProperties": false
     },

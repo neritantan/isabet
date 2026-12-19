@@ -28,7 +28,7 @@ def first(out, state):
 
 
 def test_there_are_scenarios():
-    assert len(FILES) >= 13
+    assert len(FILES) >= 14
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -174,3 +174,13 @@ def test_squint_baseline_squeeze():
     assert squeeze
     first_high = next(f["t_ms"] for f in sc["frames"] if f.get("squint_score_l") == 0.7)
     assert min(squeeze) >= first_high  # 0.55 alone never raised it
+
+
+def test_squint_high_baseline_capped():
+    sc = load(FOLDER / "squint_high_baseline_capped.json")
+    o = sc["expected"]
+    squeeze = [a["t_ms"] for a in o["alerts"] if a["id"] == "DONT_SQUEEZE_EYE"]
+    first_high = next(
+        f["t_ms"] for f in sc["frames"] if f.get("squint_score_l") == 0.95
+    )
+    assert squeeze and min(squeeze) >= first_high  # 0.88 stays under the cap

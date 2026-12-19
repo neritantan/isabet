@@ -29,6 +29,7 @@ import numpy as np
 
 from isabet.contracts import Event, Frame, TipDetector
 from isabet.guidance.alerts import Started
+from isabet.guidance.rules import load_rules_override
 from isabet.io.video_file import VideoInfo
 from isabet.measures import landmarks as lm
 from isabet.paths import data_dir, load_rules
@@ -228,6 +229,8 @@ def run_live(
     second_drug_enabled: bool = False,
     rotation_applied: int = 0,
     max_frames: int | None = None,
+    rules: Mapping | None = None,
+    rules_override: Mapping | None = None,
     log: Callable[[str], None] = print,
 ) -> LiveSummary:
     """Runs until q, Ctrl+C, the camera stops or `max_frames`; writes the files.
@@ -238,7 +241,7 @@ def run_live(
     from isabet.record.meta import app_version, git_commit, now_iso
 
     audio = audio or SilentAudio()
-    rules = load_rules()
+    rules = rules if rules is not None else load_rules()
     out_dir.mkdir(parents=True, exist_ok=True)
     started_at = now_iso()
     info = camera.open()
@@ -348,6 +351,7 @@ def run_live(
         rules_version=rules["rules_version"],
         frames_processed=summary.frames,
         faces_found=summary.faces,
+        rules_override=rules_override,
     )
     _write_json(out_dir / "run.json", run)
     _write_json(out_dir / "result.json", result_of(session))
@@ -393,6 +397,11 @@ def cmd_live(args: argparse.Namespace) -> int:
     except (OSError, ValueError, TypeError) as exc:
         print(f"isabet run: {exc}", file=sys.stderr)
         return 2
+    try:
+        rules, rules_override = load_rules_override(args.rules_override)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"isabet run: --rules-override: {exc}", file=sys.stderr)
+        return 2
     if args.focal_px is not None:
         focal = Focal(args.focal_px, "cli")
     elif args.assume_focal_px is not None:
@@ -432,5 +441,7 @@ def cmd_live(args: argparse.Namespace) -> int:
             audio=audio,
             window=window,
             second_drug_enabled=args.second_drug,
+            rules=rules,
+            rules_override=rules_override,
         )
     return 0

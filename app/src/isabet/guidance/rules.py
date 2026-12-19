@@ -69,3 +69,51 @@ def merge_overrides(base: Mapping, overrides: Mapping | None) -> dict:
         else:
             out[key] = value
     return out
+
+
+# ---- --rules-override (isabet run, file and live) ----
+
+FIXED_KEYS = ("schema_version", "rules_version")  # identify rules.json itself
+
+
+def rules_errors(rules: Mapping) -> list[str]:
+    """rules.schema.json errors, as "path: message"."""
+    from jsonschema import Draft202012Validator
+
+    from isabet.paths import SHARED, load_json
+
+    v = Draft202012Validator(load_json(SHARED / "contracts" / "rules.schema.json"))
+    return sorted(
+        f"{'.'.join(str(p) for p in e.absolute_path) or '(top)'}: {e.message}"
+        for e in v.iter_errors(rules)
+    )
+
+
+def with_override(base: Mapping, values: Mapping) -> dict:
+    """rules.json with an override (same nested structure) applied and
+    checked against rules.schema.json; ValueError if the result is not valid
+    (unknown keys, wrong types or ranges, the safety flag, ...)."""
+    if not isinstance(values, Mapping):
+        raise TypeError("a rules override must be a JSON object")
+    fixed = [k for k in FIXED_KEYS if k in values]
+    if fixed:
+        raise ValueError(f"cannot be overridden: {', '.join(fixed)}")
+    rules = merge_overrides(base, values)
+    errors = rules_errors(rules)
+    if errors:
+        raise ValueError("; ".join(errors))
+    return rules
+
+
+def load_rules_override(path: str | None) -> tuple[dict, dict | None]:
+    """(rules, run.json rules_override) for `isabet run --rules-override`.
+    Without a path: rules.json as it is and None."""
+    from pathlib import Path
+
+    from isabet.paths import load_json, load_rules
+
+    if path is None:
+        return load_rules(), None
+    values = load_json(Path(path))
+    rules = with_override(load_rules(), values)
+    return rules, {"path": str(path), "values": values}

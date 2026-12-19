@@ -20,6 +20,7 @@ from typing import Protocol
 import cv2
 import numpy as np
 
+from isabet.io.camera import CameraInfo
 from isabet.paths import load_rules
 from isabet.record import meta as meta_mod
 from isabet.record.ids import output_dir
@@ -164,6 +165,7 @@ class RecordOptions:
     focal_px: float | None
     focal_px_long_edge: int | None
     queue_frames: int
+    rotate: int = 0  # clockwise degrees, applied by the camera source
 
 
 def has_display() -> bool:
@@ -210,6 +212,29 @@ def finalize(
     return timing
 
 
+def camera_report(info: CameraInfo, opts: RecordOptions) -> str:
+    """What the camera agreed to, the pixel format in use and the rotation."""
+    lines = [
+        (
+            f"camera {opts.device}: driver reports {info.device_width}x"
+            f"{info.device_height} {info.fps_reported:g} fps (requested {opts.width}x"
+            f"{opts.height} {info.fourcc_requested} {opts.fps:g} fps)"
+        ),
+    ]
+    if info.fourcc_fallback:
+        lines.append(
+            f"format used: {info.fourcc or 'unknown'} "
+            f"({info.fourcc_requested} not offered; the device's native format)"
+        )
+    else:
+        lines.append(f"format used: {info.fourcc}")
+    if info.rotate:
+        lines.append(
+            f"frames rotated {info.rotate} deg clockwise -> {info.width}x{info.height}"
+        )
+    return "\n".join(lines)
+
+
 def record_camera(opts: RecordOptions, source_factory: Callable[[], object]) -> int:
     """Interactive (preview) or headless camera recording. Returns an exit code."""
     out = output_dir(opts.rec_id)
@@ -221,13 +246,7 @@ def record_camera(opts: RecordOptions, source_factory: Callable[[], object]) -> 
 
     cam = source_factory()
     info = cam.open()
-    print(
-        f"camera {opts.device}: driver reports {info.width}x{info.height} "
-        f"{info.fourcc} {info.fps_reported:g} fps "
-        f"(requested {opts.width}x{opts.height} MJPG {opts.fps:g} fps)"
-    )
-    if info.fourcc != "MJPG":
-        print("WARNING: camera did not accept MJPG; high fps at 1080p is unlikely")
+    print(camera_report(info, opts))
 
     recorder: Recorder | None = None
     started_at = ""

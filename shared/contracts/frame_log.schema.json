@@ -125,6 +125,33 @@
       "maximum": 1,
       "description": "Blink blendshape score of the person's right eye, 0 open to 1 closed"
     },
+    "squint_score_l": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Squint blendshape score of the person's left eye, 0 relaxed to 1 squeezed (MediaPipe eyeSquintLeft/eyeSquintRight, mapped to the anatomical side). Optional: older lines lack it"
+    },
+    "squint_score_r": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Squint blendshape score of the person's right eye. Optional: older lines lack it"
+    },
+    "face_luma": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 255,
+      "description": "Mean luma (BT.601 Y, 0..255) of the face region in the corrected frame; null without a face. Optional: older lines lack it"
+    },
     "tip": {
       "oneOf": [
         {
@@ -309,6 +336,15 @@
             "type": "null"
           },
           "blink_score_r": {
+            "type": "null"
+          },
+          "squint_score_l": {
+            "type": "null"
+          },
+          "squint_score_r": {
+            "type": "null"
+          },
+          "face_luma": {
             "type": "null"
           }
         }

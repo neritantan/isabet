@@ -66,13 +66,16 @@ class FrameMeasures:
     eye_r: Point | None = None  # right iris centre, landmark 468
     blink_score_l: float | None = None  # blink blendshape score, 0 open .. 1 closed
     blink_score_r: float | None = None
+    squint_score_l: float | None = None  # squint blendshape score, 0 .. 1 squeezed
+    squint_score_r: float | None = None
+    face_luma: float | None = None  # mean luma of the face region, 0..255
 
 
 @dataclass(frozen=True)
 class Event:
     """An event produced by the event detector; one item of the "events" array in frames.jsonl."""
 
-    kind: str  # UPPER_SNAKE_CASE, e.g. "DROP"
+    kind: str  # UPPER_SNAKE_CASE: SQUEEZE, DROP or TIP_CONTACT (contracts README)
     t_ms: int
     p: float | None = None  # probability of the event; None if unknown
 

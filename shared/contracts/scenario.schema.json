@@ -36,6 +36,11 @@
       "default": false,
       "description": "As run.json video.mirrored; null (unknown) means left/right are unknown and the expected result eye is unknown. false if absent"
     },
+    "sound_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Length every alert sound is taken to have in this scenario, so the expected alert times do not depend on the audio files (they change when the voice is re-recorded). Absent: the lengths of shared/audio/<language>/*.wav"
+    },
     "rules_overrides": {
       "type": "object",
       "description": "Fields to override in rules.json (same nested structure)"

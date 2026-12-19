@@ -157,7 +157,7 @@
         "tip_too_close_mm": {
           "type": "number",
           "minimum": 0,
-          "description": "TIP_TOO_CLOSE when the vertical gap between tip and eye centre (eye.y - tip.y) x mm_per_px is below this"
+          "description": "TIP_TOO_CLOSE when the vertical gap between tip and eye centre (eye.y - tip.y) x mm_per_px is below this; a negative gap (tip below the eye centre) is always too close. [Estimate] 2D approximation: tip and eye may be at different depths; validated on T3 recordings"
         }
       },
       "required": [

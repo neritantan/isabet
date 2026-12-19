@@ -1,5 +1,6 @@
-// :core is pure Kotlin/JVM: the measures, state machine and alert manager
-// (docs/plan.md WP7), tested against shared/ without a phone.
+// :core is pure Kotlin/JVM: the guidance logic (state machine, alert manager,
+// aiming geometry), a port of app/src/isabet/guidance and measures/aim, scale
+// (docs/plan.md WP7). Tested against shared/ scenarios without a phone.
 plugins {
     alias(libs.plugins.kotlin.jvm)
 }
@@ -8,7 +9,21 @@ kotlin {
     jvmToolchain(21)
 }
 
+// rules.json and alerts.json come straight from the repo's shared/ folder (one
+// source, no copy): they are packed as classpath resources rules/... and
+// alerts/..., so the app gets them inside the :core jar.
+sourceSets {
+    main {
+        resources {
+            srcDir(rootProject.projectDir.resolve("../shared"))
+            include("rules/*.json", "alerts/alerts.json")
+        }
+    }
+}
+
 dependencies {
+    // Only the JSON tree (Json.parseToJsonElement): no compiler plugin needed.
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.launcher)
@@ -18,4 +33,5 @@ tasks.test {
     useJUnitPlatform()
     // The repo's shared/ folder (contracts, rules, alerts, scenarios).
     systemProperty("isabet.shared", rootProject.projectDir.resolve("../shared").canonicalPath)
+    inputs.dir(rootProject.projectDir.resolve("../shared/fixtures/scenarios"))
 }

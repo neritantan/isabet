@@ -130,6 +130,27 @@ catalogue order (earlier in `alerts.json` first).
 | `DROP` | A drop was released (AIMING -> DROP); `p`: probability it entered the eye, if known |
 | `TIP_CONTACT` | The bottle tip touched the eye or eyelid (result.json `tip_contact`) |
 
+### Calibration and the pitch baseline
+
+CALIBRATION (`rules.calibration.duration_s` of face-visible time) measures the
+person's baselines:
+
+- `pitch_baseline_deg`: median `pitch_deg` at the start of CALIBRATION, while the
+  person looks straight at the camera.
+- open-eye EAR and `iris_px`.
+
+`rules.head_pitch_deg` is **relative to the pitch baseline**: SETUP compares
+`pitch_deg - pitch_baseline_deg` with `head_pitch_deg.min` / `.max`
+(`TILT_HEAD_BACK`, `HEAD_TILTED_TOO_FAR`). `pitch_deg` in frames.jsonl stays the
+raw value from MediaPipe.
+
+Why: MediaPipe's pitch is relative to the camera, not to gravity. In T1 (P01,
+docs/feasibility/T1.md) raw pitch minus the inclinometer angle was a constant
+about -17° (-16 to -18°) at every angle from 0° to 60°. The camera was at eye level, so the
+possible causes are MediaPipe's zero point or the way the angle label was
+measured. The relative pitch (calibration baseline) removes this offset
+whatever its cause.
+
 ### Left, right and mirroring
 
 When `video.mirrored` is null (run.json) or `mirrored` is null (scenario), left

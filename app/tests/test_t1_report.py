@@ -107,6 +107,86 @@ def test_jump_window_is_a_parameter():
     assert [r["jump"] for r in long[10:]] == [True, True, True]
 
 
+def _with_eyes(rows, ears=None, scores=None):
+    """Sets ear_l/_r (both eyes) and blink_score_l/_r per row; default open eyes."""
+    for k, r in enumerate(rows):
+        e = 0.3 if ears is None else ears[k]
+        b = 0.1 if scores is None else scores[k]
+        r.update(ear_l=e, ear_r=e, blink_score_l=b, blink_score_r=b)
+    return rows
+
+
+def test_blink_by_low_ear_is_not_a_jump():
+    # Lid closes for 3 frames: EAR 0.1 < 0.6 x 0.3 and the iris shrinks 30%.
+    values = [12.0] * 20 + [8.4] * 3 + [12.0] * 5
+    ears = [0.3] * 20 + [0.1] * 3 + [0.3] * 5
+    m = t1.mark(_with_eyes(_series(values), ears=ears), P)
+    assert [r["blink"] for r in m] == [False] * 20 + [True] * 3 + [False] * 5
+    assert not any(r["jump"] for r in m)
+    # Without the EAR values the same dip is a jump.
+    assert any(r["jump"] for r in t1.mark(_series(values), P))
+
+
+def test_blink_by_score_is_not_a_jump():
+    values = [12.0] * 20 + [9.0] * 2 + [12.0] * 5
+    scores = [0.1] * 20 + [0.8] * 2 + [0.1] * 5
+    m = t1.mark(_with_eyes(_series(values), scores=scores), P)
+    assert [r["blink"] for r in m][19:23] == [False, True, True, False]
+    assert not any(r["jump"] for r in m)
+    high = t1.mark(
+        _with_eyes(_series(values), scores=scores), t1.Params(blink_score_min=0.9)
+    )
+    assert not any(r["blink"] for r in high) and any(r["jump"] for r in high)
+
+
+def test_blink_frames_do_not_enter_the_window_median():
+    # A long blink (iris 8.4) would pull the median down so the reopened eye
+    # looked like a jump; blink frames are kept out of the window.
+    # A 0.2 s window holds only blink frames when the eye reopens.
+    short = t1.Params(jump_window_s=0.2)
+    values = [12.0] * 20 + [8.4] * 8 + [12.0] * 3
+    ears = [0.3] * 20 + [0.1] * 8 + [0.3] * 3
+    m = t1.mark(_with_eyes(_series(values), ears=ears), short)
+    assert not any(r["jump"] for r in m)
+    # If the blink frames entered the window, the reopened eye would be a jump.
+    m = t1.mark(_series(values), short)
+    assert m[28]["jump"] is True
+
+
+def test_one_closed_eye_is_a_blink():
+    rows = _with_eyes(_series([12.0] * 10))
+    rows[5]["ear_r"] = 0.05
+    assert [r["blink"] for r in t1.mark(rows, P)].count(True) == 1
+
+
+def test_summarize_counts_blinks_and_eye_height():
+    values = [12.0] * 20 + [8.4] * 3
+    rows = _with_eyes(_series(values), ears=[0.3] * 20 + [0.1] * 3)
+    for r in rows:
+        r["eye_y"] = 480.0
+    s = t1.summarize(t1.mark(rows, P), "P01", 30, P, image_h=960)
+    assert s["blinks"] == 3 and s["jumps"] == 0
+    assert s["eye_y_ratio"] == pytest.approx(0.5)
+    assert t1.summarize(t1.mark(rows, P), "P01", 30, P)["eye_y_ratio"] is None
+
+
+def test_pitch_offset_section():
+    sums = [
+        t1.summarize(
+            t1.mark([row(i, pitch=a - 18 + d) for i in range(10)], P), "P01", a, P
+        )
+        for a, d in ((0, 1.0), (30, -1.0), (60, 0.0))
+    ]
+    off = t1.pitch_offset(sums)
+    assert off["mean"] == pytest.approx(-18.0)
+    assert (off["min"], off["max"], off["n"]) == (-19.0, -17.0, 3)
+    text = t1.render_markdown(sums, P, {})
+    assert "## Pitch offset" in text and "Constant ~18° offset" in text
+    assert "camera was at eye level" in text
+    assert "MediaPipe's zero point" in text and "whatever its cause" in text
+    assert t1.pitch_offset([]) is None
+
+
 def test_summarize():
     rows = t1.mark(
         [row(i, iris=12.0 + (i % 2) * 0.2, pitch=28.0) for i in range(99)]
@@ -181,6 +261,15 @@ def test_markdown_has_params_and_aggregates_only():
     assert "`abc1234`" in md
     assert "2 file(s) skipped" in md
     assert "t_ms" not in md  # no per-frame data
+    assert "**Preliminary:** 2 people" in md and "at least 5 people" in md
+
+
+def test_markdown_not_preliminary_with_enough_people():
+    summaries = [_s(f"P{k:02d}", 30, 100) for k in range(1, 6)]
+    md = t1.render_markdown(summaries, P, {})
+    assert "Preliminary" not in md
+    one = t1.render_markdown(summaries[:1], P, {})
+    assert "**Preliminary:** 1 person." in one
 
 
 def test_frame_rows_from_run_outputs():
@@ -194,6 +283,8 @@ def test_frame_rows_from_run_outputs():
     assert rows[0]["eye_w_px"] == pytest.approx(30.0)
     assert rows[0]["ratio"] == pytest.approx(0.4)
     assert rows[0]["pitch_deg"] == pytest.approx(0.0)
+    assert rows[0]["ear_l"] is not None and rows[0]["eye_y"] is not None
+    assert rows[1]["ear_l"] is None and rows[1]["eye_y"] is None
     assert rows[1]["face"] is False and rows[1]["ratio"] is None
     with pytest.raises(ValueError):
         t1.frame_rows(lines, lm[:1])
@@ -297,12 +388,16 @@ def test_cli_options_change_the_parameters(tmp_path):
             "0.2",
             "--jump-window-s",
             "1.5",
+            "--blink-score-min",
+            "0.7",
         ]
     )
     text = md.read_text()
     assert "**Result: PASS**" in text and "0.3–0.7 | [Tahmin]" in text
     assert "window median | 20% | [Tahmin]" in text
     assert "median window | 1.5 s | [Tahmin]" in text
+    assert "blink score >= | 0.7 | [Tahmin]" in text
+    assert "open-eye EAR x | 0.6 | rules.json ear.closed_ratio" in text
 
 
 def test_cli_empty_folder(tmp_path):

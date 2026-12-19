@@ -210,6 +210,34 @@
       "type": "integer",
       "minimum": 0,
       "description": "Lines of frames.jsonl with face: true"
+    },
+    "stop": {
+      "type": "object",
+      "description": "Live mode (source camera) only: why the run stopped. A file run reads its video to the end and has no stop",
+      "properties": {
+        "reason": {
+          "enum": [
+            "q_pressed",
+            "camera_ended",
+            "interrupted",
+            "max_frames",
+            "error"
+          ],
+          "description": "q_pressed: q in the window; camera_ended: the camera stream ended (e.g. the phone or scrcpy disconnected); interrupted: Ctrl+C; max_frames: the frame limit; error: an exception while running"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The error (type: message) for reason error; otherwise null"
+        }
+      },
+      "required": [
+        "reason",
+        "detail"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

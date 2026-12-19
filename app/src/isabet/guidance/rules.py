@@ -24,6 +24,8 @@ class GuidanceRules:
     tip_over_eye_tolerance_mm: float
     tip_too_close_mm: float
     squint_score_min: float
+    squeeze_margin: float
+    squeeze_max_threshold: float
     drop_window_ms: int
     p_yes_min: float
     p_no_max: float
@@ -52,6 +54,8 @@ class GuidanceRules:
             tip_over_eye_tolerance_mm=r["aim"]["tip_over_eye_tolerance_mm"],
             tip_too_close_mm=r["aim"]["tip_too_close_mm"],
             squint_score_min=r["squeeze"]["squint_score_min"],
+            squeeze_margin=r["squeeze"]["margin"],
+            squeeze_max_threshold=r["squeeze"]["max_threshold"],
             drop_window_ms=r["drop"]["window_ms"],
             p_yes_min=r["drop"]["p_yes_min"],
             p_no_max=r["drop"]["p_no_max"],

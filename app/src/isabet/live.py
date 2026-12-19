@@ -10,7 +10,8 @@ the camera, the window, the sound and the keys:
 
 Keys need the window (--show and a display). Ctrl+C also stops cleanly.
 Writes frames.jsonl, run.json and result.json like file mode, into --out-dir
-or $ISABET_DATA/derived/live_<YYYYmmdd_HHMMSS>/.
+or $ISABET_DATA/derived/live_<YYYYmmdd_HHMMSS>/, however the run stops; why it
+stopped goes to run.json `stop` and the console (STOP_REASONS).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -31,6 +33,7 @@ from isabet.contracts import Event, Frame, TipDetector
 from isabet.guidance.alerts import Started
 from isabet.guidance.rules import load_rules_override
 from isabet.io.video_file import VideoInfo
+from isabet.io.window import NO_KEY
 from isabet.measures import landmarks as lm
 from isabet.paths import data_dir, load_rules
 from isabet.pipeline import (
@@ -47,6 +50,10 @@ KEY_SPACE = 32
 DISPLAY_WIDTH = 540  # window width in pixels; the frame is scaled to it
 # Front camera of the test phone, measured with a card (docs/feasibility/focal.md).
 PHONE_FRONT_F_PX = 1360.7
+# run.json stop.reason (shared/contracts/run.schema.json).
+STOP_REASONS = ("q_pressed", "camera_ended", "interrupted", "max_frames", "error")
+# How long the window shows "camera disconnected" (any key closes it sooner).
+DISCONNECT_HOLD_S = 3.0
 
 
 class LiveCamera(Protocol):
@@ -103,6 +110,8 @@ class LiveSummary:
     states: list[str] = field(default_factory=list)  # in the order first reached
     alerts: list[str] = field(default_factory=list)  # every alert that started
     restarts: int = 0
+    stop_reason: str = "camera_ended"  # one of STOP_REASONS
+    stop_detail: str | None = None  # the error, for stop_reason "error"
 
     @property
     def fps(self) -> float:
@@ -195,6 +204,19 @@ def draw_live(
     return img
 
 
+def draw_disconnected(img: np.ndarray | None) -> np.ndarray:
+    """The last window image (or a black one) with a "camera disconnected" banner."""
+    if img is None:
+        img = np.zeros((round(DISPLAY_WIDTH * 16 / 9), DISPLAY_WIDTH, 3), np.uint8)
+    img = img.copy()
+    h, w = img.shape[:2]
+    y = h // 2
+    cv2.rectangle(img, (0, y - 40), (w, y + 40), _BLACK, -1)
+    _text(img, "camera disconnected", (16, y + 10), _ORANGE, 0.9)
+    _text(img, "files are written; any key closes", (16, y + 32), _WHITE, 0.45)
+    return img
+
+
 # --- the loop ------------------------------------------------------------------
 
 
@@ -229,12 +251,17 @@ def run_live(
     second_drug_enabled: bool = False,
     rotation_applied: int = 0,
     max_frames: int | None = None,
+    disconnect_hold_s: float = DISCONNECT_HOLD_S,
     rules: Mapping | None = None,
     rules_override: Mapping | None = None,
     log: Callable[[str], None] = print,
 ) -> LiveSummary:
-    """Runs until q, Ctrl+C, the camera stops or `max_frames`; writes the files.
+    """Runs until q, Ctrl+C, the camera stops, an error or `max_frames`.
 
+    The files are written whatever stopped it, with the reason in run.json
+    `stop` (summary.stop_reason). When the camera stream ends the window shows
+    "camera disconnected" for `disconnect_hold_s` (or until a key). An error
+    while running is caught and reported, not raised: what ran is kept.
     Camera frames are taken as not mirrored (mirror_source "camera"); their
     times come from the capture clock (timestamps.source "camera").
     """
@@ -276,6 +303,7 @@ def run_live(
     drop_pending = False
     first_t = last_t = None
     fixes = 0
+    last_img = None
     try:
         with (out_dir / "frames.jsonl").open("w", encoding="utf-8") as fl:
             for frame in camera.frames():
@@ -300,10 +328,10 @@ def run_live(
                     log(f"t {t} ms: {state}")
                 fps = meter.update(t)
                 if window is not None:
-                    key = window.show(
-                        draw_live(frame.bgr, out, fps=fps, f_source=focal.source)
-                    )
+                    last_img = draw_live(frame.bgr, out, fps=fps, f_source=focal.source)
+                    key = window.show(last_img)
                     if key == ord("q"):
+                        summary.stop_reason = "q_pressed"
                         break
                     if key == KEY_SPACE:
                         drop_pending = True
@@ -318,14 +346,24 @@ def run_live(
                         session = new_session()
                         log(f"t {t} ms: session restarted")
                 if max_frames is not None and summary.frames >= max_frames:
+                    summary.stop_reason = "max_frames"
                     break
     except KeyboardInterrupt:
-        log("interrupted")
+        summary.stop_reason = "interrupted"
+    except Exception as exc:  # noqa: BLE001 - any error: keep what ran, report it
+        summary.stop_reason = "error"
+        summary.stop_detail = f"{type(exc).__name__}: {exc}"
     finally:
         camera.close()
         audio.stop()
-        if window is not None:
-            window.close()
+    log(
+        f"stopped: {summary.stop_reason}"
+        + (f" ({summary.stop_detail})" if summary.stop_detail else "")
+    )
+    if window is not None:
+        if summary.stop_reason == "camera_ended":
+            _hold(window, draw_disconnected(last_img), disconnect_hold_s)
+        window.close()
 
     summary.seconds = (last_t - first_t) / 1000 if first_t is not None else 0.0
     run = build_run_json(
@@ -353,6 +391,7 @@ def run_live(
         faces_found=summary.faces,
         rules_override=rules_override,
     )
+    run["stop"] = {"reason": summary.stop_reason, "detail": summary.stop_detail}
     _write_json(out_dir / "run.json", run)
     _write_json(out_dir / "result.json", result_of(session))
     log(
@@ -361,6 +400,13 @@ def run_live(
         f"states {' -> '.join(summary.states)} -> {out_dir}"
     )
     return summary
+
+
+def _hold(window: LiveWindow, img: np.ndarray, seconds: float) -> None:
+    """Shows `img` for `seconds` (at least once) or until a key is pressed."""
+    end = time.monotonic() + seconds
+    while window.show(img) == NO_KEY and time.monotonic() < end:
+        time.sleep(0.05)
 
 
 # --- `isabet run --source camera` ----------------------------------------------
@@ -429,7 +475,7 @@ def cmd_live(args: argparse.Namespace) -> int:
     out_dir = Path(args.out_dir) if args.out_dir else default_out_dir()
     model = default_model_path()
     with FaceLandmarkerVideo(model) as tracker:
-        run_live(
+        summary = run_live(
             CameraSource(settings),
             out_dir,
             tracker=tracker,
@@ -444,4 +490,4 @@ def cmd_live(args: argparse.Namespace) -> int:
             rules=rules,
             rules_override=rules_override,
         )
-    return 0
+    return 1 if summary.stop_reason == "error" else 0

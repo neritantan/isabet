@@ -17,6 +17,7 @@ from isabet.io.window import NO_KEY, has_display
 from isabet.live import (
     KEY_SPACE,
     FpsMeter,
+    draw_disconnected,
     draw_live,
     eye_boxes,
     play_started,
@@ -33,9 +34,10 @@ W, H = 1080, 1920  # scrcpy normal mode: portrait, upright
 class FakeCamera:
     """`n` frames 33 ms apart (or at the given times); can raise Ctrl+C."""
 
-    def __init__(self, n=20, times=None, interrupt_at=None, size=(W, H)):
+    def __init__(self, n=20, times=None, interrupt_at=None, size=(W, H), fail_at=None):
         self.times = list(times) if times is not None else [33 * k for k in range(n)]
         self.interrupt_at = interrupt_at
+        self.fail_at = fail_at
         self.size = size
         self.opened = self.closed = False
 
@@ -48,6 +50,8 @@ class FakeCamera:
         for k, t in enumerate(self.times):
             if k == self.interrupt_at:
                 raise KeyboardInterrupt
+            if k == self.fail_at:
+                raise OSError("device lost")
             yield Frame(idx=k, t_ms=t, bgr=img)
 
     def close(self):
@@ -85,11 +89,13 @@ class FakeWindow:
     def __init__(self, keys=None):
         self.keys = dict(keys or {})
         self.shown = []
+        self.images = []
         self.closed = False
 
     def show(self, img):
         k = len(self.shown)
         self.shown.append(img.shape)
+        self.images.append(img)
         return self.keys.get(k, NO_KEY)
 
     def close(self):
@@ -113,13 +119,14 @@ def model(tmp_path):
 def _run(tmp_path, model, camera=None, **kw):
     out = tmp_path / "live"
     kw.setdefault("tracker", FaceTracker())
+    kw.setdefault("log", lambda _s: None)
+    kw.setdefault("disconnect_hold_s", 0)
     summary = run_live(
         camera or FakeCamera(),
         out,
         model=model,
         focal=Focal(1360.7, "cli"),
         device="/dev/video10",
-        log=lambda _s: None,
         **kw,
     )
     lines = [json.loads(x) for x in (out / "frames.jsonl").read_text().splitlines()]
@@ -171,11 +178,60 @@ def test_ctrl_c_still_writes_the_files(tmp_path, model):
     assert summary.frames == len(lines) == 4
     assert cam.closed
     assert (out / "run.json").is_file() and (out / "result.json").is_file()
+    assert _stop(out) == {"reason": "interrupted", "detail": None}
 
 
 def test_max_frames(tmp_path, model):
-    summary, _out, lines = _run(tmp_path, model, FakeCamera(n=10), max_frames=3)
+    summary, out, lines = _run(tmp_path, model, FakeCamera(n=10), max_frames=3)
     assert summary.frames == len(lines) == 3
+    assert _stop(out) == {"reason": "max_frames", "detail": None}
+
+
+# --- why the run stopped ------------------------------------------------------------
+
+
+def _stop(out):
+    return json.loads((out / "run.json").read_text())["stop"]
+
+
+def test_camera_end_is_reported_and_shown(tmp_path, model, schema_errors):
+    logs = []
+    window = FakeWindow()
+    summary, out, lines = _run(
+        tmp_path, model, FakeCamera(n=8), window=window, log=logs.append
+    )
+    assert summary.stop_reason == "camera_ended"
+    assert _stop(out) == {"reason": "camera_ended", "detail": None}
+    assert schema_errors("run", json.loads((out / "run.json").read_text())) == []
+    assert "stopped: camera_ended" in logs
+    # 8 frames, then the "camera disconnected" image over the last frame.
+    assert len(window.images) == 9 and window.closed
+    assert window.images[-1].shape == window.images[-2].shape
+    assert not np.array_equal(window.images[-1], window.images[-2])
+    assert len(lines) == 8 and (out / "result.json").is_file()
+
+
+def test_disconnect_screen_without_any_frame():
+    img = draw_disconnected(None)
+    assert img.shape[1] == 540 and img.any()
+
+
+def test_disconnect_screen_closes_on_a_key(tmp_path, model):
+    window = FakeWindow({3: ord("x")})  # a key on the disconnect screen
+    _run(tmp_path, model, FakeCamera(n=3), window=window, disconnect_hold_s=60)
+    assert len(window.images) == 4  # did not wait 60 s
+
+
+def test_error_keeps_what_ran(tmp_path, model, schema_errors):
+    logs = []
+    summary, out, lines = _run(
+        tmp_path, model, FakeCamera(n=10, fail_at=5), log=logs.append
+    )
+    assert summary.frames == len(lines) == 5
+    assert _stop(out) == {"reason": "error", "detail": "OSError: device lost"}
+    assert schema_errors("run", json.loads((out / "run.json").read_text())) == []
+    assert (out / "result.json").is_file()
+    assert "stopped: error (OSError: device lost)" in logs
 
 
 # --- states, alerts and sound ------------------------------------------------------
@@ -224,9 +280,11 @@ def test_space_gives_a_drop_event_on_the_next_frame(tmp_path, model):
 
 
 def test_q_quits(tmp_path, model):
-    summary, out, lines = _run(tmp_path, model, window=FakeWindow({5: ord("q")}))
+    window = FakeWindow({5: ord("q")})
+    summary, out, lines = _run(tmp_path, model, window=window)
     assert summary.frames == len(lines) == 6
-    assert (out / "run.json").is_file()
+    assert _stop(out) == {"reason": "q_pressed", "detail": None}
+    assert len(window.images) == 6  # no disconnect screen after q
 
 
 def test_r_restarts_the_session(tmp_path, model, schema_errors):
@@ -244,7 +302,8 @@ def test_r_restarts_the_session(tmp_path, model, schema_errors):
 def test_window_gets_a_scaled_frame(tmp_path, model):
     window = FakeWindow()
     _run(tmp_path, model, FakeCamera(n=2), window=window)
-    assert window.shown == [(960, 540, 3)] * 2
+    # two frames, then the disconnect screen at the same size
+    assert window.shown == [(960, 540, 3)] * 3
 
 
 # --- drawing -------------------------------------------------------------------------

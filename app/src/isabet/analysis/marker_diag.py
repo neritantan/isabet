@@ -82,13 +82,37 @@ class FrameBlobs:
 NEGATIVE_MARGIN_MS = 2000
 
 
+def parse_ranges(text: str) -> list[tuple[int, int]]:
+    """Frame ranges "40-320,700" (inclusive) as [(40, 320), (700, 700)]."""
+    out = []
+    for part in text.split(","):
+        a, _, b = part.strip().partition("-")
+        lo, hi = int(a), int(b or a)
+        if lo < 0 or hi < lo:
+            raise ValueError(f"bad frame range: {part!r}")
+        out.append((lo, hi))
+    return out
+
+
+def in_ranges(k: int, ranges: Sequence[tuple[int, int]]) -> bool:
+    return any(lo <= k <= hi for lo, hi in ranges)
+
+
 def mark_negatives(
     frames: Sequence[FrameBlobs],
     t_ms: Sequence[int],
     margin_ms: int = NEGATIVE_MARGIN_MS,
+    ranges: Sequence[tuple[int, int]] | None = None,
 ) -> None:
-    """Negative frames: CALIBRATION or SETUP, no tip in the log, and not within
-    margin_ms before entering AIMING (the bottle comes into view then)."""
+    """Negative frames: with `ranges` (frames checked by eye to have no
+    bottle), the non-AIMING frames in them. Without: CALIBRATION or SETUP, no
+    tip in the log, and not within margin_ms before entering AIMING (the bottle
+    comes into view then). The default fails on a run whose log had no tip
+    model while the bottle was shown during SETUP: give ranges there."""
+    if ranges is not None:
+        for f in frames:
+            f.negative = f.state != "AIMING" and in_ranges(f.k, ranges)
+        return
     next_aiming = None
     for f in reversed(frames):
         if f.state == "AIMING":

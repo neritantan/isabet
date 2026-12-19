@@ -72,7 +72,9 @@ def landmarks(video: Path, mirrored, cache: Path, n: int) -> np.ndarray:
     return out
 
 
-def collect(run_dir: Path, s: MarkerSettings, out: Path) -> list[md.FrameBlobs]:
+def collect(
+    run_dir: Path, s: MarkerSettings, out: Path, negatives=None
+) -> list[md.FrameBlobs]:
     lines, run = md.read_run(run_dir)
     video = raw_video(run_dir, run)
     mirrored = (run.get("video") or {}).get("mirrored")
@@ -90,13 +92,15 @@ def collect(run_dir: Path, s: MarkerSettings, out: Path) -> list[md.FrameBlobs]:
             f = md.FrameBlobs(
                 k, line["state"], line.get("tip") is not None, scales[k], []
             )
-            if (
-                line["state"] in ("AIMING", "CALIBRATION", "SETUP")
-                and not np.isnan(pts[k]).all()
-            ):
+            wanted = (
+                line["state"] == "AIMING"
+                or (negatives is None and line["state"] in ("CALIBRATION", "SETUP"))
+                or (negatives is not None and md.in_ranges(k, negatives))
+            )
+            if wanted and not np.isnan(pts[k]).all():
                 f.blobs = md.frame_blobs(frame.bgr, pts[k], scales[k], s)
             frames.append(f)
-    md.mark_negatives(frames, [x["t_ms"] for x in lines])
+    md.mark_negatives(frames, [x["t_ms"] for x in lines], ranges=negatives)
     return frames
 
 
@@ -143,13 +147,24 @@ def settings_table(before: MarkerSettings, after: MarkerSettings | None) -> list
     return rows
 
 
-def report(frames, s: MarkerSettings, best: MarkerSettings | None) -> str:
+def negative_text(negatives) -> str:
+    if negatives is not None:
+        spans = ",".join(f"{a}-{b}" if a != b else f"{a}" for a, b in negatives)
+        return f"frames {spans}, checked by eye to have no bottle"
+    return (
+        f"CALIBRATION/SETUP, no logged tip, not in the {md.NEGATIVE_MARGIN_MS} ms "
+        "before AIMING"
+    )
+
+
+def report(
+    frames, s: MarkerSettings, best: MarkerSettings | None, negatives=None
+) -> str:
     sc = md.score(frames, s)
     out = ["# Fake-marker diagnostics", ""]
     out.append(
         f"AIMING frames: {sc.aiming}; tip found {sc.aiming_found} "
-        f"({100 * sc.rate:.0f}%). Negative frames (CALIBRATION/SETUP, no logged "
-        f"tip, not in the {md.NEGATIVE_MARGIN_MS} ms before AIMING): {sc.negative}; false positives {sc.false_pos}."
+        f"({100 * sc.rate:.0f}%). Negative frames ({negative_text(negatives)}): {sc.negative}; false positives {sc.false_pos}."
     )
     ag = md.agreement(frames, s)
     out += [
@@ -169,7 +184,7 @@ def report(frames, s: MarkerSettings, best: MarkerSettings | None) -> str:
     miss = md.missed_reasons(frames, s)
     out.append(
         "- AIMING frames without a tip, the closest blob refused by: "
-        + ", ".join(f"{k} {v}" for k, v in miss.most_common())
+        + (", ".join(f"{k} {v}" for k, v in miss.most_common()) or "none")
     )
     out += ["", "## Blobs in the colour range on AIMING frames", ""]
     blobs = [b for f in frames if md.is_positive(f) for b in f.blobs if b.strict]
@@ -204,7 +219,7 @@ def report(frames, s: MarkerSettings, best: MarkerSettings | None) -> str:
         miss = md.missed_reasons(frames, best)
         out.append(
             "Still missed, the closest blob refused by: "
-            + ", ".join(f"{k} {v}" for k, v in miss.most_common())
+            + (", ".join(f"{k} {v}" for k, v in miss.most_common()) or "none")
         )
     return "\n".join(out) + "\n"
 
@@ -255,13 +270,19 @@ def main(argv=None) -> int:
         "as in --tip-model fake-marker:<...>",
     )
     ap.add_argument("--out", type=Path)
+    ap.add_argument(
+        "--negatives",
+        type=md.parse_ranges,
+        help="frame ranges with no bottle, checked by eye, e.g. 40-320,680-730 "
+        "(default: CALIBRATION/SETUP frames without a logged tip)",
+    )
     ap.add_argument("--tune", action="store_true")
     ap.add_argument("--save", type=int, default=0)
     a = ap.parse_args(argv)
     s = MarkerSettings.from_file(Path(a.marker))
     out = a.out or a.run_dir / "check"
     out.mkdir(parents=True, exist_ok=True)
-    frames = collect(a.run_dir, s, out)
+    frames = collect(a.run_dir, s, out, a.negatives)
     write_csv(out / "blobs.csv", frames, s)
     best = None
     if a.tune:
@@ -271,7 +292,7 @@ def main(argv=None) -> int:
             (out / "proposed.json").write_text(
                 json.dumps({k: getattr(best, k) for k in FIELDS}, indent=2) + "\n"
             )
-    text = report(frames, s, best)
+    text = report(frames, s, best, a.negatives)
     (out / "marker_diag.md").write_text(text)
     print(text, end="")
     if a.save:

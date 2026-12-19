@@ -210,11 +210,11 @@ def test_run_file_max_frames(tmp_path, schema_errors):
             "--out-dir",
             "o",
             "--tip-model",
-            "fake-marker",
+            "onnx:model.onnx",
         ],
         ["run", "--source", "file", "--out-dir", "o"],
     ],
-    ids=["camera", "show", "speaker", "fake-marker", "no-video"],
+    ids=["camera", "show", "speaker", "onnx", "no-video"],
 )
 def test_cli_run_not_implemented_or_incomplete(argv, capsys):
     assert main(argv) == 2

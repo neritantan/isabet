@@ -75,7 +75,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         missing.append("--show")
     if args.audio == "speaker":
         missing.append("--audio speaker")
-    if args.tip_model and not args.tip_model.startswith("scripted:"):
+    kind = args.tip_model.split(":")[0] if args.tip_model else None
+    if kind not in (None, "scripted", "fake-marker"):
         missing.append(f"--tip-model {args.tip_model.split(':')[0]}")
     if missing:
         print(f"isabet run: {', '.join(missing)} not implemented yet", file=sys.stderr)
@@ -88,7 +89,24 @@ def cmd_run(args: argparse.Namespace) -> int:
     from isabet.pipeline import LogAudio, NoAudio, run_file
 
     models: dict = {}
-    if args.tip_model:
+    if kind == "fake-marker":
+        from isabet.infer.fake_marker import FakeMarker, MarkerSettings
+
+        settings = None
+        if ":" in args.tip_model:
+            path = Path(args.tip_model.split(":", 1)[1])
+            try:
+                settings = MarkerSettings.from_file(path)
+            except (OSError, ValueError, TypeError) as exc:
+                print(
+                    f"isabet run: fake-marker settings {path}: {exc}", file=sys.stderr
+                )
+                return 2
+        models = {
+            "tip_detector": FakeMarker(settings),
+            "names": {"tip_detector": "fake-marker"},
+        }
+    elif kind == "scripted":
         from isabet.events.scripted import ScriptedEventDetector
         from isabet.infer.scripted import ScriptedModels
         from isabet.paths import load_json
@@ -167,7 +185,8 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
     run.add_argument(
         "--tip-model",
         help="scripted:<scenario.json> (tip, p_drop and events replayed by frame "
-        "index); fake-marker | onnx:<path> not implemented yet. "
+        "index) | fake-marker[:<settings.json>] (coloured sticker at the tip; no "
+        "drop model or events) ; onnx:<path> not implemented yet. "
         "Left out: no tip model, the session stays in SETUP",
     )
     run.add_argument(

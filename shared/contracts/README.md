@@ -83,6 +83,10 @@ Live mode, `isabet run --source camera [--out-dir <dir>]`, writes the same
 `run.json` has `video.path` = the camera device, `video.mirror_source` =
 `camera` (frames as the device delivers them, `mirrored` false) and
 `timestamps.source` = `camera` (monotonic clock right after each grab).
+Only live mode writes `stop`: `reason` is `q_pressed`, `camera_ended` (the
+stream ended, e.g. the phone or scrcpy went away), `interrupted` (Ctrl+C),
+`max_frames` or `error`, and `detail` is the error text for `error`, else
+`null`. The three files are written whatever the reason, for the frames that ran.
 
 ### Pixel coordinate space
 

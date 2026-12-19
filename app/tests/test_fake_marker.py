@@ -2,13 +2,15 @@
 
 import dataclasses
 import json
+from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
 from isabet.cli import main
 from isabet.contracts import Frame
-from isabet.infer.fake_marker import FakeMarker, MarkerSettings
+from isabet.infer.fake_marker import PRESETS, FakeMarker, MarkerSettings, presets
+from isabet.measures.scale import scaled_mm_per_px
 
 GREEN = (0, 255, 0)  # BGR, HSV hue 60
 RED = (0, 0, 255)  # HSV hue 0
@@ -195,10 +197,6 @@ def test_session_no_face_no_tip():
 
 # ---- red preset, size and shape (feat/fake-marker-robust) ----
 
-from pathlib import Path
-
-from isabet.infer.fake_marker import PRESETS, presets
-
 MM = 0.25  # mm per px: the 5 x 3 mm strip is 20 x 12 px, 240 px
 RED_S = MarkerSettings.from_file(Path("red"))
 
@@ -336,15 +334,64 @@ def test_marker_size_from_json(tmp_path):
     assert s.marker_size_mm == (8.0, 4.0) and s.aspect_max == 4
 
 
-def test_session_passes_the_scale():
-    """Session gives the frame's mm_per_px: a sticker far too big for it is
-    not the tip."""
+def test_session_passes_the_calibrated_scale():
+    """Session gives the detector the calibrated scale, none before
+    calibration: then only min_area_px limits a sticker far too big."""
     from test_session import DT, LEFT_EYE, PoseTracker, session
 
     img = rect(image(800, 600), int(LEFT_EYE[0]) - 30, 250, 60, 60, GREEN)
+    seen = []
+
+    class Spy(FakeMarker):
+        def detect(self, frame, face=None, mm_per_px=None):
+            seen.append(mm_per_px)
+            return super().detect(frame, face=face, mm_per_px=mm_per_px)
+
     s = session(tracker=PoseTracker())
-    s.tip_detector = FakeMarker()
-    out = s.process(Frame(0, 0, img))
-    assert out.measures.mm_per_px and out.tip is None
-    s.tip_detector = FakeMarker(MarkerSettings(marker_size_mm=(20, 20)))
-    assert s.process(Frame(1, DT, img)).tip is not None
+    s.tip_detector = Spy()
+    outs = [s.process(Frame(i, i * DT, img)) for i in range(20)]
+    cal = [o.step.state.value == "CALIBRATION" for o in outs]
+    first_after = cal.index(False) + 1  # the detector runs before the step
+    assert all(v is None for v in seen[:first_after])
+    assert outs[0].tip is not None  # no scale yet: only min_area_px
+    assert all(
+        v == pytest.approx(s.machine.calibrated_mm_per_px(outs[-1].measures))
+        for v in seen[first_after:]
+    )
+    assert outs[-1].tip is None  # 3600 px vs about 175 expected: rejected
+
+
+# ---- T1 at 60 deg: the iris shrinks, the calibrated scale does not ----
+
+IRIS_MM = 11.7  # any value: only the ratios matter
+MM_CAL = IRIS_MM / 40  # calibration: 40 px iris
+FACE_W_CAL = 400.0
+# T1, head back 60 deg: iris -38 %, face width -26 %; the distance is the same,
+# so the strip keeps its calibration size in pixels.
+MM_IRIS_60 = IRIS_MM / (40 * 0.62)
+MM_SCALED_60 = scaled_mm_per_px(MM_CAL, FACE_W_CAL, FACE_W_CAL * 0.74)
+
+
+def strip_px(nearer=1.0):
+    """The 5 x 3 mm strip at the face's depth (nearer: x linear size)."""
+    return (5 / MM_CAL * nearer, 3 / MM_CAL * nearer)
+
+
+def test_head_back_60_deg_true_size_strip_is_accepted():
+    assert IRIS_MM / 40 == pytest.approx(MM_CAL)
+    img = strip(image(), 300, 220, 10, size_px=strip_px())
+    assert red(img, mm_per_px=MM_SCALED_60)  # area about 1.8 x expected
+    # The old iris scale makes the expected area about 2.6 x too small: with the
+    # old area_ratio_max 2.5 the real strip was refused (Enes's finding).
+    old = FakeMarker(dataclasses.replace(RED_S, area_ratio_max=2.5))
+    assert old.detect(frame(img), face=FACE, mm_per_px=MM_IRIS_60) == []
+    assert old.detect(frame(img), face=FACE, mm_per_px=MM_SCALED_60)
+
+
+def test_head_back_60_deg_strip_a_little_nearer():
+    # The bottle 15 % nearer than the face: accepted with the calibrated scale
+    # (about 2.4 x), refused with the iris one even at area_ratio_max 3 (3.4 x).
+    img = strip(image(), 300, 220, 10, size_px=strip_px(1.15))
+    assert RED_S.area_ratio_max == 3
+    assert red(img, mm_per_px=MM_SCALED_60)
+    assert red(img, mm_per_px=MM_IRIS_60) == []

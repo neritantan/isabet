@@ -19,9 +19,13 @@ edges are continuous pixel coordinates (pixel i spans i..i+1), like the
 landmarks.
 
 Each blob of the colour must also look like the sticker, or it is not taken:
-- size: with the frame's mm_per_px, its area must be within
+- size: with a scale (mm_per_px), its area must be within
   area_ratio_min..area_ratio_max x the sticker's (marker_size_mm, length x the
-  width seen); without mm_per_px only min_area_px applies;
+  width seen); without one only min_area_px applies. Session passes the
+  calibrated scale, mm_per_px_calib x face_width_calib / face_width, and none
+  before calibration: the frame's iris mm_per_px is not used, since the iris
+  shrinks as the head tilts back (T1, 60 deg: -38%) and the expected area would
+  come out ~2.6x too small;
 - shape: in its smallest rotated box (so a tilted strip passes), the long/short
   side ratio is within aspect_min..aspect_max (a strip, not a square only),
   and the blob fills at least fill_min of that box (a plant's leaves do not).
@@ -64,7 +68,7 @@ class MarkerSettings:
     # Size and shape of the sticker, all [Tahmin]:
     marker_size_mm: tuple[float, float] = (5.0, 3.0)  # length x width seen
     area_ratio_min: float = 0.4  # blob area / expected area, with mm_per_px
-    area_ratio_max: float = 2.5
+    area_ratio_max: float = 3.0  # the bottle may be a little nearer than the face
     aspect_min: float = 1.0  # long / short side of the rotated box
     aspect_max: float = 3.0
     fill_min: float = 0.6  # blob area / rotated box area
@@ -195,7 +199,8 @@ class FakeMarker:
         mm_per_px: float | None = None,
     ) -> list[Box]:
         """`face`: landmark pixels (N, >=2) of this frame; None: no search.
-        `mm_per_px`: this frame's scale (measures), for the size check."""
+        `mm_per_px`: the scale for the size check (Session: the calibrated
+        one); None: only min_area_px."""
         if face is None:
             return []
         h, w = frame.bgr.shape[:2]

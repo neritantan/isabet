@@ -86,6 +86,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not args.video or not args.out_dir:
         print("isabet run --source file needs --video and --out-dir", file=sys.stderr)
         return 2
+    from isabet.guidance.rules import load_rules_override
+
+    try:
+        rules, rules_override = load_rules_override(args.rules_override)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"isabet run: --rules-override: {exc}", file=sys.stderr)
+        return 2
 
     from isabet.perception.face import FaceLandmarkerVideo, default_model_path
     from isabet.pipeline import LogAudio, NoAudio, run_file
@@ -148,6 +155,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             models=models.get("names"),
             second_drug_enabled=args.second_drug,
             audio=LogAudio() if args.audio == "log" else NoAudio(),
+            rules=rules,
+            rules_override=rules_override,
         )
     return 0
 
@@ -192,6 +201,13 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         "index) | fake-marker[:<settings.json>] (coloured sticker at the tip; no "
         "drop model or events) ; onnx:<path> not implemented yet. "
         "Left out: no tip model, the session stays in SETUP",
+    )
+    run.add_argument(
+        "--rules-override",
+        metavar="JSON",
+        help="file with rules.json fields to override (same nested structure, "
+        "e.g. shared/rules/demo.json); the result is checked against "
+        "rules.schema.json and written to run.json rules_override",
     )
     run.add_argument(
         "--second-drug",

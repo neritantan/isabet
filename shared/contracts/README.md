@@ -97,6 +97,14 @@ stream ended, e.g. the phone or scrcpy went away), `interrupted` (Ctrl+C),
 `max_frames` or `error`, and `detail` is the error text for `error`, else
 `null`. The three files are written whatever the reason, for the frames that ran.
 
+`--rules-override <json>` (both modes) applies a file of rules.json fields, in
+the same nested structure, over rules.json for that run, for example
+`shared/rules/demo.json` (a 10 s eye-closed timer for demos). The result must
+still pass `rules.schema.json` (unknown keys, wrong values and the safety flag
+are refused, and the run does not start); `schema_version` and `rules_version`
+cannot be overridden. `run.json` `rules_override` records the file and its
+values (null without one); `rules_version` stays that of rules.json.
+
 ### Pixel coordinate space
 
 Every pixel quantity in `frames.jsonl` (`eye_l`, `eye_r`, `tip`, `iris_px`,

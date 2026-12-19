@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
@@ -227,6 +229,71 @@ def test_max_frames(tmp_path, model):
 
 
 # --- saved video --------------------------------------------------------------------
+
+
+def _validate_run(run):
+    from jsonschema import Draft202012Validator
+
+    Draft202012Validator(
+        json.loads((SHARED / "contracts" / "run.schema.json").read_text())
+    ).validate(run)
+
+
+class InterruptingRecorder(FakeRecorder):
+    """Gets a second Ctrl+C (a real SIGINT) while its video is closing, and
+    keeps what the run folder held at that moment."""
+
+    seen: ClassVar[dict[str, object]] = {}
+
+    def close(self):
+        out = self.stem.parent
+        InterruptingRecorder.seen[self.stem.name] = {
+            "run": json.loads((out / "run.json").read_text()),
+            "result": (out / "result.json").exists(),
+            "lines": len((out / "frames.jsonl").read_text().splitlines()),
+        }
+        os.kill(os.getpid(), signal.SIGINT)
+        return super().close()
+
+
+def test_a_second_ctrl_c_during_shutdown_keeps_all_files(tmp_path, model):
+    InterruptingRecorder.seen = {}
+    logs = []
+    before = signal.getsignal(signal.SIGINT)
+    summary, out, lines = _run(
+        tmp_path,
+        model,
+        FakeCamera(n=10, interrupt_at=4),  # the first Ctrl+C
+        recorder=InterruptingRecorder,
+        log=logs.append,
+    )
+    assert summary.stop_reason == "interrupted" and len(lines) == 4
+    assert logs.count(live.SHUTTING_DOWN) == 2  # one per video close
+    assert any(x.startswith("done: 4 frames") for x in logs)
+    assert signal.getsignal(signal.SIGINT) is before  # Ctrl+C works again
+    run = json.loads((out / "run.json").read_text())
+    assert run["stop"] == {"reason": "interrupted", "detail": None}
+    assert [(v["file"], v["frames"], v["error"]) for v in run["videos"]] == [
+        ("raw.mp4", 4, None),
+        ("annotated.mp4", 4, None),
+    ]
+    assert json.loads((out / "result.json").read_text())["drop_count"] == 0
+
+
+def test_results_are_written_before_the_videos_are_closed(tmp_path, model):
+    InterruptingRecorder.seen = {}
+    _run(
+        tmp_path, model, FakeCamera(n=10, interrupt_at=4), recorder=InterruptingRecorder
+    )
+    seen = InterruptingRecorder.seen["raw"]
+    assert seen["result"] and seen["lines"] == 4  # frames.jsonl flushed
+    assert seen["run"]["stop"]["reason"] == "interrupted"
+    # if the video close were cut short, run.json would say so
+    assert [(v["file"], v["frames"], v["error"]) for v in seen["run"]["videos"]] == [
+        ("raw.mp4", 4, live.NOT_FINALISED),
+        ("annotated.mp4", 4, live.NOT_FINALISED),
+    ]
+    _validate_run(seen["run"])
 
 
 def test_saves_raw_and_annotated_video_by_default(tmp_path, model):

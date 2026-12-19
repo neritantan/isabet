@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import shutil
+import subprocess
 import threading
 import time
 
@@ -10,7 +12,11 @@ import cv2
 import numpy as np
 import pytest
 from isabet.io import video_writer
-from isabet.io.video_writer import RecordingWriter
+from isabet.io.video_writer import (
+    DIAGNOSIS_QUALITY,
+    REVIEW_QUALITY,
+    RecordingWriter,
+)
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg")
 
@@ -44,6 +50,36 @@ def test_writes_h264_mp4(tmp_path):
     assert rep.mb_per_min > 0
     assert _count(rep.path) == 20
     assert "raw.mp4: 20 frames, 0 dropped" in rep.line()
+
+
+def _pix_fmt(path):
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=pix_fmt", "-of", "json", str(path)],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    return json.loads(out)["streams"][0]["pix_fmt"]
+
+
+@needs_ffmpeg
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="no ffprobe")
+@pytest.mark.parametrize(
+    ("quality", "pix_fmt"),
+    [(None, "yuv420p"), (REVIEW_QUALITY, "yuv420p"), (DIAGNOSIS_QUALITY, "yuv444p")],
+)
+def test_quality_sets_the_pixel_format(tmp_path, quality, pix_fmt):
+    kw = {} if quality is None else {"quality": quality}
+    w = RecordingWriter(tmp_path / "v", 64, 48, 30.0, **kw)
+    for img in _frames(10):
+        w.write(img)
+    rep = w.close()
+    assert rep.error is None and _count(rep.path) == 10
+    assert _pix_fmt(rep.path) == pix_fmt
+
+
+def test_diagnosis_quality_is_finer_than_review():
+    assert DIAGNOSIS_QUALITY.crf < REVIEW_QUALITY.crf
+    assert (DIAGNOSIS_QUALITY.pix_fmt, REVIEW_QUALITY.pix_fmt) == ("yuv444p", "yuv420p")
 
 
 @needs_ffmpeg

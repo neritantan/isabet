@@ -4,7 +4,7 @@ ISABET_DATA ?= /srv/isabet-data
 export ISABET_DATA
 RUN := uv run --project app
 # Shared by make demo (live) and make demo-replay (recorded video).
-DEMO_ARGS := --tip-model fake-marker:red --rules-override shared/rules/demo.json
+DEMO_ARGS := --tip-model fake-marker:green --rules-override shared/rules/demo.json
 MODEL := $(ISABET_DATA)/models/face_landmarker.task
 MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
 MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
@@ -58,9 +58,11 @@ run-report:
 > $(RUN) python tools/run_report.py $(RUN_DIR)
 
 # Fake-marker diagnostics on a live run (raw video saved): RUN_DIR/check/.
+# NEGATIVES=40-320,680-730: frames with no bottle (checked by eye); TUNE=1.
 MARKER ?= red
 marker-diag:
-> $(RUN) python tools/marker_diag.py $(RUN_DIR) --marker $(MARKER) --save 8
+> $(RUN) python tools/marker_diag.py $(RUN_DIR) --marker $(MARKER) --save 8 \
+>   $(if $(NEGATIVES),--negatives $(NEGATIVES)) $(if $(TUNE),--tune)
 
 test-data:
 > $(RUN) pytest app/tests -m data

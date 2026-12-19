@@ -631,6 +631,30 @@ def test_a_low_baseline_catches_a_squeeze_below_the_fixed_threshold():
     assert "DONT_SQUEEZE_EYE" not in _eye_closed_with(0.05, 0.2)
 
 
+def test_rules_squeeze_max_threshold():
+    assert RULES["squeeze"]["max_threshold"] == 0.9
+    assert R.squeeze_max_threshold == 0.9
+
+
+@pytest.mark.parametrize("base", [0.7, 0.85, 1.0])
+def test_a_high_baseline_is_capped_at_max_threshold(base):
+    # p90 0.85 + margin 0.2 = 1.05: the alert could never play without the cap.
+    run = Run()
+    run.drop(cal=lambda t: straight(t, squint_score_l=base, squint_score_r=base))
+    assert run.g.squeeze_threshold("l") == pytest.approx(R.squeeze_max_threshold)
+    assert run.g.squeeze_threshold("r") == pytest.approx(R.squeeze_max_threshold)
+    below = face(run.t, ear_l=0.1, squint_score_l=R.squeeze_max_threshold - 0.01)
+    assert "DONT_SQUEEZE_EYE" not in run.frame(below).conditions
+    at = face(run.t, ear_l=0.1, squint_score_l=R.squeeze_max_threshold)
+    assert "DONT_SQUEEZE_EYE" in run.frame(at).conditions
+
+
+def test_below_the_cap_the_threshold_is_p90_plus_margin():
+    run = Run()
+    run.drop(cal=lambda t: straight(t, squint_score_l=0.6, squint_score_r=0.6))
+    assert run.g.squeeze_threshold("l") == pytest.approx(0.6 + R.squeeze_margin)
+
+
 def test_no_squint_while_calibrating_falls_back_to_squint_score_min():
     run = Run()
     run.drop(cal=lambda t: straight(t, squint_score_l=None, squint_score_r=None))

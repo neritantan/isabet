@@ -238,9 +238,14 @@ Squint baseline: the same part (a) frames also give each eye's squint level,
 the 90th percentile of its `squint_score` (linear interpolation between order
 statistics, as numpy's default; on the timeout, over the window's frames).
 `DONT_SQUEEZE_EYE` is raised in EYE_CLOSED when the treated eye's (without
-one, either eye's) `squint_score` is at or above that eye's p90 +
-`squeeze.margin` **[Estimate]**; for an eye without a p90 (no squint score
-while calibrating) the fixed `squeeze.squint_score_min` is used.
+one, either eye's) `squint_score` is at or above that eye's threshold
+
+    min(p90 + squeeze.margin, squeeze.max_threshold)
+
+**[Estimate]** both. The cap keeps the alert possible for a person whose
+relaxed eye already scores high: a p90 of 0.85 would otherwise give 1.05, which
+no `squint_score` reaches. For an eye without a p90 (no squint score while
+calibrating) the fixed `squeeze.squint_score_min` is used.
 
 **(b) Drop posture, before DROP**: the open-eye EAR baseline is the median
 `ear_l` / `ear_r` over the last `rules.calibration.ear_window_s` seconds of SETUP

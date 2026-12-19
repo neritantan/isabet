@@ -87,8 +87,9 @@ Only live mode writes `stop`: `reason` is `q_pressed`, `camera_ended` (the
 stream ended, e.g. the phone or scrcpy went away), `interrupted` (Ctrl+C),
 `max_frames` or `error`, and `detail` is the error text for `error`, else
 `null`. The three files are written whatever the reason, for the frames that ran.
-Live mode also saves `raw.mp4` and `annotated.mp4` there unless
-`--no-save-video`, and lists them in `run.json` `videos`: file, codec, frames
+With `--save-video`, or `ISABET_SAVE_VIDEO=1` in the environment
+(`--no-save-video` wins over it), live mode also saves `raw.mp4` and
+`annotated.mp4` there (off by default), and lists them in `run.json` `videos`: file, codec, frames
 written, frames dropped, size and `error`. A non-null `error` (e.g. ffmpeg died)
 means the file may be incomplete.
 

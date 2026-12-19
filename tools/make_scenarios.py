@@ -1,7 +1,7 @@
 """Write shared/fixtures/scenarios/*.json: synthetic measurement series with
 their golden expected output (docs/plan.md §10, contracts README "Scenarios").
 
-Usage: uv run --project app python tools/make_scenarios.py [--check]
+Usage: make scenarios (write) / make check-scenarios (part of make check and CI)
 
 The frames are built here from a few phases (calibrate looking straight, wait
 in the drop posture, aim, drop, keep the eye closed ...). `expected` is filled
@@ -278,7 +278,14 @@ def main(argv=None) -> int:
                 path.write_text(text, encoding="utf-8")
     for n in changed:
         print(("differs: " if a.check else "wrote: ") + n)
-    return 1 if a.check and changed else 0
+    if a.check and changed:
+        print(
+            "Scenario files are out of date with rules.json or the guidance code: "
+            "run `make scenarios` and review the diff.",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@ def first(out, state):
 
 
 def test_there_are_scenarios():
-    assert len(FILES) >= 13
+    assert len(FILES) >= 14
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)

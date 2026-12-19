@@ -68,7 +68,8 @@
             "type": "integer",
             "minimum": 1
           },
-          "minItems": 1
+          "minItems": 1,
+          "description": "Input tensor shape, batch 1: [1, 3, H, W] for NCHW, [1, H, W, 3] for NHWC."
         },
         "dtype": {
           "enum": [
@@ -96,14 +97,23 @@
             "type": "number"
           },
           "minItems": 2,
-          "maxItems": 2
+          "maxItems": 2,
+          "description": "Pixel values 0..255 are mapped linearly onto [low, high]."
         },
         "resize": {
           "enum": [
             "letterbox",
             "stretch",
             "crop"
-          ]
+          ],
+          "description": "How a frame is brought to the input size. letterbox: scaled to fit with the aspect ratio kept, centred, the rest filled with `pad`; stretch: scaled to the input size, aspect ratio not kept; crop: the largest centred region of the input's aspect ratio, then scaled."
+        },
+        "pad": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "default": 114,
+          "description": "letterbox fill, the same value in each channel, in 0..255 before `range` is applied. Default 114."
         }
       },
       "required": [
@@ -121,7 +131,8 @@
       "properties": {
         "format": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "xyxy_score_class (model 2): one tensor of shape [1, N, 6] or [N, 6], a row per box: x1, y1, x2, y2, score, class index into `classes`. NMS is done by the app with `postprocess`, unless the model already did it."
         },
         "classes": {
           "type": "array",
@@ -134,12 +145,14 @@
           "enum": [
             "input_pixels",
             "normalized"
-          ]
+          ],
+          "description": "Box coordinates: input_pixels, in pixels of the input tensor (after resize); normalized, as a fraction 0..1 of the input width and height."
         }
       },
       "required": [
         "format",
-        "classes"
+        "classes",
+        "coords"
       ],
       "additionalProperties": false
     },
@@ -149,12 +162,14 @@
         "score_min": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 1,
+          "description": "Boxes scoring lower are dropped."
         },
         "nms_iou": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 1,
+          "description": "Non-maximum suppression per class: of two boxes overlapping more than this IoU, the lower-scoring one is dropped."
         }
       },
       "required": [],

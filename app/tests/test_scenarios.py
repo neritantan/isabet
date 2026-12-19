@@ -28,7 +28,7 @@ def first(out, state):
 
 
 def test_there_are_scenarios():
-    assert len(FILES) >= 11
+    assert len(FILES) >= 13
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -153,3 +153,24 @@ def test_calibration_timeout_unverified():
     assert "TILT_HEAD_BACK" not in ids(o)
     for name in ("drop_yes_left", "calibration_refused_then_upright"):
         assert out(name)["result"]["calibration_verified"] is True
+
+
+def test_tip_aside_below_not_too_close():
+    sc = load(FOLDER / "tip_aside_below_not_too_close.json")
+    got = ids(sc["expected"])
+    near = next(
+        f["t_ms"] for f in sc["frames"] if (f.get("tip") or {}).get("x") == 500.0
+    )
+    t = {a["id"]: a["t_ms"] for a in sc["expected"]["alerts"]}
+    assert t["TIP_NOT_OVER_EYE"] < near  # aside and below: not over the eye
+    assert t["TIP_TOO_CLOSE"] >= near  # only once just below the eye
+    assert got.count("TIP_TOO_CLOSE") == 1
+
+
+def test_squint_baseline_squeeze():
+    sc = load(FOLDER / "squint_baseline_squeeze.json")
+    o = sc["expected"]
+    squeeze = [a["t_ms"] for a in o["alerts"] if a["id"] == "DONT_SQUEEZE_EYE"]
+    assert squeeze
+    first_high = next(f["t_ms"] for f in sc["frames"] if f.get("squint_score_l") == 0.7)
+    assert min(squeeze) >= first_high  # 0.55 alone never raised it

@@ -62,8 +62,10 @@ def no_face() -> dict:
     return {"face": False}
 
 
-def tip_above(eye=EYE_L, mm=30.0) -> dict:
-    return {"x": eye[0], "y": round(eye[1] - mm / MM, 3), "score": 0.9}
+def tip_above(eye=EYE_L, mm=30.0, aside_mm=0.0) -> dict:
+    """mm above the eye centre (negative: below), aside_mm to the image right."""
+    x = round(eye[0] + aside_mm / MM, 3)
+    return {"x": x, "y": round(eye[1] - mm / MM, 3), "score": 0.9}
 
 
 class Builder:
@@ -185,6 +187,39 @@ def scenarios() -> dict[str, tuple[str, dict, Builder]]:
         Builder()
         .add(6000, lambda: face(pitch=STRAIGHT + 30))
         .add(1000, lambda: face(pitch=STRAIGHT + 30 + (POSTURE - STRAIGHT))),
+    )
+    s["tip_aside_below_not_too_close"] = (
+        (
+            "The live trial: the tip 90 mm aside and 60 mm below the eye is not too "
+            "close (2D distance about 108 mm) but not over the eye: TIP_NOT_OVER_EYE. "
+            "Then 5 mm below the eye centre: within aim.tip_too_close_mm, "
+            "TIP_TOO_CLOSE."
+        ),
+        {},
+        Builder()
+        .calibrate()
+        .wait_for_bottle(500)
+        .aim(2000, tip=tip_above(mm=-60.0, aside_mm=90.0))
+        .aim(800, tip=tip_above(mm=-5.0)),
+    )
+    s["squint_baseline_squeeze"] = (
+        (
+            "Squint 0.45 while calibrating: threshold 0.45 + squeeze.margin. With "
+            "the eye closed, squint 0.55 (above the fixed squint_score_min, normal "
+            "for this person) gives no alert; 0.7 gives DONT_SQUEEZE_EYE."
+        ),
+        {},
+        Builder()
+        .add(
+            1200, lambda: face(pitch=STRAIGHT, squint_score_l=0.45, squint_score_r=0.45)
+        )
+        .wait_for_bottle()
+        .aim()
+        .event("DROP", 0.9)
+        .drop_window()
+        .add(1000, lambda: face(ear=CLOSED_EAR, squint_score_l=0.55))
+        .add(1500, lambda: face(ear=CLOSED_EAR, squint_score_l=0.7))
+        .add(500, face),
     )
     s["tip_too_close_interrupts"] = (
         (

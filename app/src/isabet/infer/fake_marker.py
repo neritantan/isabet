@@ -1,6 +1,7 @@
 """Fake tip model: a brightly coloured sticker next to the bottle tip (WP6).
 
-`--tip-model fake-marker[:<settings.json>]`. Finds the sticker with an OpenCV
+`--tip-model fake-marker[:<settings.json> | :<preset>]`, e.g. `fake-marker:red`
+(infer/presets/<preset>.json; an existing file of that name wins). Finds the sticker with an OpenCV
 colour threshold and returns its box as the tip (cls "tip"), so the live flow
 runs end to end before Model 2 exists. The box is the sticker's, not the tip's:
 put the sticker right at the tip.
@@ -16,6 +17,19 @@ Without a face nothing is searched, so a green object in the background is not
 taken for the tip. `needs_face = True` tells Session to pass the landmarks. Box
 edges are continuous pixel coordinates (pixel i spans i..i+1), like the
 landmarks.
+
+Each blob of the colour must also look like the sticker, or it is not taken:
+- size: with a scale (mm_per_px), its area must be within
+  area_ratio_min..area_ratio_max x the sticker's (marker_size_mm, length x the
+  width seen); without one only min_area_px applies. Session passes the
+  calibrated scale, mm_per_px_calib x face_width_calib / face_width, and none
+  before calibration: the frame's iris mm_per_px is not used, since the iris
+  shrinks as the head tilts back (T1, 60 deg: -38%) and the expected area would
+  come out ~2.6x too small;
+- shape: in its smallest rotated box (so a tilted strip passes), the long/short
+  side ratio is within aspect_min..aspect_max (a strip, not a square only),
+  and the blob fills at least fill_min of that box (a plant's leaves do not).
+The largest blob that passes is the tip; score is its fill.
 """
 
 from __future__ import annotations
@@ -31,6 +45,12 @@ import numpy as np
 from isabet.contracts import Box, Frame
 from isabet.paths import load_json
 
+PRESETS = Path(__file__).parent / "presets"
+
+
+def presets() -> list[str]:
+    return sorted(p.stem for p in PRESETS.glob("*.json"))
+
 
 @dataclass(frozen=True)
 class MarkerSettings:
@@ -45,8 +65,26 @@ class MarkerSettings:
     min_area_px: int = 100  # smaller blobs are noise
     open_px: int = 3  # morphological opening kernel; 0 or 1: none
     face_region_scale: float = 2.0  # [Tahmin] search box = face box x this
+    # Size and shape of the sticker, all [Tahmin]:
+    marker_size_mm: tuple[float, float] = (5.0, 3.0)  # length x width seen
+    area_ratio_min: float = 0.4  # blob area / expected area, with mm_per_px
+    area_ratio_max: float = 3.0  # the bottle may be a little nearer than the face
+    aspect_min: float = 1.0  # long / short side of the rotated box
+    aspect_max: float = 3.0
+    fill_min: float = 0.6  # blob area / rotated box area
 
     def __post_init__(self):
+        object.__setattr__(
+            self, "marker_size_mm", tuple(float(v) for v in self.marker_size_mm)
+        )
+        if len(self.marker_size_mm) != 2 or min(self.marker_size_mm) <= 0:
+            raise ValueError("marker_size_mm must be two sizes > 0 (length, width)")
+        if not 0 < self.area_ratio_min <= self.area_ratio_max:
+            raise ValueError("need 0 < area_ratio_min <= area_ratio_max")
+        if not 1 <= self.aspect_min <= self.aspect_max:
+            raise ValueError("need 1 <= aspect_min <= aspect_max")
+        if not 0 <= self.fill_min <= 1:
+            raise ValueError("fill_min must be in 0..1")
         for name in ("hue_min", "hue_max"):
             if not 0 <= getattr(self, name) <= 179:
                 raise ValueError(f"{name} must be in 0..179")
@@ -70,7 +108,18 @@ class MarkerSettings:
 
     @classmethod
     def from_file(cls, path: Path) -> MarkerSettings:
+        """A settings file, or a preset name (`red`) if no such file exists."""
+        path = Path(path)
+        preset = PRESETS / f"{path.name}.json"
+        if not path.exists() and path.name == str(path) and preset.is_file():
+            path = preset
         return cls.from_mapping(load_json(path))
+
+    def expected_area_px(self, mm_per_px: float | None) -> float | None:
+        if mm_per_px is None or not np.isfinite(mm_per_px) or mm_per_px <= 0:
+            return None
+        length, width = self.marker_size_mm
+        return length * width / mm_per_px**2
 
 
 class FakeMarker:
@@ -119,8 +168,39 @@ class FakeMarker:
         y1 = min(height, int(np.ceil(cy + hh)))
         return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
 
-    def detect(self, frame: Frame, face: np.ndarray | None = None) -> list[Box]:
-        """`face`: landmark pixels (N, >=2) of this frame; None: no search."""
+    def shape(self, component: np.ndarray, area: int) -> tuple[float, float]:
+        """(aspect, fill) of a blob in its smallest rotated box. Pixel centres
+        span one pixel less than the pixels, hence the +1."""
+        pts = cv2.findNonZero(component)
+        (_, _), (w, h), _ = cv2.minAreaRect(pts)
+        w, h = w + 1, h + 1
+        return max(w, h) / min(w, h), min(1.0, area / (w * h))
+
+    def accepts(
+        self, component: np.ndarray, area: int, expected: float | None
+    ) -> float | None:
+        """The blob's fill if it looks like the sticker, else None."""
+        s = self.s
+        if area < s.min_area_px:
+            return None
+        if expected is not None and not (
+            s.area_ratio_min <= area / expected <= s.area_ratio_max
+        ):
+            return None
+        aspect, fill = self.shape(component, area)
+        if not s.aspect_min <= aspect <= s.aspect_max or fill < s.fill_min:
+            return None
+        return fill
+
+    def detect(
+        self,
+        frame: Frame,
+        face: np.ndarray | None = None,
+        mm_per_px: float | None = None,
+    ) -> list[Box]:
+        """`face`: landmark pixels (N, >=2) of this frame; None: no search.
+        `mm_per_px`: the scale for the size check (Session: the calibrated
+        one); None: only min_area_px."""
         if face is None:
             return []
         h, w = frame.bgr.shape[:2]
@@ -128,26 +208,21 @@ class FakeMarker:
         if region is None:
             return []
         x0, y0, x1, y1 = region
-        n, _, stats, _ = cv2.connectedComponentsWithStats(
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(
             self.mask(frame.bgr[y0:y1, x0:x1]), connectivity=8
         )
+        expected = self.s.expected_area_px(mm_per_px)
         best = None
         for i in range(1, n):  # 0 is the background
             x, y, w, h, area = (int(v) for v in stats[i])
-            if area >= self.s.min_area_px and (best is None or area > best[4]):
-                best = (x, y, w, h, area)
+            if area < self.s.min_area_px or (best and area <= best[4]):
+                continue
+            blob = (labels[y : y + h, x : x + w] == i).astype(np.uint8)
+            fill = self.accepts(blob, area, expected)
+            if fill is not None:
+                best = (x, y, w, h, area, fill)
         if best is None:
             return []
-        x, y, bw, bh, area = best
+        x, y, bw, bh, _, fill = best
         x, y = x + x0, y + y0  # back to frame pixels
-        # score: how much of the box the colour fills (a solid sticker ~1)
-        return [
-            Box(
-                float(x),
-                float(y),
-                float(x + bw),
-                float(y + bh),
-                area / (bw * bh),
-                "tip",
-            )
-        ]
+        return [Box(float(x), float(y), float(x + bw), float(y + bh), fill, "tip")]

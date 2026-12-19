@@ -153,12 +153,12 @@
         "tip_over_eye_tolerance_mm": {
           "type": "number",
           "minimum": 0,
-          "description": "TIP_NOT_OVER_EYE when the horizontal tip-to-eye distance |tip.x - eye.x| x mm_per_px is above this"
+          "description": "TIP_NOT_OVER_EYE when the tip is not too close (aim.tip_too_close_mm) and its horizontal offset from the eye centre |tip.x - eye.x| x mm_per_px is above this (a tip below the eye centre also raises it)"
         },
         "tip_too_close_mm": {
           "type": "number",
           "minimum": 0,
-          "description": "TIP_TOO_CLOSE when the vertical gap between tip and eye centre (eye.y - tip.y) x mm_per_px is below this; a negative gap (tip below the eye centre) is always too close. [Estimate] 2D approximation: tip and eye may be at different depths; validated on T3 recordings"
+          "description": "TIP_TOO_CLOSE when the 2D Euclidean distance between tip and eye centre, hypot(tip.x - eye.x, tip.y - eye.y) x mm_per_px (guidance mm_per_px), is below this, wherever the tip is (above, beside or below the eye). [Estimate] 2D approximation: tip and eye may be at different depths; validated on T3 recordings"
         }
       },
       "required": [
@@ -179,7 +179,7 @@
           "type": "number",
           "minimum": -90,
           "maximum": 90,
-          "description": "Part (a) guard: raw pitch_deg expected while the person holds the head upright and looks straight at the camera. [Estimate] -7 from a measurement on 2026-12-19: phone held in the hand at about 37 cm, one person; median raw pitch -7.2 deg looking at the camera, -1.8 deg looking at the wall. To be validated again in the demo setup (phone on a stand, at eye level). Camera and person dependent; T1 (P01, camera at eye level) gave about -17 deg"
+          "description": "Part (a) guard: raw pitch_deg expected while the person holds the head upright and looks straight at the camera. [Estimate] -13 leaves room for both setups measured so far, one person each: phone on the stand (at eye level, about 37 cm) -15.3 deg; phone held in the hand (about 37 cm, 2026-12-19) -7 deg (median -7.2 looking at the camera, -1.8 looking at the wall); T1 (P01, camera at eye level) about -17 deg. Camera and person dependent"
         },
         "straight_pitch_tolerance_deg": {
           "type": "number",
@@ -248,11 +248,18 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "description": "DONT_SQUEEZE_EYE in EYE_CLOSED when the treated eye's squint_score is at or above this"
+          "description": "DONT_SQUEEZE_EYE threshold when there is no calibration squint baseline for the eye (no squint_score while looking straight): DONT_SQUEEZE_EYE in EYE_CLOSED when the treated eye's squint_score is at or above this"
+        },
+        "margin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "DONT_SQUEEZE_EYE threshold = the person's squint baseline + this. The baseline is the 90th percentile (linear interpolation) of each eye's squint_score over the calibration part (a) frames that enter the pitch baseline (eyes open, looking straight). [Estimate]"
         }
       },
       "required": [
-        "squint_score_min"
+        "squint_score_min",
+        "margin"
       ],
       "additionalProperties": false
     },

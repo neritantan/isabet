@@ -109,6 +109,22 @@ class CalibBaseline:
     iris_px: float | None
     mm_per_px: float | None
     face_width_px: float | None
+    # p90 of each eye's squint_score while looking straight (eyes open): the
+    # person's own squint level, for DONT_SQUEEZE_EYE.
+    squint_l_p90: float | None = None
+    squint_r_p90: float | None = None
+
+
+def _p90_or_none(values: list[float]) -> float | None:
+    """90th percentile, linear interpolation between order statistics (as
+    numpy's default): x[k] + f (x[k+1] - x[k]) with k + f = 0.9 (n - 1)."""
+    if not values:
+        return None
+    x = sorted(values)
+    pos = 0.9 * (len(x) - 1)
+    k = int(pos)
+    f = pos - k
+    return x[k] if k + 1 >= len(x) else x[k] + f * (x[k + 1] - x[k])
 
 
 @dataclass(frozen=True)
@@ -131,6 +147,8 @@ class _Calibration:
     iris: list[float] = field(default_factory=list)
     mm_per_px: list[float] = field(default_factory=list)
     face_width: list[float] = field(default_factory=list)
+    squint_l: list[float] = field(default_factory=list)
+    squint_r: list[float] = field(default_factory=list)
 
 
 def _median_or_none(values: list[float]) -> float | None:
@@ -243,13 +261,20 @@ class GuidanceMachine:
             return None
         return m.pitch_deg - b.pitch_deg
 
+    def calibrated_mm_per_px(self, m: FrameMeasures) -> float | None:
+        """mm_per_px_calib x face_width_calib / face_width; None before
+        calibration or without a face width. Unlike the frame's iris
+        mm_per_px it does not grow when the head tilts and the iris shrinks."""
+        b = self.baseline
+        if b is None:
+            return None
+        return scaled_mm_per_px(b.mm_per_px, b.face_width_px, m.face_width_px)
+
     def guidance_mm_per_px(self, m: FrameMeasures) -> float | None:
         """Calibration scale x face width ratio; else the frame's own mm_per_px."""
-        b = self.baseline
-        if b is not None:
-            s = scaled_mm_per_px(b.mm_per_px, b.face_width_px, m.face_width_px)
-            if s is not None:
-                return s
+        s = self.calibrated_mm_per_px(m)
+        if s is not None:
+            return s
         return m.mm_per_px if _finite(m.mm_per_px) else None
 
     def _collect_ear(self, m: FrameMeasures) -> None:
@@ -311,12 +336,14 @@ class GuidanceMachine:
             abs(pitch - self.r.straight_pitch_deg) > self.r.straight_pitch_tolerance_deg
         )
 
-    def _accept(self, pitch, iris, mm, fw, *, verified: bool):
+    def _accept(self, pitch, iris, mm, fw, sq_l, sq_r, *, verified: bool):
         self.baseline = CalibBaseline(
             pitch_deg=_median_or_none(pitch),
             iris_px=_median_or_none(iris),
             mm_per_px=_median_or_none(mm),
             face_width_px=_median_or_none(fw),
+            squint_l_p90=_p90_or_none(sq_l),
+            squint_r_p90=_p90_or_none(sq_r),
         )
         self.calibration_verified = verified
         self.state = State.SETUP
@@ -328,7 +355,17 @@ class GuidanceMachine:
             self._cal_start = m.t_ms
         pool = self._cal_any
         if usable:
-            pool.append((m.t_ms, m.pitch_deg, m.iris_px, m.mm_per_px, m.face_width_px))
+            pool.append(
+                (
+                    m.t_ms,
+                    m.pitch_deg,
+                    m.iris_px,
+                    m.mm_per_px,
+                    m.face_width_px,
+                    m.squint_score_l,
+                    m.squint_score_r,
+                )
+            )
         while pool and pool[0][0] <= m.t_ms - self.r.calibration_ms:
             pool.popleft()
         if m.t_ms - self._cal_start >= self.r.calibration_timeout_ms and pool:
@@ -356,6 +393,8 @@ class GuidanceMachine:
                 (cal.iris, m.iris_px),
                 (cal.mm_per_px, m.mm_per_px),
                 (cal.face_width, m.face_width_px),
+                (cal.squint_l, m.squint_score_l),
+                (cal.squint_r, m.squint_score_r),
             ):
                 if _finite(v):
                     values.append(v)
@@ -364,7 +403,13 @@ class GuidanceMachine:
         if cal.ms >= self.r.calibration_ms:
             # Every pitch collected is within the tolerance, so is the median.
             self._accept(
-                cal.pitch, cal.iris, cal.mm_per_px, cal.face_width, verified=True
+                cal.pitch,
+                cal.iris,
+                cal.mm_per_px,
+                cal.face_width,
+                cal.squint_l,
+                cal.squint_r,
+                verified=True,
             )
             return [], []
         return issues, []
@@ -416,9 +461,11 @@ class GuidanceMachine:
             return [], []
         dx, gap = tip_offsets_mm(_centre(tip), nearest[1], scale)
         out = []
-        if tip_too_close(gap, self.r.tip_too_close_mm):
+        if tip_too_close(dx, gap, self.r.tip_too_close_mm):
             out.append("TIP_TOO_CLOSE")
-        if tip_not_over_eye(dx, self.r.tip_over_eye_tolerance_mm):
+        elif tip_not_over_eye(
+            dx, gap, self.r.tip_over_eye_tolerance_mm, self.r.tip_too_close_mm
+        ):
             out.append("TIP_NOT_OVER_EYE")
         return out, []
 
@@ -477,6 +524,25 @@ class GuidanceMachine:
         squints = [sq for _, sq, _ in cands if _finite(sq)]
         return ear, max(squints) if squints else None, side
 
+    def squeeze_threshold(self, side: str) -> float:
+        """The eye's calibration squint p90 + squeeze.margin; without that
+        p90, squeeze.squint_score_min."""
+        b = self.baseline
+        p90 = None if b is None else (b.squint_l_p90 if side == "l" else b.squint_r_p90)
+        if p90 is None:
+            return self.r.squint_score_min
+        return p90 + self.r.squeeze_margin
+
+    def _squeezing(self, m: FrameMeasures) -> bool:
+        """The treated eye's squint at or above its threshold; without a
+        treated eye, either eye's."""
+        sides = (self._side,) if self._side in ("l", "r") else ("l", "r")
+        for side in sides:
+            sq = m.squint_score_l if side == "l" else m.squint_score_r
+            if _finite(sq) and sq >= self.squeeze_threshold(side):
+                return True
+        return False
+
     def _eye_closed(self, m, tip, p_drop, events, dt, entering=False):
         if self._prev_closed and not entering:
             self._closed_ms += dt
@@ -485,13 +551,13 @@ class GuidanceMachine:
         if not m.face:
             self._closed_measurable = False
         else:
-            ear, squint, side = self._eye_ear_squint(m)
+            ear, _, side = self._eye_ear_squint(m)
             b = self.ear_baseline
             if _finite(ear) and b is not None and side is not None:
                 closed = ear < b.closed_threshold(side, self.r.closed_ratio)
             else:  # no EAR, or no drop-posture EAR baseline to compare with
                 self._closed_measurable = False
-            if _finite(squint) and squint >= self.r.squint_score_min:
+            if self._squeezing(m):
                 conditions.append("DONT_SQUEEZE_EYE")
         self._prev_closed = closed
         cues = ["CLOSE_EYE_GENTLY"] if entering else []

@@ -212,13 +212,17 @@ sum and every collected value are dropped) only when such frames follow each
 other without a break for `calibration.reset_after_ms` **[Estimate]**; any
 other frame ends the run, so a single tilted frame never resets it. The baseline
 is taken only from frames within the tolerance. Frames without a pitch are not
-checked. Both values are **[Estimate]**. The reference -7° comes from one
-measurement on 2026-12-19: phone held in the hand at about 37 cm, one person,
-median raw pitch -7.2° looking at the camera and -1.8° looking at the wall. It
-is to be validated again in the demo setup (phone on a stand, at eye level).
-The raw pitch depends on the camera and the person (T1, P01, camera at eye
-level: about -17° looking straight), so the tolerance is wide (12°: raw pitch
-from -19° to +5° is accepted).
+checked. Both values are **[Estimate]**. The raw pitch looking straight
+depends on the setup and the person; measured so far, one person each:
+
+| Setup | Raw pitch looking straight |
+| --- | --- |
+| Phone on the stand, at eye level, about 37 cm | -15.3° |
+| Phone held in the hand, about 37 cm (2026-12-19) | -7° (median -7.2°; -1.8° looking at the wall) |
+| T1 (P01, camera at eye level) | about -17° |
+
+The reference -13° leaves room for both the stand and the hand, and the
+tolerance is wide (12°: raw pitch from -25° to -1° is accepted).
 
 Timeout: if no straight look is found within `calibration.timeout_s`
 **[Estimate]** of the first CALIBRATION frame, the baseline is accepted anyway,
@@ -233,6 +237,14 @@ Safety: with `calibration_verified` false, **`TILT_HEAD_BACK` is never raised**:
 the unchecked baseline may already hold a tilt, and the person must not be
 led to tilt further on it. A low relative pitch then does not hold SETUP back.
 All other setup alerts, `HEAD_TILTED_TOO_FAR` included, work as usual.
+
+Squint baseline: the same part (a) frames also give each eye's squint level,
+the 90th percentile of its `squint_score` (linear interpolation between order
+statistics, as numpy's default; on the timeout, over the window's frames).
+`DONT_SQUEEZE_EYE` is raised in EYE_CLOSED when the treated eye's (without
+one, either eye's) `squint_score` is at or above that eye's p90 +
+`squeeze.margin` **[Estimate]**; for an eye without a p90 (no squint score
+while calibrating) the fixed `squeeze.squint_score_min` is used.
 
 **(b) Drop posture, before DROP**: the open-eye EAR baseline is the median
 `ear_l` / `ear_r` over the last `rules.calibration.ear_window_s` seconds of SETUP
@@ -269,6 +281,22 @@ distance within 3% and is steadier than the iris (frame-to-frame std/mean
 0.2–0.8% against 0.7–2%). When the frame or the calibration has no face width,
 the frame's own `mm_per_px` is used. `mm_per_px` in frames.jsonl stays the
 per-frame iris value.
+
+### Aiming geometry
+
+With `dx` = |tip.x - eye.x| and `gap` = eye.y - tip.y in mm (guidance
+`mm_per_px`; image y points down, so `gap` < 0 is a tip below the eye centre),
+eye = the eye centre nearest the tip:
+
+- `TIP_TOO_CLOSE`: hypot(`dx`, `gap`) < `aim.tip_too_close_mm`, wherever the tip
+  is. A tip that has slipped just below the eye is still too close; a tip
+  90 mm to the side and 60 mm below is not (the old rule "below the eye is
+  always too close" fired on it in the first live trial).
+- `TIP_NOT_OVER_EYE`, only when `TIP_TOO_CLOSE` does not hold: `dx` >
+  `aim.tip_over_eye_tolerance_mm`, or `gap` < 0 (below the eye centre).
+
+Both are a 2D approximation **[Estimate]**: tip and eye may be at different
+depths; to be validated on T3 recordings.
 
 ### Left, right and mirroring
 

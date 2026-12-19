@@ -80,9 +80,12 @@
       "description": "Frames in the video file = data rows in frames.csv"
     },
     "frames_dropped": {
-      "type": "integer",
+      "type": [
+        "integer",
+        "null"
+      ],
       "minimum": 0,
-      "description": "Estimated lost frames: gaps longer than rules.json camera.drop_gap_factor x the median interval"
+      "description": "Estimated lost frames: gaps longer than rules.json camera.drop_gap_factor x the median interval. null for source phone_import: a phone video's timestamps cannot show frames the phone dropped before encoding"
     },
     "started_at": {
       "type": "string",
@@ -144,6 +147,20 @@
     "focal_px_long_edge": [
       "focal_px"
     ]
+  },
+  "if": {
+    "properties": {
+      "source": {
+        "const": "camera"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "frames_dropped": {
+        "type": "integer"
+      }
+    }
   },
   "additionalProperties": false
 }

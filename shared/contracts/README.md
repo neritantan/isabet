@@ -52,6 +52,15 @@ Code that needs left and right (which eye is which) must not guess when it is
 WP2 recording protocol), so the value can be checked from the video: in a
 non-mirrored video the raised hand appears on the image's right side.
 
+### frames_dropped
+
+- Camera recordings: an integer, the frames estimated lost from gaps between
+  frame timestamps (longer than `rules.json` `camera.drop_gap_factor` x the median
+  interval). Never `null`.
+- `phone_import`: `null` (unknown). A phone video only holds the frames the phone
+  encoded, so its timestamps cannot show what was dropped. Imports written before
+  this rule carry an integer, which is still valid.
+
 ### frames.csv
 
 ```csv

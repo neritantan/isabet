@@ -58,13 +58,22 @@ def analyze(t_ns: Sequence[int], gap_factor: float) -> TimingReport:
     )
 
 
-def format_report(report: TimingReport, fps_requested: float | None) -> str:
+def format_report(
+    report: TimingReport, fps_requested: float | None, *, drops_known: bool = True
+) -> str:
+    """`drops_known=False` (phone videos): the dropped-frame line says unknown."""
     lines = [
         f"frames: {report.frames_total} in {report.duration_s:.2f} s",
         "real fps: "
         + ("n/a" if report.fps_measured is None else f"{report.fps_measured:.2f}")
         + ("" if fps_requested is None else f" (requested {fps_requested:g})"),
     ]
+    if not drops_known:
+        lines.append(
+            "dropped frames: unknown (a phone video only holds the frames the "
+            "phone encoded)"
+        )
+        return "\n".join(lines)
     pct = (
         100
         * report.frames_dropped

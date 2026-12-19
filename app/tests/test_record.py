@@ -15,7 +15,7 @@ from isabet.record import ids
 from isabet.record.importer import device_model_from, parse_packet_pts, started_at_from
 from isabet.record.meta import build_meta, meta_errors, now_iso, write_meta
 from isabet.record.recorder import Recorder, RecordingPaths, finalize
-from isabet.record.timing import analyze
+from isabet.record.timing import analyze, format_report
 
 GAP = load_rules()["camera"]["drop_gap_factor"]
 NS_60 = 16_666_667
@@ -205,6 +205,27 @@ def test_import_meta_matches_schema():
     assert meta_errors(m) == []
     assert m["mirrored"] is None
     assert m["device_model"] == "samsung SM-G991B"
+    # The test timing has a gap, but a phone video cannot show drops: unknown.
+    assert m["frames_dropped"] is None
+
+
+def test_frames_dropped_null_only_for_imports():
+    camera = meta()
+    camera["frames_dropped"] = None
+    assert meta_errors(camera)  # a camera recording always counts its drops
+    old_import = meta(source="phone_import", video="P07_S2_T05.mp4", device=None)
+    old_import["frames_dropped"] = 0  # meta.json written before drops were null
+    assert meta_errors(old_import) == []
+    old_import["frames_dropped"] = -1
+    assert meta_errors(old_import)
+
+
+def test_report_without_drop_count():
+    timing = analyze(stamps(120, skip={50}), GAP)
+    assert "dropped frames: 1 " in format_report(timing, None)
+    text = format_report(timing, None, drops_known=False)
+    assert "dropped frames: unknown" in text
+    assert "lost" not in text  # no gap lines
 
 
 @pytest.mark.parametrize("mirrored", [True, False, None])
@@ -377,7 +398,7 @@ def test_started_at_has_zone(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
-def test_import_synthetic_video(tmp_path, monkeypatch):
+def test_import_synthetic_video(tmp_path, monkeypatch, capsys):
     src = tmp_path / "phone.mp4"
     subprocess.run(
         ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=30",
@@ -405,7 +426,8 @@ def test_import_synthetic_video(tmp_path, monkeypatch):
         120,
         30,
     )
-    assert m["frames_dropped"] == 0
+    assert m["frames_dropped"] is None  # unknown for a phone video
+    assert "dropped frames: unknown" in capsys.readouterr().out
     assert m["fps_measured"] == pytest.approx(30, rel=1e-3)
     rows = list(csv.reader((out / "T1_P01_A30.frames.csv").open()))
     assert len(rows) == 31 and rows[1] == ["0", "0"]

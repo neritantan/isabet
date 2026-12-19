@@ -770,3 +770,20 @@ def test_step_is_frozen():
     s = Run().frame()
     with pytest.raises(dataclasses.FrozenInstanceError):
         s.state = State.SETUP
+
+
+def test_no_tilt_back_condition_on_an_unverified_baseline():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(TIMEOUT + DT, make=_tilted)
+    assert run.g.state == State.SETUP and not run.g.calibration_verified
+    low = run.frame(_tilted(run.t))  # relative pitch 0 < head_pitch_deg.min
+    assert "TILT_HEAD_BACK" not in low.conditions
+    far = run.frame(straight(run.t, pitch_deg=STRAIGHT + 30 + R.pitch_max_deg + 5))
+    assert "HEAD_TILTED_TOO_FAR" in far.conditions
+
+
+def test_tilt_back_condition_on_a_verified_baseline():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.calibrate(make=_up)
+    s = run.frame(straight(run.t, pitch_deg=STRAIGHT))
+    assert "TILT_HEAD_BACK" in s.conditions

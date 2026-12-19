@@ -215,6 +215,11 @@ the person's tilt. A normal acceptance writes true; a session that never leaves
 CALIBRATION writes false. Without any usable frame in that window CALIBRATION
 keeps waiting (FACE_NOT_VISIBLE / EYE_NOT_VISIBLE).
 
+Safety: with `calibration_verified` false, **`TILT_HEAD_BACK` is never raised**:
+the unchecked baseline may already hold a tilt, and the person must not be
+led to tilt further on it. A low relative pitch then does not hold SETUP back.
+All other setup alerts, `HEAD_TILTED_TOO_FAR` included, work as usual.
+
 **(b) Drop posture, before DROP**: the open-eye EAR baseline is the median
 `ear_l` / `ear_r` over the last `rules.calibration.ear_window_s` seconds of SETUP
 and AIMING frames whose relative pitch is inside `head_pitch_deg`, taken on

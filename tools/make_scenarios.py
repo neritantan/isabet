@@ -177,8 +177,9 @@ def scenarios() -> dict[str, tuple[str, dict, Builder]]:
             "The head stays tilted back 30 deg: LOOK_STRAIGHT every cooldown until "
             "calibration.timeout_s, then the baseline (the tilted pitch) is "
             "accepted unchecked (calibration_verified false). In SETUP the same "
-            "pitch is relative 0: TILT_HEAD_BACK; then the head goes back by the "
-            "mid-range relative to that baseline."
+            "pitch is relative 0, below head_pitch_deg.min, yet TILT_HEAD_BACK is "
+            "never raised on an unverified baseline; then the head goes back by "
+            "the mid-range relative to that baseline."
         ),
         {},
         Builder()

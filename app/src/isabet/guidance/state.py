@@ -294,8 +294,11 @@ class GuidanceMachine:
                 out.append("TOO_FAR")
         rel = self.relative_pitch(m)
         if rel is not None:
+            # Safety: an unverified baseline may already hold the person's
+            # tilt; never ask them to tilt further on it.
             if rel < self.r.pitch_min_deg:
-                out.append("TILT_HEAD_BACK")
+                if self.calibration_verified:
+                    out.append("TILT_HEAD_BACK")
             elif rel > self.r.pitch_max_deg:
                 out.append("HEAD_TILTED_TOO_FAR")
         return out

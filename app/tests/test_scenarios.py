@@ -149,5 +149,6 @@ def test_calibration_timeout_unverified():
     looks = [a["t_ms"] for a in o["alerts"] if a["id"] == "LOOK_STRAIGHT"]
     assert len(looks) >= 2 and max(looks) < timeout
     assert o["result"]["calibration_verified"] is False
+    assert "TILT_HEAD_BACK" not in ids(o)
     for name in ("drop_yes_left", "calibration_refused_then_upright"):
         assert out(name)["result"]["calibration_verified"] is True

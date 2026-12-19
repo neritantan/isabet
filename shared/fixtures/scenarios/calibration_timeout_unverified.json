@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "calibration_timeout_unverified",
-  "description": "The head stays tilted back 30 deg: LOOK_STRAIGHT every cooldown until calibration.timeout_s, then the baseline (the tilted pitch) is accepted unchecked (calibration_verified false). In SETUP the same pitch is relative 0: TILT_HEAD_BACK; then the head goes back by the mid-range relative to that baseline.",
+  "description": "The head stays tilted back 30 deg: LOOK_STRAIGHT every cooldown until calibration.timeout_s, then the baseline (the tilted pitch) is accepted unchecked (calibration_verified false). In SETUP the same pitch is relative 0, below head_pitch_deg.min, yet TILT_HEAD_BACK is never raised on an unverified baseline; then the head goes back by the mid-range relative to that baseline.",
   "eye": "left",
   "sound_ms": 1500,
   "rules_overrides": {"calibration": {"duration_s": 1, "ear_window_s": 0.5, "timeout_s": 5}, "timers_s": {"close_eye": 2, "second_drug_wait": 1}, "drop": {"window_ms": 300}},
@@ -81,7 +81,7 @@
     "alerts": [
       {"t_ms": 300, "id": "LOOK_STRAIGHT"},
       {"t_ms": 4300, "id": "LOOK_STRAIGHT"},
-      {"t_ms": 5800, "id": "TILT_HEAD_BACK"}
+      {"t_ms": 5800, "id": "BOTTLE_NOT_VISIBLE"}
     ],
     "states": [
       {"t_ms": 0, "state": "CALIBRATION"},

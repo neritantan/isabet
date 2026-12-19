@@ -146,9 +146,10 @@ raw value from MediaPipe.
 
 Why: MediaPipe's pitch is relative to the camera, not to gravity. In T1 (P01,
 docs/feasibility/T1.md) raw pitch minus the inclinometer angle was a constant
-about -18° at every angle from 0° to 60°, most likely because the camera was
-below eye level. A fixed threshold on raw pitch would move with every camera
-position; the difference from a straight-ahead baseline does not.
+about -18° at every angle from 0° to 60°. The camera was at eye level, so the
+possible causes are MediaPipe's zero point or the way the angle label was
+measured. The relative pitch (calibration baseline) removes this offset
+whatever its cause.
 
 ### Left, right and mirroring
 

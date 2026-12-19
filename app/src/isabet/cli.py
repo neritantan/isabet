@@ -214,6 +214,12 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         help="show a window (live; with --source file a replay at the video's speed)",
     )
     run.add_argument(
+        "--no-save-video",
+        dest="save_video",
+        action="store_false",
+        help="live: do not save raw.mp4 and annotated.mp4 in the output folder",
+    )
+    run.add_argument(
         "--tip-model",
         help="scripted:<scenario.json> (tip, p_drop and events replayed by frame "
         "index) | fake-marker[:<settings.json>] (coloured sticker at the tip; no "

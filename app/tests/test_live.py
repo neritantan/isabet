@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -13,6 +15,7 @@ from isabet.contracts import Box, Frame
 from isabet.guidance.alerts import Started
 from isabet.io.audio import SpeakerAudio, read_wav
 from isabet.io.camera import CameraInfo
+from isabet.io.video_writer import RecordingReport
 from isabet.io.window import NO_KEY, has_display
 from isabet.live import (
     KEY_SPACE,
@@ -102,6 +105,35 @@ class FakeWindow:
         self.closed = True
 
 
+class FakeRecorder:
+    """Stands in for RecordingWriter: keeps the frames it is given."""
+
+    made: ClassVar[list[FakeRecorder]] = []
+    error_for: ClassVar[dict[str, str]] = {}  # stem name -> error at close
+    codec = "h264"
+    dropped = 0
+
+    def __init__(self, stem, width, height, fps):
+        self.stem, self.size, self.fps = stem, (width, height), fps
+        self.path = stem.with_suffix(".mp4")
+        self.images = []
+        self.closed = False
+        self.error = FakeRecorder.error_for.get(stem.name)
+        FakeRecorder.made.append(self)
+
+    @property
+    def frames(self):
+        return len(self.images)
+
+    def write(self, bgr):
+        self.images.append(bgr)
+
+    def close(self):
+        self.closed = True
+        n = len(self.images)
+        return RecordingReport(self.path, "h264", n, 0, n / 30, 1000, self.error)
+
+
 class FixedTip:
     name = "fixed"
 
@@ -116,11 +148,18 @@ def model(tmp_path):
     return p
 
 
+@pytest.fixture(autouse=True)
+def _fresh_recorders():
+    FakeRecorder.made.clear()
+    FakeRecorder.error_for.clear()
+
+
 def _run(tmp_path, model, camera=None, **kw):
     out = tmp_path / "live"
     kw.setdefault("tracker", FaceTracker())
     kw.setdefault("log", lambda _s: None)
     kw.setdefault("disconnect_hold_s", 0)
+    kw.setdefault("recorder", FakeRecorder)
     summary = run_live(
         camera or FakeCamera(),
         out,
@@ -185,6 +224,136 @@ def test_max_frames(tmp_path, model):
     summary, out, lines = _run(tmp_path, model, FakeCamera(n=10), max_frames=3)
     assert summary.frames == len(lines) == 3
     assert _stop(out) == {"reason": "max_frames", "detail": None}
+
+
+# --- saved video --------------------------------------------------------------------
+
+
+def test_saves_raw_and_annotated_video_by_default(tmp_path, model):
+    logs = []
+    summary, out, lines = _run(tmp_path, model, FakeCamera(n=5), log=logs.append)
+    raw, ann = FakeRecorder.made
+    assert (raw.stem, ann.stem) == (out / "raw", out / "annotated")
+    assert raw.size == (W, H) and ann.size == (540, 960)
+    assert raw.frames == ann.frames == len(lines) == 5
+    assert raw.images[0].shape == (H, W, 3)  # as received, not scaled
+    assert raw.closed and ann.closed
+    assert [r.frames for r in summary.videos] == [5, 5]
+    assert any(x.startswith("saved raw.mp4: 5 frames") for x in logs)
+
+
+def test_no_save_video(tmp_path, model):
+    summary, _out, _lines = _run(tmp_path, model, save_video=False)
+    assert FakeRecorder.made == [] and summary.videos == []
+
+
+def test_annotated_video_is_the_window_image(tmp_path, model):
+    window = FakeWindow()
+    _run(tmp_path, model, FakeCamera(n=3), window=window)
+    ann = FakeRecorder.made[1]
+    assert all(
+        np.array_equal(a, b) for a, b in zip(ann.images, window.images[:3], strict=True)
+    )
+
+
+def _frame_output():
+    from isabet.contracts import FrameMeasures
+    from isabet.guidance.state import State, Step
+    from isabet.pipeline import FrameOutput
+
+    return FrameOutput(
+        FrameMeasures(0, 0, False), None, None, None, (), Step(0, State.SETUP), None
+    )
+
+
+def test_rec_mark_only_while_recording():
+    out = _frame_output()
+    bgr = np.zeros((H, W, 3), np.uint8)
+    plain = draw_live(bgr, out, fps=30, f_source="cli")
+    rec = draw_live(bgr, out, fps=30, f_source="cli", recording=True)
+    top_right = (slice(0, 30), slice(470, 540))
+    assert not np.array_equal(plain[top_right], rec[top_right])
+    assert (rec[top_right][..., 2] > 200).any()  # red
+
+
+def test_cli_no_save_video_flag():
+    from isabet.cli import build_parser
+
+    args = build_parser().parse_args(["run", "--source", "camera", "--no-save-video"])
+    assert args.save_video is False
+    args = build_parser().parse_args(["run", "--source", "camera"])
+    assert args.save_video is True
+
+
+def test_run_json_lists_the_videos(tmp_path, model, schema_errors):
+    _summary, out, _lines = _run(tmp_path, model, FakeCamera(n=4))
+    run = json.loads((out / "run.json").read_text())
+    assert schema_errors("run", run) == []
+    assert run["videos"] == [
+        {"file": f, "codec": "h264", "frames": 4, "dropped": 0, "size_bytes": 1000,
+         "error": None}
+        for f in ("raw.mp4", "annotated.mp4")
+    ]  # fmt: skip
+    _s, out2, _l = _run(tmp_path / "b", model, save_video=False)
+    assert "videos" not in json.loads((out2 / "run.json").read_text())
+
+
+def test_encoder_error_is_reported_at_once(tmp_path, model, schema_errors):
+    FakeRecorder.error_for["raw"] = "OSError: ffmpeg exited with 1 while writing"
+    logs = []
+    _summary, out, _lines = _run(tmp_path, model, FakeCamera(n=4), log=logs.append)
+    run = json.loads((out / "run.json").read_text())
+    assert schema_errors("run", run) == []
+    assert run["videos"][0]["error"] == "OSError: ffmpeg exited with 1 while writing"
+    assert run["videos"][1]["error"] is None
+    assert any("ERROR: OSError: ffmpeg exited" in x for x in logs)
+    assert any(x.startswith("WARNING: raw.mp4 may be incomplete") for x in logs)
+
+
+class ExplodingCloseRecorder(FakeRecorder):
+    def close(self):
+        self.closed = True
+        raise RuntimeError("boom")
+
+
+def test_one_failing_close_does_not_stop_the_others(tmp_path, model):
+    made = []
+
+    def recorder(stem, *a):
+        cls = ExplodingCloseRecorder if stem.name == "raw" else FakeRecorder
+        made.append(cls(stem, *a))
+        return made[-1]
+
+    summary, out, _lines = _run(tmp_path, model, FakeCamera(n=3), recorder=recorder)
+    assert all(r.closed for r in made)
+    assert summary.videos[0].error == "RuntimeError: boom"
+    assert summary.videos[1].error is None and summary.videos[1].frames == 3
+    assert (out / "run.json").is_file()
+
+
+@pytest.mark.parametrize("how", ["error", "ctrl_c"])
+def test_writers_are_closed_when_the_run_breaks(tmp_path, model, how):
+    cam = (
+        FakeCamera(n=10, fail_at=4)
+        if how == "error"
+        else FakeCamera(n=10, interrupt_at=4)
+    )
+    summary, out, _lines = _run(tmp_path, model, cam)
+    assert [r.closed for r in FakeRecorder.made] == [True, True]
+    assert [v.frames for v in summary.videos] == [4, 4]
+    assert len(json.loads((out / "run.json").read_text())["videos"]) == 2
+
+
+def test_a_writer_that_cannot_start_is_an_error(tmp_path, model):
+    def recorder(stem, *a):
+        if stem.name == "annotated":
+            raise OSError("no space left")
+        return FakeRecorder(stem, *a)
+
+    summary, out, lines = _run(tmp_path, model, FakeCamera(n=3), recorder=recorder)
+    assert summary.stop_reason == "error" and "no space left" in summary.stop_detail
+    assert FakeRecorder.made[0].closed  # the raw writer already made is finished
+    assert (out / "run.json").is_file() and lines == []
 
 
 # --- why the run stopped ------------------------------------------------------------
@@ -424,3 +593,73 @@ def test_cli_camera_goes_to_live_mode(monkeypatch):
 def test_cli_camera_rejects_before_opening_the_camera(extra, message, capsys):
     assert main(["run", "--source", "camera", *extra]) == 2
     assert message in capsys.readouterr().err
+
+
+# --- make demo -----------------------------------------------------------------------
+
+
+def test_make_demo_runs_live_without_video_and_with_the_red_preset():
+    import shlex
+    import shutil
+    import subprocess
+
+    from isabet.cli import build_parser
+    from isabet.guidance.rules import load_rules_override
+    from isabet.infer.fake_marker import MarkerSettings
+    from isabet.paths import REPO
+
+    if shutil.which("make") is None:
+        pytest.skip("no make")
+    printed = subprocess.run(
+        ["make", "-n", "--no-print-directory", "demo"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    lines = printed.replace("\\\n", " ").splitlines()  # join continued lines
+    (cmd,) = [x for x in lines if "isabet run" in x]
+    words = shlex.split(cmd)
+    args = build_parser().parse_args(words[words.index("isabet") + 1 :])
+    assert (args.source, args.show, args.audio) == ("camera", True, "speaker")
+    assert args.save_video is False
+    assert args.tip_model == "fake-marker:red"
+    assert args.rules_override == "shared/rules/demo.json"
+    rules, override = load_rules_override(str(REPO / args.rules_override))
+    assert override is not None and rules["timers_s"]["close_eye"] == 10
+    tip, name = live._tip_model(args.tip_model)  # the preset resolves
+    assert name == "fake-marker"
+    assert tip.s == MarkerSettings.from_file(Path("red"))
+
+
+def test_demo_checklist_has_the_privacy_line():
+    from isabet.paths import REPO
+
+    text = (REPO / "docs" / "demo.md").read_text(encoding="utf-8")
+    assert "video saving off, or consent from everyone in view" in text
+
+
+def test_demo_args_hold_no_live_only_flags():
+    """make demo-replay (file mode) reuses DEMO_ARGS: they must parse there too."""
+    import shlex
+    import shutil
+    import subprocess
+
+    from isabet.cli import build_parser
+    from isabet.paths import REPO
+
+    if shutil.which("make") is None:
+        pytest.skip("no make")
+    value = subprocess.run(
+        ["make", "-s", "--no-print-directory", "--eval=print-demo-args: ; @echo $(DEMO_ARGS)",
+         "print-demo-args"],
+        cwd=REPO, capture_output=True, text=True, check=True,
+    ).stdout.strip()  # fmt: skip
+    words = shlex.split(value)
+    assert words == [
+        "--tip-model", "fake-marker:red", "--rules-override", "shared/rules/demo.json"
+    ]  # fmt: skip
+    args = build_parser().parse_args(
+        ["run", "--source", "file", "--video", "x.mp4", *words]
+    )
+    assert args.save_video is True  # no --no-save-video in DEMO_ARGS

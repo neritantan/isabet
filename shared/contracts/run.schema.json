@@ -238,6 +238,57 @@
         "detail"
       ],
       "additionalProperties": false
+    },
+    "videos": {
+      "type": "array",
+      "description": "Live mode with saving on (the default; off with --no-save-video): the videos written next to run.json, raw then annotated. Frame k of a video is frames.jsonl line k while dropped is 0",
+      "items": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+\\.(mp4|avi)$",
+            "description": "File name in the run folder, e.g. raw.mp4, annotated.mp4"
+          },
+          "codec": {
+            "enum": [
+              "h264",
+              "mjpg"
+            ],
+            "description": "h264 through ffmpeg; mjpg (.avi) when ffmpeg is missing"
+          },
+          "frames": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Frames written to the file"
+          },
+          "dropped": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Frames not written: the encoder fell behind, or came after an error"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the encoder failed (e.g. ffmpeg exited while writing); the file may be incomplete. null when it finished normally"
+          }
+        },
+        "required": [
+          "file",
+          "codec",
+          "frames",
+          "dropped",
+          "size_bytes",
+          "error"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

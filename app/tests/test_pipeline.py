@@ -135,7 +135,15 @@ def test_run_file_outputs(tmp_path, schema_errors):
         assert schema_errors("frame_log", line) == []
     assert [x["face"] for x in lines] == [True, False] * 5
     assert lines[0]["dist_mm"] == pytest.approx(1371 * 11.7 / 40)
-    assert lines[0]["state"] is None and lines[0]["alerts"] == []
+    # The state machine runs; no face on every other frame: FACE_NOT_VISIBLE
+    # never persists long enough for a sound in 10 frames.
+    assert {x["state"] for x in lines} == {"CALIBRATION"}
+    assert all(x["alerts"] == [] and x["tip"] is None for x in lines)
+    result = json.loads((out / "result.json").read_text())
+    assert schema_errors("session_result", result) == []
+    assert result["eye"] == "unknown" and result["models"] == {}
+    assert result["tip_contact"] is None  # no event detector
+    assert result["rules_version"] == run["rules_version"]
     t = [x["t_ms"] for x in lines]
     assert all(b > a for a, b in itertools.pairwise(t))
     assert tracker.calls == t
@@ -206,7 +214,7 @@ def test_run_file_max_frames(tmp_path, schema_errors):
         ],
         ["run", "--source", "file", "--out-dir", "o"],
     ],
-    ids=["camera", "show", "speaker", "tip-model", "no-video"],
+    ids=["camera", "show", "speaker", "fake-marker", "no-video"],
 )
 def test_cli_run_not_implemented_or_incomplete(argv, capsys):
     assert main(argv) == 2
@@ -225,3 +233,26 @@ def test_cli_run_rejects_bad_flags(extra):
     argv = ["run", "--source", "file", "--video", "x", "--out-dir", "o", *extra]
     with pytest.raises(SystemExit):
         main(argv)
+
+
+def test_cli_run_scripted_needs_the_file(tmp_path, capsys):
+    argv = ["run", "--source", "file", "--video", "x", "--out-dir", "o"]
+    missing = tmp_path / "none.json"
+    assert main([*argv, "--tip-model", f"scripted:{missing}"]) == 2
+    assert "no such scenario file" in capsys.readouterr().err
+
+
+def test_frame_line_with_guidance_fields(schema_errors):
+    from isabet.contracts import Box, Event
+
+    line = frame_line(
+        FrameMeasures(0, 0, False),
+        tip=Box(10, 20, 30, 40, 0.8, "tip"),
+        p_drop=0.4,
+        events=[Event("DROP", 0, 0.9)],
+        state="AIMING",
+        alerts=["TIP_TOO_CLOSE"],
+    )
+    assert line["tip"] == {"x": 20, "y": 30, "score": 0.8}
+    assert line["events"] == [{"kind": "DROP", "t_ms": 0, "p": 0.9}]
+    assert schema_errors("frame_log", line) == []

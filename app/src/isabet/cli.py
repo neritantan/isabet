@@ -75,8 +75,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         missing.append("--show")
     if args.audio == "speaker":
         missing.append("--audio speaker")
-    if args.tip_model:
-        missing.append("--tip-model")
+    if args.tip_model and not args.tip_model.startswith("scripted:"):
+        missing.append(f"--tip-model {args.tip_model.split(':')[0]}")
     if missing:
         print(f"isabet run: {', '.join(missing)} not implemented yet", file=sys.stderr)
         return 2
@@ -85,7 +85,31 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 2
 
     from isabet.perception.face import FaceLandmarkerVideo, default_model_path
-    from isabet.pipeline import run_file
+    from isabet.pipeline import LogAudio, NoAudio, run_file
+
+    models: dict = {}
+    if args.tip_model:
+        from isabet.events.scripted import ScriptedEventDetector
+        from isabet.infer.scripted import ScriptedModels
+        from isabet.paths import load_json
+
+        script = Path(args.tip_model.removeprefix("scripted:"))
+        if not script.is_file():
+            print(f"isabet run: no such scenario file: {script}", file=sys.stderr)
+            return 2
+        scenario = load_json(script)
+        fake = ScriptedModels(scenario)
+        name = f"scripted:{fake.name}"
+        models = {
+            "tip_detector": fake,
+            "drop_classifier": fake,
+            "event_detector": ScriptedEventDetector.from_scenario(scenario),
+            "names": {
+                "tip_detector": name,
+                "drop_classifier": name,
+                "event_detector": name,
+            },
+        }
 
     model = default_model_path()
     with FaceLandmarkerVideo(model) as tracker:
@@ -98,6 +122,12 @@ def cmd_run(args: argparse.Namespace) -> int:
             assume_focal_px=args.assume_focal_px,
             mirrored=args.mirrored,
             out_video=Path(args.out_video) if args.out_video else None,
+            tip_detector=models.get("tip_detector"),
+            drop_classifier=models.get("drop_classifier"),
+            event_detector=models.get("event_detector"),
+            models=models.get("names"),
+            second_drug_enabled=args.second_drug,
+            audio=LogAudio() if args.audio == "log" else NoAudio(),
         )
     return 0
 
@@ -119,7 +149,7 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
     focal.add_argument(
         "--focal-px",
         type=float,
-        help="measured focal length in pixels at the corrected full-resolution width",
+        help="measured focal length in pixels for the corrected full-resolution frame",
     )
     focal.add_argument(
         "--assume-focal-px",
@@ -134,7 +164,17 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
     )
     run.add_argument("--audio", choices=("speaker", "log", "none"), default="log")
     run.add_argument("--show", action="store_true", help="show a window (live)")
-    run.add_argument("--tip-model", help="fake-marker | scripted:<path> | onnx:<path>")
+    run.add_argument(
+        "--tip-model",
+        help="scripted:<scenario.json> (tip, p_drop and events replayed by frame "
+        "index); fake-marker | onnx:<path> not implemented yet. "
+        "Left out: no tip model, the session stays in SETUP",
+    )
+    run.add_argument(
+        "--second-drug",
+        action="store_true",
+        help="session setting: wait for a second drug after a yes result",
+    )
 
 
 def cmd_not_implemented(args: argparse.Namespace) -> int:

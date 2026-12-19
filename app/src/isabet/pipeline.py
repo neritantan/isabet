@@ -1,10 +1,14 @@
-"""The processing loop. File mode (headless) is implemented here; live mode
-plugs into the same steps later (docs/notes/ownership-file-mode.md).
+"""The processing loop (docs/plan.md WP4-WP6).
 
-Today the loop is: video file -> FaceLandmarker -> measures -> frames.jsonl,
-run.json, landmarks.npy and the annotated video. There is no tip model, event
-detector or state machine yet, so tip/p_drop/state are null and events/alerts
-are empty in every line.
+Per frame, `Session.process(frame)`: FaceLandmarker -> measures -> tip model
+and drop classifier (or none) -> event detector -> state machine -> alert
+manager. It returns a FrameOutput: the frames.jsonl line, the landmarks and
+the alert sound that starts on this frame, if any. Playing it is the caller's
+job (AudioSink), so file mode (`run_file`, here) and live mode (P1, camera,
+docs/notes/ownership-file-mode.md) share the same per-frame step.
+
+File mode writes frames.jsonl, run.json, result.json, landmarks.npy and the
+annotated video.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -19,18 +24,31 @@ from typing import Protocol
 import cv2
 import numpy as np
 
-from isabet.contracts import FrameMeasures
+from isabet.contracts import (
+    AudioSink,
+    Box,
+    DropClassifier,
+    Event,
+    EventDetector,
+    Frame,
+    FrameMeasures,
+    TipDetector,
+)
+from isabet.guidance.alerts import AlertManager, Started
+from isabet.guidance.rules import GuidanceRules
+from isabet.guidance.state import GuidanceMachine, Step
 from isabet.io.video_file import VideoFileSource, VideoInfo
 from isabet.io.video_writer import MjpgWriter, to_h264
 from isabet.measures import landmarks as lm
 from isabet.measures.frame import frame_measures
 from isabet.measures.scale import scale_focal
-from isabet.paths import load_json, load_rules
+from isabet.paths import SHARED, load_alerts, load_json, load_rules
 from isabet.perception.draw import annotate
 from isabet.perception.face import FaceResult
 
 FRAME_LOG_VERSION = 1
 RUN_VERSION = 1
+RESULT_VERSION = 1
 
 
 class FaceTracker(Protocol):
@@ -101,17 +119,164 @@ def resolve_mirror(cli_mirrored: bool | None, video: Path) -> Mirror:
     return Mirror(None, "unknown")
 
 
-def frame_line(m: FrameMeasures) -> dict:
-    """One frames.jsonl line (shared/contracts/frame_log.schema.json)."""
+def frame_line(
+    m: FrameMeasures,
+    *,
+    tip: Box | None = None,
+    p_drop: float | None = None,
+    events: Sequence[Event] = (),
+    state: str | None = None,
+    alerts: Sequence[str] = (),
+) -> dict:
+    """One frames.jsonl line (shared/contracts/frame_log.schema.json).
+
+    `alerts`: the alert sounds that start on this frame (at most one).
+    """
     return {
         "schema_version": FRAME_LOG_VERSION,
         **dataclasses.asdict(m),
-        "tip": None,
-        "p_drop": None,
-        "events": [],
-        "state": None,
-        "alerts": [],
+        "tip": None
+        if tip is None
+        else {
+            "x": (tip.x1 + tip.x2) / 2,
+            "y": (tip.y1 + tip.y2) / 2,
+            "score": tip.score,
+        },
+        "p_drop": p_drop,
+        "events": [dataclasses.asdict(e) for e in events],
+        "state": state,
+        "alerts": list(alerts),
     }
+
+
+@dataclass(frozen=True)
+class FrameOutput:
+    """Everything one frame produced."""
+
+    measures: FrameMeasures
+    points: np.ndarray | None  # (478, 3) landmark pixels of the corrected frame
+    tip: Box | None
+    p_drop: float | None
+    events: tuple[Event, ...]
+    step: Step  # state, conditions and cues of the state machine
+    started: Started | None  # alert sound that starts on this frame
+
+    def line(self) -> dict:
+        """The frames.jsonl line of this frame."""
+        return frame_line(
+            self.measures,
+            tip=self.tip,
+            p_drop=self.p_drop,
+            events=self.events,
+            state=self.step.state.value,
+            alerts=[self.started.id] if self.started else [],
+        )
+
+
+class Session:
+    """One drop session: the per-frame step shared by file and live mode.
+
+    Frames must come in time order, from one source (FaceLandmarker VIDEO
+    mode). `mirrored` as run.json video.mirrored: None makes the result eye
+    "unknown". Without an event detector `tip_contact` is unknown (null).
+    """
+
+    def __init__(
+        self,
+        *,
+        tracker: FaceTracker,
+        f_px: float | None,
+        mirrored: bool | None,
+        tip_detector: TipDetector | None = None,
+        drop_classifier: DropClassifier | None = None,
+        event_detector: EventDetector | None = None,
+        second_drug_enabled: bool = False,
+        rules: Mapping | None = None,
+        alerts: Sequence[Mapping] | None = None,
+        audio_folder: Path | None = None,
+    ):
+        self.rules = rules if rules is not None else load_rules()
+        alerts = alerts if alerts is not None else load_alerts()
+        folder = audio_folder or SHARED / "audio" / self.rules["language"]
+        self.tracker = tracker
+        self.f_px = f_px
+        self.iris_mm = self.rules["measures"]["iris_diameter_mm"]
+        self.tip_detector = tip_detector
+        self.drop_classifier = drop_classifier
+        self.event_detector = event_detector
+        self.machine = GuidanceMachine(
+            GuidanceRules.from_rules(self.rules),
+            second_drug_enabled=second_drug_enabled,
+            mirrored=mirrored,
+            events_available=event_detector is not None,
+        )
+        self.alerts = AlertManager.from_files(alerts, self.rules, folder)
+
+    def process(self, frame: Frame, extra_events: Sequence[Event] = ()) -> FrameOutput:
+        """One frame. `extra_events` are added to the event detector's (e.g. a
+        key press standing in for DROP in live mode before the real model)."""
+        face = self.tracker.detect(frame.bgr, frame.t_ms)
+        pts = face.points if face else None
+        m = frame_measures(
+            frame.t_ms,
+            frame.idx,
+            pts,
+            face.blendshapes if face else None,
+            face.matrix if face else None,
+            iris_mm=self.iris_mm,
+            f_px=self.f_px,
+            bgr=frame.bgr,
+        )
+        tip = None
+        if self.tip_detector is not None:
+            boxes = [b for b in self.tip_detector.detect(frame) if b.cls == "tip"]
+            tip = max(boxes, key=lambda b: b.score) if boxes else None
+        p_drop = None
+        if self.drop_classifier is not None and tip is not None:
+            p_drop = self.drop_classifier.p_drop(frame, tip)
+        events = list(
+            self.event_detector.update(m, tip, p_drop) if self.event_detector else ()
+        )
+        events += extra_events
+        step = self.machine.step(m, tip, p_drop, events)
+        started = self.alerts.update(step.t_ms, step.conditions, step.cues)
+        return FrameOutput(m, pts, tip, p_drop, tuple(events), step, started)
+
+    def result(
+        self,
+        *,
+        started_at: str,
+        app_version: str,
+        git_commit: str | None,
+        models: Mapping[str, str],
+    ) -> dict:
+        """result.json (shared/contracts/session_result.schema.json)."""
+        out = {
+            "schema_version": RESULT_VERSION,
+            "started_at": started_at,
+            **self.machine.result().fields(),
+            "app_version": app_version,
+            "rules_version": self.rules["rules_version"],
+            "models": dict(models),
+        }
+        if git_commit and not git_commit.endswith("-dirty"):
+            out["git_commit"] = git_commit  # the schema has no -dirty form
+        return out
+
+
+class LogAudio:
+    """AudioSink for --audio log: prints the alert instead of playing it."""
+
+    def __init__(self, log: Callable[[str], None] = print):
+        self.log = log
+
+    def play(self, alert_id: str) -> None:
+        self.log(f"ALERT {alert_id}")
+
+
+class NoAudio:
+    def play(self, alert_id: str) -> None:
+        pass
 
 
 def sha256_file(path: Path) -> str:
@@ -179,13 +344,21 @@ def run_file(
     mirrored: bool | None = None,
     out_video: Path | None = None,
     max_frames: int | None = None,
+    tip_detector: TipDetector | None = None,
+    drop_classifier: DropClassifier | None = None,
+    event_detector: EventDetector | None = None,
+    models: Mapping[str, str] | None = None,
+    second_drug_enabled: bool = False,
+    audio: AudioSink | None = None,
     log=print,
 ) -> dict:
     """Processes `video` into `out_dir`; returns the run.json content.
 
-    Writes frames.jsonl, run.json, landmarks.npy ((N, 478, 3) float32,
-    NaN without a face) and the annotated video as MJPG .avi and H.264 .mp4
-    (`out_video` names the .mp4; default <out_dir>/annotated.mp4).
+    Writes frames.jsonl, run.json, result.json, landmarks.npy ((N, 478, 3)
+    float32, NaN without a face) and the annotated video as MJPG .avi and
+    H.264 .mp4 (`out_video` names the .mp4; default <out_dir>/annotated.mp4).
+    `models` names the models for result.json (e.g. {"tip_detector":
+    "scripted:<name>"}); `audio` gets every alert that starts (default: none).
     """
     from isabet.record.meta import app_version, git_commit, now_iso
 
@@ -194,7 +367,7 @@ def run_file(
     mp4 = out_video or out_dir / "annotated.mp4"
     avi = out_dir / (mp4.stem + ".avi")
     rules = load_rules()
-    iris_mm = rules["measures"]["iris_diameter_mm"]
+    audio = audio or NoAudio()
 
     mirror = resolve_mirror(mirrored, video)
     if mirror.mirrored is None:
@@ -215,6 +388,16 @@ def run_file(
         )
         if focal.source == "assumed":
             log("WARNING: f_px is assumed, not measured: every dist_mm is unvalidated")
+        session = Session(
+            tracker=tracker,
+            f_px=focal.f_px,
+            mirrored=mirror.mirrored,
+            tip_detector=tip_detector,
+            drop_classifier=drop_classifier,
+            event_detector=event_detector,
+            second_drug_enabled=second_drug_enabled,
+            rules=rules,
+        )
         writer = MjpgWriter(
             avi, _half(info.width), _half(info.height), info.fps or 30.0
         )
@@ -224,18 +407,11 @@ def run_file(
         try:
             with (out_dir / "frames.jsonl").open("w", encoding="utf-8") as fl:
                 for frame in src.frames():
-                    face = tracker.detect(frame.bgr, frame.t_ms)
-                    pts = face.points if face else None
-                    m = frame_measures(
-                        frame.t_ms,
-                        frame.idx,
-                        pts,
-                        face.blendshapes if face else None,
-                        face.matrix if face else None,
-                        iris_mm=iris_mm,
-                        f_px=focal.f_px,
-                    )
-                    fl.write(json.dumps(frame_line(m)) + "\n")
+                    out = session.process(frame)
+                    m, pts = out.measures, out.points
+                    if out.started:
+                        audio.play(out.started.id)
+                    fl.write(json.dumps(out.line()) + "\n")
                     all_points.append(
                         pts.astype(np.float32)
                         if pts is not None
@@ -279,6 +455,15 @@ def run_file(
     )
     (out_dir / "run.json").write_text(
         json.dumps(run, indent=2) + "\n", encoding="utf-8"
+    )
+    result = session.result(
+        started_at=started_at,
+        app_version=app_version(),
+        git_commit=git_commit(),
+        models=models or {},
+    )
+    (out_dir / "result.json").write_text(
+        json.dumps(result, indent=2) + "\n", encoding="utf-8"
     )
     log(f"done: {processed} frames, {faces} with a face -> {out_dir}")
     return run

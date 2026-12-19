@@ -160,9 +160,13 @@ baseline would already contain the tilt and every relative pitch would be off
 by it. A CALIBRATION frame whose raw `pitch_deg` differs from
 `calibration.straight_pitch_deg` by more than
 `calibration.straight_pitch_tolerance_deg` raises `LOOK_STRAIGHT` (a condition,
-with the usual persistence and cooldown) and restarts calibration: the time sum
-and every collected value are dropped. So the baseline is taken only from frames
-within the tolerance. Frames without a pitch are not checked. Both values are **[Estimate]**: T1 (P01, camera at eye level) gave a
+with the usual persistence and cooldown) and is left out: its values do not
+enter the baseline and its time does not count. Calibration restarts (the time
+sum and every collected value are dropped) only when such frames follow each
+other without a break for `calibration.reset_after_ms` **[Estimate]**; any
+other frame ends the run, so a single tilted frame never resets it. The baseline
+is taken only from frames within the tolerance. Frames without a pitch are not
+checked. Both values are **[Estimate]**: T1 (P01, camera at eye level) gave a
 raw pitch of about -17° looking straight; it depends on the camera and the
 person, so the tolerance is wide (10°: a head tilted back 15° or more is
 refused, T1 raw pitch at 15° was -2°).

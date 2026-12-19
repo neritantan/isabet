@@ -199,18 +199,64 @@ def test_straight_tolerance_edge(sign):
     assert s.conditions == ("LOOK_STRAIGHT",)
 
 
-def test_a_tilt_restarts_calibration():
+def _up(t):
+    return straight(t, pitch_deg=STRAIGHT)
+
+
+def _tilted(t):
+    # Tilted 30 deg, and an iris value that would show if it entered the baseline.
+    return straight(t, pitch_deg=STRAIGHT + 30, iris_px=80.0)
+
+
+def test_a_single_tilted_frame_does_not_reset_and_stays_out():
     run = Run(rules=R_REAL_STRAIGHT)
-    up = lambda t: straight(t, pitch_deg=STRAIGHT)
-    run.hold(R.calibration_ms - DT, make=up)
-    s = run.frame(straight(run.t, pitch_deg=STRAIGHT + 30))
-    assert s.conditions == ("LOOK_STRAIGHT",)
-    run.hold(R.calibration_ms, make=up)
-    assert run.g.state == State.CALIBRATION  # the time before the tilt is gone
-    run.hold(2 * DT, make=up)
+    run.hold(R.calibration_ms // 2, make=_up)
+    s = run.frame(_tilted(run.t))
+    assert s.state == State.CALIBRATION and s.conditions == ("LOOK_STRAIGHT",)
+    # The time before the tilt still counts: only about half is left.
+    run.hold(R.calibration_ms // 2 + 2 * DT, make=_up)
     assert run.g.state == State.SETUP
-    # Only frames after the restart count: the baseline has no tilted pitch.
-    assert run.g.baseline.pitch_deg == pytest.approx(STRAIGHT)
+    b = run.g.baseline
+    assert b.pitch_deg == pytest.approx(STRAIGHT) and b.iris_px == pytest.approx(40.0)
+
+
+def test_a_tilt_shorter_than_reset_after_does_not_reset():
+    reset = R_REAL_STRAIGHT.calibration_reset_after_ms
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(R.calibration_ms - 2 * DT, make=_up)
+    run.hold(reset - DT, make=_tilted)  # run lasts reset - 2 DT
+    assert run.g.state == State.CALIBRATION
+    # 700 ms counted; the first upright frame after the tilt adds no time (the
+    # gap is not face-visible straight time), the next three add 300 ms.
+    run.hold(4 * DT, make=_up)
+    assert run.g.state == State.SETUP
+    assert run.g.baseline.iris_px == pytest.approx(40.0)
+
+
+def test_a_tilt_longer_than_reset_after_restarts_calibration():
+    reset = R_REAL_STRAIGHT.calibration_reset_after_ms
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(R.calibration_ms - 2 * DT, make=_up)
+    run.hold(reset + 2 * DT, make=_tilted)
+    run.hold(R.calibration_ms - DT, make=_up)
+    assert run.g.state == State.CALIBRATION  # the time before the tilt is gone
+    run.hold(2 * DT, make=_up)
+    assert run.g.state == State.SETUP
+    assert run.g.baseline.iris_px == pytest.approx(40.0)
+
+
+def test_a_broken_tilt_run_does_not_add_up():
+    # Tilted runs shorter than reset_after_ms, split by upright frames, never
+    # reset: the run must be without a break.
+    reset = R_REAL_STRAIGHT.calibration_reset_after_ms
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(R.calibration_ms // 2, make=_up)
+    for _ in range(3):
+        run.hold(reset // 2, make=_tilted)
+        run.frame(_up(run.t))
+    # 400 ms counted before; with a reset, 700 ms more would not be enough.
+    run.hold(R.calibration_ms // 2 + 2 * DT, make=_up)
+    assert run.g.state == State.SETUP
 
 
 def test_frames_without_pitch_are_not_checked():

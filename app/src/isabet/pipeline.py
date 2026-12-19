@@ -230,7 +230,8 @@ class Session:
         tip = None
         if self.tip_detector is not None:
             if getattr(self.tip_detector, "needs_face", False):
-                found = self.tip_detector.detect(frame, face=pts)  # e.g. fake-marker
+                # e.g. fake-marker: searches near the face, checks the size
+                found = self.tip_detector.detect(frame, face=pts, mm_per_px=m.mm_per_px)
             else:
                 found = self.tip_detector.detect(frame)
             boxes = [b for b in found if b.cls == "tip"]

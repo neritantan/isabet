@@ -42,7 +42,9 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     )
     p.add_argument("--focal-px", type=float, help="focal length in pixels")
     p.add_argument(
-        "--focal-px-width", type=int, help="image width focal-px was measured at"
+        "--focal-px-long-edge",
+        type=int,
+        help="long edge (px) of the frame focal-px was measured on",
     )
     p.add_argument(
         "--queue-frames", type=int, default=120, help="writer queue size in frames"
@@ -68,8 +70,8 @@ def cmd_record(args: argparse.Namespace) -> int:
     except InvalidIdError as exc:
         print(exc)
         return 2
-    if (args.focal_px is None) != (args.focal_px_width is None):
-        print("--focal-px and --focal-px-width go together")
+    if (args.focal_px is None) != (args.focal_px_long_edge is None):
+        print("--focal-px and --focal-px-long-edge go together")
         return 2
     if args.mirrored is not None and args.import_video is None:
         print("--mirrored goes with --import; camera recordings are never mirrored")
@@ -84,7 +86,7 @@ def cmd_record(args: argparse.Namespace) -> int:
             operator=args.operator,
             mirrored=None if args.mirrored is None else args.mirrored == "true",
             focal_px=args.focal_px,
-            focal_px_width=args.focal_px_width,
+            focal_px_long_edge=args.focal_px_long_edge,
         )
 
     from isabet.io.camera import CameraSettings, CameraSource
@@ -103,7 +105,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         preview=preview,
         operator=args.operator,
         focal_px=args.focal_px,
-        focal_px_width=args.focal_px_width,
+        focal_px_long_edge=args.focal_px_long_edge,
         queue_frames=args.queue_frames,
     )
     settings = CameraSettings(args.device, args.width, args.height, args.fps)

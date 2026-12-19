@@ -145,7 +145,7 @@
         "null"
       ],
       "exclusiveMinimum": 0,
-      "description": "Focal length in pixels at video.width; null if unknown (then dist_mm is null in every frame). Only meta and cli are measurements"
+      "description": "Focal length in pixels for the corrected frame video.width x video.height (meta: focal_px x max(width, height) / focal_px_long_edge); null if unknown (then dist_mm is null in every frame). Only meta and cli are measurements"
     },
     "f_source": {
       "enum": [

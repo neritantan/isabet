@@ -62,14 +62,17 @@ def resolve_focal(
     cli_f_px: float | None,
     video: Path,
     width: int,
+    height: int,
     *,
     assumed_f_px: float | None = None,
 ) -> Focal:
-    """f in pixels at `width` (the corrected full-resolution frame width).
+    """f in pixels for the corrected full-resolution frame `width` x `height`.
 
     --focal-px (a real measurement, "cli") or --assume-focal-px ("assumed"),
-    both given at that width; else focal_px from <stem>.meta.json scaled from
-    focal_px_width to `width` ("meta"); else unknown ("none").
+    both given for that frame; else focal_px from <stem>.meta.json scaled as
+    focal_px x max(width, height) / focal_px_long_edge ("meta"): f does not
+    change with rotation, so a portrait and a landscape frame of the same
+    camera mode get the same f; else unknown ("none").
     """
     if cli_f_px is not None and assumed_f_px is not None:
         raise ValueError("give --focal-px or --assume-focal-px, not both")
@@ -82,7 +85,9 @@ def resolve_focal(
                 raise ValueError(f"{flag} must be > 0, got {value}")
             return Focal(float(value), source)
     meta = _meta(video)
-    f = scale_focal(meta.get("focal_px"), meta.get("focal_px_width") or 0, width)
+    f = scale_focal(
+        meta.get("focal_px"), meta.get("focal_px_long_edge") or 0, max(width, height)
+    )
     return Focal(f, "meta") if f is not None else Focal(None, "none")
 
 
@@ -200,7 +205,9 @@ def run_file(
         )
     with VideoFileSource(video, mirrored=mirror.mirrored) as src:
         info = src.info
-        focal = resolve_focal(focal_px, video, info.width, assumed_f_px=assume_focal_px)
+        focal = resolve_focal(
+            focal_px, video, info.width, info.height, assumed_f_px=assume_focal_px
+        )
         log(
             f"video {info.width}x{info.height}, rotation applied "
             f"{info.rotation_applied} deg, mirrored {mirror.mirrored} "

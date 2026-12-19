@@ -130,9 +130,43 @@ states, frames.jsonl fields and rules.json keys. `cooldown_s` and
 2. else rules.json `alerts.default_cooldown_s` / `alerts.default_min_persist_ms`.
 
 Only one sound plays at a time. A due alert with priority >=
-`alerts.preempt_min_priority` interrupts the one playing; any other waits. Among
-alerts due at once the higher priority plays first; equal priorities keep
-catalogue order (earlier in `alerts.json` first).
+`alerts.preempt_min_priority` interrupts the one playing (never itself); any
+other waits. Among alerts due at once the higher priority plays first; equal
+priorities keep catalogue order (earlier in `alerts.json` first). At most one
+sound starts per frame.
+
+The state machine hands the alert manager two kinds of alert per frame:
+
+- **conditions** (level-triggered, e.g. `TIP_TOO_CLOSE`): due once the condition
+  has held without a break for `min_persist_ms` (the first frame it holds is
+  time 0); a gap restarts the count. A condition that stops holding while it
+  waits for the sound to end is dropped.
+- **cues** (one-shot, e.g. `CLOSE_EYE_GENTLY`, `TIME_UP`): due at once, without
+  persistence; a cue waits while a sound plays and is **never dropped**.
+
+**Cooldown** counts from the **start** of the alert's previous play: the same
+alert does not start again until `cooldown_s` after it last started. A sound is
+taken to play for the length of its audio file (or the scenario's `sound_ms`).
+
+### Scenarios
+
+`shared/fixtures/scenarios/*.json` are synthetic measurement series (no images,
+no data from real people) with their expected output. Python
+(`isabet.guidance.scenario.run_scenario`, `app/tests/test_scenarios.py`) and
+Kotlin run every file and must give exactly `expected`:
+
+- the measures, `tip`, `p_drop` and `events` of each frame come from the file;
+  `rules_overrides` is applied to rules.json; an event detector runs (scripted),
+  so no `TIP_CONTACT` means `tip_contact` false;
+- `expected.alerts`: every alert sound that starts, `{t_ms, id}`, in order;
+- `expected.states`: the state after the first frame and after every change;
+- `expected.result`: the guidance fields of result.json;
+- `sound_ms` fixes the sound length so the times do not depend on the audio.
+
+They are golden outputs (docs/plan.md §10): `tools/make_scenarios.py` writes the frames
+and fills `expected` from the Python runner; when behaviour changes on purpose
+the files are regenerated and the diff is reviewed in the PR.
+`app/tests/test_safety.py` checks every scenario for the safety rule.
 
 ### Event kinds
 

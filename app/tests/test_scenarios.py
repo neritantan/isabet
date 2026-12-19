@@ -155,6 +155,18 @@ def test_calibration_timeout_unverified():
         assert out(name)["result"]["calibration_verified"] is True
 
 
+def test_tip_aside_below_not_too_close():
+    sc = load(FOLDER / "tip_aside_below_not_too_close.json")
+    got = ids(sc["expected"])
+    near = next(
+        f["t_ms"] for f in sc["frames"] if (f.get("tip") or {}).get("x") == 500.0
+    )
+    t = {a["id"]: a["t_ms"] for a in sc["expected"]["alerts"]}
+    assert t["TIP_NOT_OVER_EYE"] < near  # aside and below: not over the eye
+    assert t["TIP_TOO_CLOSE"] >= near  # only once just below the eye
+    assert got.count("TIP_TOO_CLOSE") == 1
+
+
 def test_squint_baseline_squeeze():
     sc = load(FOLDER / "squint_baseline_squeeze.json")
     o = sc["expected"]

@@ -283,6 +283,22 @@ distance within 3% and is steadier than the iris (frame-to-frame std/mean
 the frame's own `mm_per_px` is used. `mm_per_px` in frames.jsonl stays the
 per-frame iris value.
 
+### Aiming geometry
+
+With `dx` = |tip.x - eye.x| and `gap` = eye.y - tip.y in mm (guidance
+`mm_per_px`; image y points down, so `gap` < 0 is a tip below the eye centre),
+eye = the eye centre nearest the tip:
+
+- `TIP_TOO_CLOSE`: hypot(`dx`, `gap`) < `aim.tip_too_close_mm`, wherever the tip
+  is. A tip that has slipped just below the eye is still too close; a tip
+  90 mm to the side and 60 mm below is not (the old rule "below the eye is
+  always too close" fired on it in the first live trial).
+- `TIP_NOT_OVER_EYE`, only when `TIP_TOO_CLOSE` does not hold: `dx` >
+  `aim.tip_over_eye_tolerance_mm`, or `gap` < 0 (below the eye centre).
+
+Both are a 2D approximation **[Estimate]**: tip and eye may be at different
+depths; to be validated on T3 recordings.
+
 ### Left, right and mirroring
 
 When `video.mirrored` is null (run.json) or `mirrored` is null (scenario), left

@@ -29,9 +29,9 @@ make phone-cam MODE=normal
 make demo
 ```
 
-`make demo` = live mode with the window and the speaker, `--no-save-video` and the
-red tip preset. Once #34 (`--rules-override`) is merged it will also load
-`shared/rules/demo.json`.
+`make demo` = live mode with the window and the speaker, `$(DEMO_ARGS)` (the red
+tip preset `fake-marker:red` and `--rules-override shared/rules/demo.json`, the
+demo timings, e.g. a 10 s eye-closed timer) and `--no-save-video`.
 
 Keys in the window: **space** = drop given, **r** = restart the session,
 **q** = quit. The console prints each state change, and at the end why the run

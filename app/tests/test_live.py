@@ -604,6 +604,7 @@ def test_make_demo_runs_live_without_video_and_with_the_red_preset():
     import subprocess
 
     from isabet.cli import build_parser
+    from isabet.guidance.rules import load_rules_override
     from isabet.infer.fake_marker import MarkerSettings
     from isabet.paths import REPO
 
@@ -616,12 +617,16 @@ def test_make_demo_runs_live_without_video_and_with_the_red_preset():
         text=True,
         check=True,
     ).stdout
-    (cmd,) = [x for x in printed.splitlines() if "isabet run" in x]
+    lines = printed.replace("\\\n", " ").splitlines()  # join continued lines
+    (cmd,) = [x for x in lines if "isabet run" in x]
     words = shlex.split(cmd)
     args = build_parser().parse_args(words[words.index("isabet") + 1 :])
     assert (args.source, args.show, args.audio) == ("camera", True, "speaker")
     assert args.save_video is False
     assert args.tip_model == "fake-marker:red"
+    assert args.rules_override == "shared/rules/demo.json"
+    rules, override = load_rules_override(str(REPO / args.rules_override))
+    assert override is not None and rules["timers_s"]["close_eye"] == 10
     tip, name = live._tip_model(args.tip_model)  # the preset resolves
     assert name == "fake-marker"
     assert tip.s == MarkerSettings.from_file(Path("red"))
@@ -632,3 +637,29 @@ def test_demo_checklist_has_the_privacy_line():
 
     text = (REPO / "docs" / "demo.md").read_text(encoding="utf-8")
     assert "video saving off, or consent from everyone in view" in text
+
+
+def test_demo_args_hold_no_live_only_flags():
+    """make demo-replay (file mode) reuses DEMO_ARGS: they must parse there too."""
+    import shlex
+    import shutil
+    import subprocess
+
+    from isabet.cli import build_parser
+    from isabet.paths import REPO
+
+    if shutil.which("make") is None:
+        pytest.skip("no make")
+    value = subprocess.run(
+        ["make", "-s", "--no-print-directory", "--eval=print-demo-args: ; @echo $(DEMO_ARGS)",
+         "print-demo-args"],
+        cwd=REPO, capture_output=True, text=True, check=True,
+    ).stdout.strip()  # fmt: skip
+    words = shlex.split(value)
+    assert words == [
+        "--tip-model", "fake-marker:red", "--rules-override", "shared/rules/demo.json"
+    ]  # fmt: skip
+    args = build_parser().parse_args(
+        ["run", "--source", "file", "--video", "x.mp4", *words]
+    )
+    assert args.save_video is True  # no --no-save-video in DEMO_ARGS

@@ -3,6 +3,8 @@ SHELL := /bin/bash
 ISABET_DATA ?= /srv/isabet-data
 export ISABET_DATA
 RUN := uv run --project app
+# Shared by make demo (live) and make demo-replay (recorded video).
+DEMO_ARGS := --tip-model fake-marker:red --rules-override shared/rules/demo.json
 MODEL := $(ISABET_DATA)/models/face_landmarker.task
 MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
 MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
@@ -67,10 +69,11 @@ record:
 live:
 > $(RUN) isabet run --source camera --show --audio speaker
 
-# The demo (docs/demo.md): live mode without saving video, red-stripe tip preset.
-# TODO after #34 merges: add --rules-override shared/rules/demo.json
+# The demo (docs/demo.md): red-stripe tip preset and the demo rules. Live-only
+# flags (--no-save-video) stay out of DEMO_ARGS so make demo-replay can reuse it.
 demo:
-> $(RUN) isabet run --source camera --show --audio speaker --no-save-video --tip-model fake-marker:red
+> $(RUN) isabet run --source camera --show --audio speaker $(DEMO_ARGS) \
+>     --no-save-video
 
 # Phone front camera into /dev/video10 via scrcpy: MODE=normal (30 fps, upright) or
 # MODE=fast (up to 120 fps, sideways: record with --rotate 270). Run it at the machine.

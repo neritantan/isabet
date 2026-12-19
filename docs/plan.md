@@ -543,6 +543,8 @@ It watches eye drop use from a camera feed and guides the user by voice. Full pl
    Data lives only under $ISABET_DATA (/srv/isabet-data).
 2. Do not run commands that use the camera, speaker or phone (make record, make live,
    make install-phone). The human at the machine runs those. Work with recorded video: make run-file.
+   Exception: Enes's agent may run `make phone-cam` / tools/phone_cam.sh whenever the phone is
+   plugged in, without asking each time. Sadik's agent never runs them.
 3. Do not use sudo or install system packages. If one is needed, tell the human.
 4. Add Python dependencies only with `uv add`; never pip. Do not add opencv-python:
    MediaPipe already brings opencv-contrib-python, and the two packages overwrite the same cv2.

@@ -158,4 +158,4 @@ def test_make_demo_replay_passes_the_run_json_values(tmp_path):
     assert called.startswith("isabet run --source file --video ")
     assert f"{d}/raw.mp4 --mirrored false --focal-px 1360.7" in called
     assert f"--events-from {d}/frames.jsonl" in called
-    assert "--audio speaker --show" in called and "fake-marker:red" in called
+    assert "--audio speaker --show" in called and "fake-marker:green" in called

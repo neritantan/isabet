@@ -1,0 +1,4 @@
+{"hue_min": 28, "hue_max": 52, "sat_min": 90, "sat_max": 255, "val_min": 90, "val_max": 255,
+ "min_area_px": 60, "open_px": 3, "face_region_scale": 2.0,
+ "marker_size_mm": [10, 4], "area_ratio_min": 0.4, "area_ratio_max": 3.0,
+ "aspect_min": 1.0, "aspect_max": 4.5, "fill_min": 0.6}

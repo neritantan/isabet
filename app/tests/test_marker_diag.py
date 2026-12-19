@@ -229,3 +229,39 @@ def test_tune_on_the_tool_writes_proposed_json(tmp_path, capsys):
     assert "tip found 0" in capsys.readouterr().out
     proposed = json.loads((d / "check" / "proposed.json").read_text())
     assert proposed["min_area_px"] < 500
+
+
+def test_parse_ranges():
+    assert md.parse_ranges("40-320, 700") == [(40, 320), (700, 700)]
+    for bad in ("5-2", "-3", "a-b"):
+        with pytest.raises(ValueError):
+            md.parse_ranges(bad)
+
+
+def test_negative_ranges_replace_the_log_rule():
+    # A run whose log had no tip model while the bottle was shown in SETUP:
+    # only the frames checked by eye are negative, and never AIMING ones.
+    frames = [
+        md.FrameBlobs(k, s, False, None, [])
+        for k, s in enumerate(["CALIBRATION", "SETUP", "SETUP", "AIMING", "EYE_CLOSED"])
+    ]
+    md.mark_negatives(frames, [0, 1, 2, 3, 4], ranges=[(0, 0), (3, 4)])
+    assert [f.negative for f in frames] == [True, False, False, False, True]
+
+
+def test_tool_with_negative_ranges(tmp_path, capsys):
+    d = tmp_path / "live_n"
+    lines = write_run(d)
+    clean = [k for k, x in enumerate(lines) if x["state"] != "AIMING" and not x["tip"]]
+    strip_seen = next(
+        k for k, x in enumerate(lines) if x["state"] != "AIMING" and x["tip"]
+    )
+    rng = f"{clean[0]}-{clean[0] + 2}"
+    assert _tool().main([str(d), "--negatives", rng]) == 0
+    text = capsys.readouterr().out
+    assert (
+        f"frames {rng}, checked by eye to have no bottle): 3; false positives 0" in text
+    )
+    # A frame with the strip in view, marked negative by mistake, is counted.
+    assert _tool().main([str(d), "--negatives", f"{rng},{strip_seen}"]) == 0
+    assert "false positives 1" in capsys.readouterr().out

@@ -395,3 +395,50 @@ def test_head_back_60_deg_strip_a_little_nearer():
     assert RED_S.area_ratio_max == 3
     assert red(img, mm_per_px=MM_SCALED_60)
     assert red(img, mm_per_px=MM_IRIS_60) == []
+
+
+# The green strip (10 x 4 mm, preset measured on Enes's green_cal run).
+GREEN_S = MarkerSettings.from_file(Path("green"))
+STRIP_GREEN = tuple(
+    int(v) for v in cv2.cvtColor(np.uint8([[[40, 200, 200]]]), cv2.COLOR_HSV2BGR)[0, 0]
+)
+
+
+def green(img, **kw):
+    return FakeMarker(GREEN_S).detect(frame(img), face=FACE, **kw)
+
+
+def test_green_preset_values():
+    assert "green" in presets() and "red" in presets()
+    assert GREEN_S.marker_size_mm == (10.0, 4.0)
+    assert (GREEN_S.hue_min, GREEN_S.hue_max) == (28, 52)
+    assert (GREEN_S.area_ratio_min, GREEN_S.area_ratio_max) == (0.4, 3.0)
+    assert (GREEN_S.aspect_max, GREEN_S.fill_min) == (4.5, 0.6)
+
+
+@pytest.mark.parametrize("angle", [0, 35, 90])
+def test_green_preset_finds_the_10x4_mm_strip(angle):
+    img = strip(image(), 320, 240, angle, (10 / MM, 4 / MM), STRIP_GREEN)
+    (box,) = green(img, mm_per_px=MM)
+    assert box.cls == "tip" and box.score >= GREEN_S.fill_min
+
+
+def test_green_preset_ignores_red_and_pure_green():
+    # pure green (hue 60) is outside 28..52, like the red strip
+    for color in (RED, GREEN):
+        img = strip(image(), 320, 240, 0, (10 / MM, 4 / MM), color)
+        assert green(img, mm_per_px=MM) == []
+
+
+def test_green_preset_refuses_a_too_big_blob_and_a_thin_line():
+    # expected 10 x 4 mm / 0.25**2 = 640 px
+    big = rect(image(), 280, 200, 70, 70, STRIP_GREEN)  # 4900 px: 7.7x > 3
+    assert green(big, mm_per_px=MM) == []
+    # 3.9x: passed with Enes's area_ratio_max 5, refused at 3 (a green object
+    # by the face); the strip itself was seen at most 1.45x on green_cal.
+    near = strip(image(), 320, 240, 0, (100, 25), STRIP_GREEN)  # 2500 px, aspect 4
+    assert green(near, mm_per_px=MM) == []
+    ok = strip(image(), 320, 240, 0, (80, 20), STRIP_GREEN)  # 1600 px: 2.5x
+    assert len(green(ok, mm_per_px=MM)) == 1
+    line = strip(image(), 320, 240, 0, (60, 6), STRIP_GREEN)  # aspect 10 > 4.5
+    assert green(line, mm_per_px=MM) == []

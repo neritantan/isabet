@@ -172,6 +172,6 @@ def import_video(
         focal_px_long_edge=focal_px_long_edge,
         device_model=info.device_model,
     )
-    print(format_report(timing, None))
+    print(format_report(timing, None, drops_known=False))
     print(f"files: {paths.video}, {paths.frames_csv}, {paths.meta}")
     return 0

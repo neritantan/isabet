@@ -52,6 +52,15 @@ Code that needs left and right (which eye is which) must not guess when it is
 WP2 recording protocol), so the value can be checked from the video: in a
 non-mirrored video the raised hand appears on the image's right side.
 
+### frames_dropped
+
+- Camera recordings: an integer, the frames estimated lost from gaps between
+  frame timestamps (longer than `rules.json` `camera.drop_gap_factor` x the median
+  interval). Never `null`.
+- `phone_import`: `null` (unknown). A phone video only holds the frames the phone
+  encoded, so its timestamps cannot show what was dropped. Imports written before
+  this rule carry an integer, which is still valid.
+
 ### frames.csv
 
 ```csv
@@ -91,6 +100,14 @@ Live mode also saves `raw.mp4` and `annotated.mp4` there unless
 `--no-save-video`, and lists them in `run.json` `videos`: file, codec, frames
 written, frames dropped, size and `error`. A non-null `error` (e.g. ffmpeg died)
 means the file may be incomplete.
+
+`--rules-override <json>` (both modes) applies a file of rules.json fields, in
+the same nested structure, over rules.json for that run, for example
+`shared/rules/demo.json` (a 10 s eye-closed timer for demos). The result must
+still pass `rules.schema.json` (unknown keys, wrong values and the safety flag
+are refused, and the run does not start); `schema_version` and `rules_version`
+cannot be overridden. `run.json` `rules_override` records the file and its
+values (null without one); `rules_version` stays that of rules.json.
 
 ### Pixel coordinate space
 
@@ -246,9 +263,14 @@ Squint baseline: the same part (a) frames also give each eye's squint level,
 the 90th percentile of its `squint_score` (linear interpolation between order
 statistics, as numpy's default; on the timeout, over the window's frames).
 `DONT_SQUEEZE_EYE` is raised in EYE_CLOSED when the treated eye's (without
-one, either eye's) `squint_score` is at or above that eye's p90 +
-`squeeze.margin` **[Estimate]**; for an eye without a p90 (no squint score
-while calibrating) the fixed `squeeze.squint_score_min` is used.
+one, either eye's) `squint_score` is at or above that eye's threshold
+
+    min(p90 + squeeze.margin, squeeze.max_threshold)
+
+**[Estimate]** both. The cap keeps the alert possible for a person whose
+relaxed eye already scores high: a p90 of 0.85 would otherwise give 1.05, which
+no `squint_score` reaches. For an eye without a p90 (no squint score while
+calibrating) the fixed `squeeze.squint_score_min` is used.
 
 **(b) Drop posture, before DROP**: the open-eye EAR baseline is the median
 `ear_l` / `ear_r` over the last `rules.calibration.ear_window_s` seconds of SETUP

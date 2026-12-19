@@ -310,13 +310,16 @@ def build_run_json(
     rules_version: str,
     frames_processed: int,
     faces_found: int,
+    rules_override: Mapping | None = None,
 ) -> dict:
-    """run.json (shared/contracts/run.schema.json)."""
+    """run.json (shared/contracts/run.schema.json). `rules_override`: {path,
+    values} of --rules-override, None without one."""
     return {
         "schema_version": RUN_VERSION,
         "app_version": app_version,
         "git_commit": git_commit,
         "rules_version": rules_version,
+        "rules_override": dict(rules_override) if rules_override else None,
         "started_at": started_at,
         "model": {"name": model.name, "sha256": model_sha256},
         "video": {
@@ -359,6 +362,8 @@ def run_file(
     models: Mapping[str, str] | None = None,
     second_drug_enabled: bool = False,
     audio: AudioSink | None = None,
+    rules: Mapping | None = None,
+    rules_override: Mapping | None = None,
     log=print,
 ) -> dict:
     """Processes `video` into `out_dir`; returns the run.json content.
@@ -368,6 +373,8 @@ def run_file(
     H.264 .mp4 (`out_video` names the .mp4; default <out_dir>/annotated.mp4).
     `models` names the models for result.json (e.g. {"tip_detector":
     "scripted:<name>"}); `audio` gets every alert that starts (default: none).
+    `rules`: the rules to use (default rules.json); `rules_override`: what
+    changed them, for run.json (guidance.rules.load_rules_override).
     """
     from isabet.record.meta import app_version, git_commit, now_iso
 
@@ -375,7 +382,7 @@ def run_file(
     out_dir.mkdir(parents=True, exist_ok=True)
     mp4 = out_video or out_dir / "annotated.mp4"
     avi = out_dir / (mp4.stem + ".avi")
-    rules = load_rules()
+    rules = rules if rules is not None else load_rules()
     audio = audio or NoAudio()
 
     mirror = resolve_mirror(mirrored, video)
@@ -461,6 +468,7 @@ def run_file(
         rules_version=rules["rules_version"],
         frames_processed=processed,
         faces_found=faces,
+        rules_override=rules_override,
     )
     (out_dir / "run.json").write_text(
         json.dumps(run, indent=2) + "\n", encoding="utf-8"

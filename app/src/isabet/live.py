@@ -34,6 +34,7 @@ import numpy as np
 
 from isabet.contracts import Event, Frame, TipDetector
 from isabet.guidance.alerts import Started
+from isabet.guidance.rules import load_rules_override
 from isabet.io.video_file import VideoInfo
 from isabet.io.video_writer import RecordingReport, RecordingWriter
 from isabet.io.window import NO_KEY
@@ -265,6 +266,8 @@ def run_live(
     disconnect_hold_s: float = DISCONNECT_HOLD_S,
     save_video: bool = True,
     recorder: Callable[..., RecordingWriter] = RecordingWriter,
+    rules: Mapping | None = None,
+    rules_override: Mapping | None = None,
     log: Callable[[str], None] = print,
 ) -> LiveSummary:
     """Runs until q, Ctrl+C, the camera stops, an error or `max_frames`.
@@ -281,7 +284,7 @@ def run_live(
     from isabet.record.meta import app_version, git_commit, now_iso
 
     audio = audio or SilentAudio()
-    rules = load_rules()
+    rules = rules if rules is not None else load_rules()
     out_dir.mkdir(parents=True, exist_ok=True)
     started_at = now_iso()
     info = camera.open()
@@ -423,6 +426,7 @@ def run_live(
         rules_version=rules["rules_version"],
         frames_processed=summary.frames,
         faces_found=summary.faces,
+        rules_override=rules_override,
     )
     run["stop"] = {"reason": summary.stop_reason, "detail": summary.stop_detail}
     if save_video:
@@ -497,6 +501,11 @@ def cmd_live(args: argparse.Namespace) -> int:
     except (OSError, ValueError, TypeError) as exc:
         print(f"isabet run: {exc}", file=sys.stderr)
         return 2
+    try:
+        rules, rules_override = load_rules_override(args.rules_override)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"isabet run: --rules-override: {exc}", file=sys.stderr)
+        return 2
     if args.focal_px is not None:
         focal = Focal(args.focal_px, "cli")
     elif args.assume_focal_px is not None:
@@ -537,5 +546,7 @@ def cmd_live(args: argparse.Namespace) -> int:
             window=window,
             second_drug_enabled=args.second_drug,
             save_video=args.save_video,
+            rules=rules,
+            rules_override=rules_override,
         )
     return 1 if summary.stop_reason == "error" else 0

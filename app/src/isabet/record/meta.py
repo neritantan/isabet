@@ -17,6 +17,9 @@ from isabet.paths import CONTRACTS, REPO, load_json
 from isabet.record.timing import TimingReport
 
 SCHEMA_VERSION = 1
+# Sources whose timestamps cannot show dropped frames: a phone video only has the
+# frames the phone encoded, so frames_dropped is null (unknown), not 0.
+DROPS_UNKNOWN_SOURCES = frozenset({"phone_import"})
 CSV_HEADER = ("frame_idx", "t_ns")
 
 
@@ -91,7 +94,9 @@ def build_meta(
             None if timing.fps_measured is None else round(timing.fps_measured, 3)
         ),
         "frames_total": timing.frames_total,
-        "frames_dropped": timing.frames_dropped,
+        "frames_dropped": (
+            None if source in DROPS_UNKNOWN_SOURCES else timing.frames_dropped
+        ),
         "started_at": started_at,
         "operator": operator,
         "app_version": app_version(),

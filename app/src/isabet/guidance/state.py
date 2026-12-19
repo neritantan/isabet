@@ -525,13 +525,15 @@ class GuidanceMachine:
         return ear, max(squints) if squints else None, side
 
     def squeeze_threshold(self, side: str) -> float:
-        """The eye's calibration squint p90 + squeeze.margin; without that
-        p90, squeeze.squint_score_min."""
+        """min(the eye's calibration squint p90 + squeeze.margin,
+        squeeze.max_threshold); without that p90, squeeze.squint_score_min.
+        The cap keeps the alert possible for a person whose relaxed eye
+        already scores high (p90 0.85 + 0.2 would be 1.05, never reached)."""
         b = self.baseline
         p90 = None if b is None else (b.squint_l_p90 if side == "l" else b.squint_r_p90)
         if p90 is None:
             return self.r.squint_score_min
-        return p90 + self.r.squeeze_margin
+        return min(p90 + self.r.squeeze_margin, self.r.squeeze_max_threshold)
 
     def _squeezing(self, m: FrameMeasures) -> bool:
         """The treated eye's squint at or above its threshold; without a

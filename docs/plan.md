@@ -4,9 +4,9 @@ Dec 13, 2026 · @Enes İbrahim Doğan
 
 ## 1. Summary
 
-This plan organizes team A's eight jobs (environment, recording tool, T1/T3/T5, PC skeleton, alerts and audio, model integration, Android, demo) so that two people and their agents can run them at the same time on Enes's Ubuntu 24.04 machine. Today's realistic goal: shared setup, contracts, the recording tool, and the PC skeleton running end to end on recorded video (§9).
+This plan organizes part A's eight jobs (environment, recording tool, T1/T3/T5, PC skeleton, alerts and audio, model integration, Android, demo) so that two people and their agents can run them at the same time on Enes's Ubuntu 24.04 machine. Today's realistic goal: shared setup, contracts, the recording tool, and the PC skeleton running end to end on recorded video (§9).
 
-The document has two roles. **Person 1 = Enes**: owns the machine; the camera, speaker and phone are with him. **Person 2 = the teammate who connects over SSH**. Wherever a command says `person2`, use your teammate's user name. The \[Estimate\] tag is used as in the PDF: a starting suggestion, updated once measured.
+The document has two roles. **Person 1 = Enes**: owns the machine; the camera, speaker and phone are with him. **Person 2 = the teammate who connects over SSH**. Wherever a command says `person2`, use your teammate's user name. "A" and "B" are the names of the two parts of the project, not of two teams: A is the app (this plan), B is the models (bottle tip, drop detection; training data; cloud). Part B is also done by Enes and Sadik (split per work package, decided later); where this plan says "B", read it as that part's work. The \[Estimate\] tag is used as in the PDF: a starting suggestion, updated once measured.
 
 Three principles drive every decision:
 
@@ -460,7 +460,7 @@ class EventDetector(Protocol):     # B's event rules or a stand-in
 
 ### Handoffs between A and B
 
-B's evaluation tool reads A's frame log and result file; that is why the table has a second handoff from A to B.
+B's evaluation tool reads A's frame log and result file; that is why the table has a second handoff from A to B. Both parts are done by the same two people; the handoffs stay written down as contracts, so each part can change without breaking the other.
 
 | Who → whom | What | Format and location | When |
 | --- | --- | --- | --- |
@@ -621,7 +621,7 @@ The tool records from the webcam and stores the time of every frame. Both sides 
 ffmpeg -f v4l2 -input_format mjpeg -video_size 1920x1080 -framerate 60 -i /dev/video0 -c copy recording.mkv
 ```
 
-**Done when:** In a 60-second test recording, dropped frames are under 1% \[Estimate\] or the drops are stated clearly in the report. B can record with the five-line instructions in the README. If fps drops in dim light, it shows in the meta file; many webcams lengthen exposure in the dark and drop fps on their own.
+**Done when:** In a 60-second test recording, dropped frames are under 1% \[Estimate\] or the drops are stated clearly in the report. Whoever records data for part B can do it with the five-line instructions in the README. If fps drops in dim light, it shows in the meta file; many webcams lengthen exposure in the dark and drop fps on their own.
 
 ### WP3 — Feasibility tests: T1, T3, T5
 
@@ -639,7 +639,7 @@ The PDF's Phase 1 rule applies: only artificial tears are used, and the tip neve
 **T3 — Camera position and hand occlusion** (P1)
 
 - Recordings are made at three positions (PDF): straight in front of the eye, slightly to the side, slightly below. Several drops are made at each position.
-- `tools/frame_stepper.py` steps through the video frame by frame with the arrow keys. Keys mark "eye visible", "tip visible", "occluded", written to a CSV. This tool can be the basis for B's event labelling tool; talk to B.
+- `tools/frame_stepper.py` steps through the video frame by frame with the arrow keys. Keys mark "eye visible", "tip visible", "occluded", written to a CSV. This tool can be the basis for B's event labelling tool; decide this when the part B work packages are split.
 - Pass criterion (PDF): at the moment of the drop, eye and tip are visible in the same frame. The camera position decision is written under `docs/decisions/`.
 
 **T5 — Speed on the phone** (P1; needs the Android skeleton from WP7)
@@ -1154,7 +1154,7 @@ Team A's risks come mostly from hardware and version compatibility; the early si
 13. **"OBS" confusion.** Huawei Cloud OBS is a storage service; OBS Studio is a screen recording program.
 14. **The phone connection drops by itself.** Two users' `adb` servers clash on the same port; Person 2 needs `ANDROID_ADB_SERVER_PORT=5038` (§4).
 
-### To confirm (team A)
+### To confirm (part A)
 
 - [ ] Does the webcam really deliver 1080p60 MJPG (`v4l2-ctl`)?
 - [ ] Does MindSpore Lite's Python package (MindSpore download page) support Python 3.12? If not, ONNX Runtime is used on the PC.

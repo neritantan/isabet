@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "rules_version": "0.8.0",
+  "rules_version": "0.9.0",
   "language": "tr",
   "timers_s": {
     "close_eye": 120,
@@ -50,7 +50,8 @@
   },
   "squeeze": {
     "squint_score_min": 0.5,
-    "margin": 0.2
+    "margin": 0.2,
+    "max_threshold": 0.9
   },
   "drop": {
     "window_ms": 1000,

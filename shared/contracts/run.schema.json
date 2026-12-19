@@ -27,6 +27,26 @@
       "pattern": "^\\d+\\.\\d+\\.\\d+$",
       "description": "rules_version of the rules.json used"
     },
+    "rules_override": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "isabet run --rules-override: the file and the values it changed in rules.json (same nested structure); the run used rules.json with them applied, checked against rules.schema.json. null (or absent, in older files): rules.json as it is",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "values": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "path",
+        "values"
+      ],
+      "additionalProperties": false
+    },
     "started_at": {
       "type": "string",
       "format": "date-time",

@@ -243,13 +243,20 @@ class GuidanceMachine:
             return None
         return m.pitch_deg - b.pitch_deg
 
+    def calibrated_mm_per_px(self, m: FrameMeasures) -> float | None:
+        """mm_per_px_calib x face_width_calib / face_width; None before
+        calibration or without a face width. Unlike the frame's iris
+        mm_per_px it does not grow when the head tilts and the iris shrinks."""
+        b = self.baseline
+        if b is None:
+            return None
+        return scaled_mm_per_px(b.mm_per_px, b.face_width_px, m.face_width_px)
+
     def guidance_mm_per_px(self, m: FrameMeasures) -> float | None:
         """Calibration scale x face width ratio; else the frame's own mm_per_px."""
-        b = self.baseline
-        if b is not None:
-            s = scaled_mm_per_px(b.mm_per_px, b.face_width_px, m.face_width_px)
-            if s is not None:
-                return s
+        s = self.calibrated_mm_per_px(m)
+        if s is not None:
+            return s
         return m.mm_per_px if _finite(m.mm_per_px) else None
 
     def _collect_ear(self, m: FrameMeasures) -> None:

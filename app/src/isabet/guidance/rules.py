@@ -13,6 +13,7 @@ class GuidanceRules:
     straight_pitch_deg: float
     straight_pitch_tolerance_deg: float
     calibration_reset_after_ms: int
+    calibration_timeout_ms: int
     closed_ratio: float
     face_lost_tolerance_ms: int
     min_luma: float
@@ -40,6 +41,7 @@ class GuidanceRules:
                 "straight_pitch_tolerance_deg"
             ],
             calibration_reset_after_ms=r["calibration"]["reset_after_ms"],
+            calibration_timeout_ms=round(r["calibration"]["timeout_s"] * 1000),
             closed_ratio=r["ear"]["closed_ratio"],
             face_lost_tolerance_ms=r["face_lost"]["tolerance_ms"],
             min_luma=r["light"]["min_luma"],

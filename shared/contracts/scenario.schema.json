@@ -235,6 +235,9 @@
               ],
               "minimum": 0,
               "description": "null: could not be measured"
+            },
+            "calibration_verified": {
+              "$ref": "session_result.schema.json#/properties/calibration_verified"
             }
           },
           "required": [],

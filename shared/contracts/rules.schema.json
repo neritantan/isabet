@@ -191,6 +191,11 @@
           "exclusiveMinimum": 0,
           "description": "Part (a) guard: calibration restarts (time sum and collected values dropped) only when frames are off the straight reference without a break for this long; a single tilted frame does not reset it. [Estimate]"
         },
+        "timeout_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Part (a) guard: after this long from the first CALIBRATION frame the baseline is accepted anyway, from the last duration_s of usable frames whether straight or not; LOOK_STRAIGHT stops and result.json calibration_verified is false. Needs at least one usable frame in that window. [Estimate]"
+        },
         "ear_window_s": {
           "type": "number",
           "exclusiveMinimum": 0,
@@ -202,6 +207,7 @@
         "straight_pitch_deg",
         "straight_pitch_tolerance_deg",
         "reset_after_ms",
+        "timeout_s",
         "ear_window_s"
       ],
       "additionalProperties": false

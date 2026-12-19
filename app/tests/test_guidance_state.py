@@ -259,6 +259,75 @@ def test_a_broken_tilt_run_does_not_add_up():
     assert run.g.state == State.SETUP
 
 
+# ---- calibration timeout ----
+
+TIMEOUT = R_REAL_STRAIGHT.calibration_timeout_ms
+
+
+def test_rules_tolerance_and_timeout():
+    assert RULES["calibration"]["straight_pitch_tolerance_deg"] == 12
+    assert TIMEOUT == RULES["calibration"]["timeout_s"] * 1000
+
+
+def test_a_checked_calibration_is_verified():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.calibrate(make=_up)
+    assert run.g.calibration_verified is True
+    assert run.g.result().fields()["calibration_verified"] is True
+
+
+def test_timeout_accepts_the_tilted_baseline_unverified():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(TIMEOUT, make=_tilted)
+    assert run.g.state == State.CALIBRATION
+    assert all("LOOK_STRAIGHT" in st.conditions for st in run.steps)
+    s = run.frame(_tilted(run.t))  # t = timeout_s after the first frame
+    assert s.state == State.SETUP and "LOOK_STRAIGHT" not in s.conditions
+    b = run.g.baseline
+    assert b.pitch_deg == pytest.approx(STRAIGHT + 30)
+    assert b.iris_px == pytest.approx(80.0)
+    assert run.g.calibration_verified is False
+    assert run.g.result().fields()["calibration_verified"] is False
+    # LOOK_STRAIGHT stops for good: SETUP never raises it.
+    for _ in range(20):
+        assert "LOOK_STRAIGHT" not in run.frame(_tilted(run.t)).conditions
+
+
+def test_timeout_takes_only_the_last_duration():
+    # Upright frames early, then tilted ones: the baseline at the timeout is
+    # the last duration_s, all tilted.
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(R.calibration_ms // 2, make=_up)
+    run.hold(TIMEOUT - R.calibration_ms // 2 + DT, make=_tilted)
+    assert run.g.state == State.SETUP
+    assert run.g.baseline.pitch_deg == pytest.approx(STRAIGHT + 30)
+
+
+def test_timeout_mixes_straight_and_tilted_frames_of_the_window():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(TIMEOUT - R.calibration_ms // 2, make=_tilted)
+    # Upright for the last half: reset_after_ms has passed, so the checked
+    # calibration starts over and does not finish before the timeout.
+    run.hold(R.calibration_ms // 2 + DT, make=_up)
+    assert run.g.state == State.SETUP and run.g.calibration_verified is False
+    iris = run.g.baseline.iris_px
+    assert 40.0 <= iris <= 80.0
+
+
+def test_no_timeout_without_a_usable_frame():
+    run = Run(rules=R_REAL_STRAIGHT)
+    s = run.hold(TIMEOUT + 2 * R.calibration_ms, make=no_face)
+    assert s.state == State.CALIBRATION and run.g.baseline is None
+    assert s.conditions == ("FACE_NOT_VISIBLE",)
+    assert run.g.result().fields()["calibration_verified"] is False
+
+
+def test_no_timeout_before_it():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(TIMEOUT - DT, make=_tilted)
+    assert run.g.state == State.CALIBRATION and run.g.baseline is None
+
+
 def test_frames_without_pitch_are_not_checked():
     run = Run(rules=R_REAL_STRAIGHT)
     run.calibrate(make=lambda t: straight(t, pitch_deg=None))
@@ -701,3 +770,20 @@ def test_step_is_frozen():
     s = Run().frame()
     with pytest.raises(dataclasses.FrozenInstanceError):
         s.state = State.SETUP
+
+
+def test_no_tilt_back_condition_on_an_unverified_baseline():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.hold(TIMEOUT + DT, make=_tilted)
+    assert run.g.state == State.SETUP and not run.g.calibration_verified
+    low = run.frame(_tilted(run.t))  # relative pitch 0 < head_pitch_deg.min
+    assert "TILT_HEAD_BACK" not in low.conditions
+    far = run.frame(straight(run.t, pitch_deg=STRAIGHT + 30 + R.pitch_max_deg + 5))
+    assert "HEAD_TILTED_TOO_FAR" in far.conditions
+
+
+def test_tilt_back_condition_on_a_verified_baseline():
+    run = Run(rules=R_REAL_STRAIGHT)
+    run.calibrate(make=_up)
+    s = run.frame(straight(run.t, pitch_deg=STRAIGHT))
+    assert "TILT_HEAD_BACK" in s.conditions

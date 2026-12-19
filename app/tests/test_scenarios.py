@@ -28,7 +28,7 @@ def first(out, state):
 
 
 def test_there_are_scenarios():
-    assert len(FILES) >= 10
+    assert len(FILES) >= 11
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -139,3 +139,16 @@ def test_sound_ms_fixes_the_times():
     t = {a["id"]: a["t_ms"] for a in run_scenario(sc)["alerts"]}
     assert t["CLOSE_EYE_GENTLY"] == t["BOTTLE_NOT_VISIBLE"] + 3000
     assert t["TIME_UP"] == t["CLOSE_EYE_GENTLY"] + 3000
+
+
+def test_calibration_timeout_unverified():
+    sc = load(FOLDER / "calibration_timeout_unverified.json")
+    o = sc["expected"]
+    timeout = sc["rules_overrides"]["calibration"]["timeout_s"] * 1000
+    assert first(o, "SETUP") == timeout
+    looks = [a["t_ms"] for a in o["alerts"] if a["id"] == "LOOK_STRAIGHT"]
+    assert len(looks) >= 2 and max(looks) < timeout
+    assert o["result"]["calibration_verified"] is False
+    assert "TILT_HEAD_BACK" not in ids(o)
+    for name in ("drop_yes_left", "calibration_refused_then_upright"):
+        assert out(name)["result"]["calibration_verified"] is True

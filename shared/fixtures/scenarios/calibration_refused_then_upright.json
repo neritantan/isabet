@@ -4,7 +4,7 @@
   "description": "The head is tilted back 30 deg while calibrating: LOOK_STRAIGHT, no baseline, calibration restarts; upright afterwards, it is accepted.",
   "eye": "left",
   "sound_ms": 1500,
-  "rules_overrides": {"calibration": {"duration_s": 1, "ear_window_s": 0.5}, "timers_s": {"close_eye": 2, "second_drug_wait": 1}, "drop": {"window_ms": 300}},
+  "rules_overrides": {"calibration": {"duration_s": 1, "ear_window_s": 0.5, "timeout_s": 5}, "timers_s": {"close_eye": 2, "second_drug_wait": 1}, "drop": {"window_ms": 300}},
   "frames": [
     {"t_ms": 0, "i": 0, "face": true, "ear_l": 0.3, "ear_r": 0.3, "pitch_deg": 13, "yaw_deg": 0.0, "roll_deg": 0.0, "iris_px": 40.0, "mm_per_px": 0.2925, "eye_l": {"x": 500.0, "y": 400.0}, "eye_r": {"x": 300.0, "y": 400.0}, "squint_score_l": 0.0, "squint_score_r": 0.0, "face_luma": 120.0, "face_width_px": 400.0},
     {"t_ms": 100, "i": 1, "face": true, "ear_l": 0.3, "ear_r": 0.3, "pitch_deg": 13, "yaw_deg": 0.0, "roll_deg": 0.0, "iris_px": 40.0, "mm_per_px": 0.2925, "eye_l": {"x": 500.0, "y": 400.0}, "eye_r": {"x": 300.0, "y": 400.0}, "squint_score_l": 0.0, "squint_score_r": 0.0, "face_luma": 120.0, "face_width_px": 400.0},
@@ -58,6 +58,6 @@
       {"t_ms": 0, "state": "CALIBRATION"},
       {"t_ms": 3500, "state": "SETUP"}
     ],
-    "result": {"eye": "unknown", "entered_eye": {"p": null, "decision": "unsure"}, "tip_contact": false, "drop_count": 0, "eye_closed_s": null}
+    "result": {"eye": "unknown", "entered_eye": {"p": null, "decision": "unsure"}, "tip_contact": false, "drop_count": 0, "eye_closed_s": null, "calibration_verified": true}
   }
 }

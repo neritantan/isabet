@@ -8,7 +8,12 @@ put the sticker right at the tip.
 The settings are the stand-in's own, not app rules, so they are not in
 rules.json: defaults below, a JSON file may override any of them. Colours are
 OpenCV HSV (H 0..179, S and V 0..255); hue_min > hue_max wraps around 0 (red).
-Areas are in pixels of the frame given to `detect` (the corrected frame). Box
+Areas are in pixels of the frame given to `detect` (the corrected frame).
+
+The colour is searched only near the face: in the face box (the landmarks'
+extent) scaled by `face_region_scale` about its centre, clipped to the image.
+Without a face nothing is searched, so a green object in the background is not
+taken for the tip. `needs_face = True` tells Session to pass the landmarks. Box
 edges are continuous pixel coordinates (pixel i spans i..i+1), like the
 landmarks.
 """
@@ -39,6 +44,7 @@ class MarkerSettings:
     val_max: int = 255
     min_area_px: int = 100  # smaller blobs are noise
     open_px: int = 3  # morphological opening kernel; 0 or 1: none
+    face_region_scale: float = 2.0  # [Tahmin] search box = face box x this
 
     def __post_init__(self):
         for name in ("hue_min", "hue_max"):
@@ -51,6 +57,8 @@ class MarkerSettings:
             raise ValueError("sat/val min must not exceed max")
         if self.min_area_px < 1 or self.open_px < 0:
             raise ValueError("min_area_px must be >= 1 and open_px >= 0")
+        if not self.face_region_scale >= 1:
+            raise ValueError("face_region_scale must be >= 1")
 
     @classmethod
     def from_mapping(cls, values: Mapping) -> MarkerSettings:
@@ -66,9 +74,11 @@ class MarkerSettings:
 
 
 class FakeMarker:
-    """Implements contracts.TipDetector: the largest sticker-coloured blob."""
+    """contracts.TipDetector plus the face: the largest sticker-coloured blob
+    near the face."""
 
     name = "fake-marker"
+    needs_face = True  # Session passes the landmarks: detect(frame, face=points)
 
     def __init__(self, settings: MarkerSettings | None = None):
         self.s = settings or MarkerSettings()
@@ -92,9 +102,34 @@ class FakeMarker:
             m = cv2.morphologyEx(m, cv2.MORPH_OPEN, self._kernel)
         return m
 
-    def detect(self, frame: Frame) -> list[Box]:
+    def search_region(
+        self, face: np.ndarray, width: int, height: int
+    ) -> tuple[int, int, int, int] | None:
+        """(x0, y0, x1, y1) of the search box in pixels, or None if empty."""
+        p = np.asarray(face, dtype=np.float64)[:, :2]
+        p = p[np.isfinite(p).all(axis=1)]
+        if len(p) == 0:
+            return None
+        (fx0, fy0), (fx1, fy1) = p.min(axis=0), p.max(axis=0)
+        cx, cy = (fx0 + fx1) / 2, (fy0 + fy1) / 2
+        hw = (fx1 - fx0) / 2 * self.s.face_region_scale
+        hh = (fy1 - fy0) / 2 * self.s.face_region_scale
+        x0, y0 = max(0, int(np.floor(cx - hw))), max(0, int(np.floor(cy - hh)))
+        x1 = min(width, int(np.ceil(cx + hw)))
+        y1 = min(height, int(np.ceil(cy + hh)))
+        return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+
+    def detect(self, frame: Frame, face: np.ndarray | None = None) -> list[Box]:
+        """`face`: landmark pixels (N, >=2) of this frame; None: no search."""
+        if face is None:
+            return []
+        h, w = frame.bgr.shape[:2]
+        region = self.search_region(face, w, h)
+        if region is None:
+            return []
+        x0, y0, x1, y1 = region
         n, _, stats, _ = cv2.connectedComponentsWithStats(
-            self.mask(frame.bgr), connectivity=8
+            self.mask(frame.bgr[y0:y1, x0:x1]), connectivity=8
         )
         best = None
         for i in range(1, n):  # 0 is the background
@@ -103,8 +138,16 @@ class FakeMarker:
                 best = (x, y, w, h, area)
         if best is None:
             return []
-        x, y, w, h, area = best
+        x, y, bw, bh, area = best
+        x, y = x + x0, y + y0  # back to frame pixels
         # score: how much of the box the colour fills (a solid sticker ~1)
         return [
-            Box(float(x), float(y), float(x + w), float(y + h), area / (w * h), "tip")
+            Box(
+                float(x),
+                float(y),
+                float(x + bw),
+                float(y + bh),
+                area / (bw * bh),
+                "tip",
+            )
         ]

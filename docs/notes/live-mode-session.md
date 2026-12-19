@@ -49,7 +49,10 @@ session = Session(..., tip_detector=tip)
 A brightly coloured sticker right at the bottle tip; its box is used as the tip.
 Settings (OpenCV HSV, areas in pixels of the corrected frame), any of them in
 the JSON file: `hue_min`, `hue_max` (`hue_min > hue_max` wraps around 0 for
-red), `sat_min`, `sat_max`, `val_min`, `val_max`, `min_area_px`, `open_px`. They
+red), `sat_min`, `sat_max`, `val_min`, `val_max`, `min_area_px`, `open_px`,
+`face_region_scale`. The colour is searched only in the face box scaled by
+`face_region_scale` (default 2.0); without a face there is no tip. Session
+passes the landmarks itself (`needs_face`), nothing to do on your side. They
 are the stand-in's settings, not app rules, so they are not in rules.json. There
 is no drop model or event detector with it yet: give DROP with `extra_events`
 (e.g. a key). About 5 ms per 1080x1920 frame on this machine.

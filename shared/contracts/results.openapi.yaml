@@ -1,0 +1,318 @@
+openapi: 3.1.0
+info:
+  title: Isabet results API
+  version: 1.0.0
+  description: |
+    Stores session results (result.json) sent by the phone and serves model
+    updates. Implemented by cloud/api; the Android client is written from this
+    file.
+
+    No personal data: `device_id` is a random UUIDv4 the phone makes once and
+    keeps; there are no names, phone numbers or free text fields. Face images
+    and video never go to the cloud.
+
+    Every route except `GET /v1/healthz` needs `Authorization: Bearer <api key>`.
+    Request bodies are at most 64 KiB. Errors have the body `{"error": "<short reason>"}`.
+servers:
+  - url: https://101.44.38.147/v1
+security:
+  - apiKey: []
+
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness check, no auth
+      security: []
+      responses:
+        "200":
+          description: The service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    const: true
+                required: [ok]
+                additionalProperties: false
+
+  /results:
+    post:
+      operationId: postResult
+      summary: Store one session result
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResultUpload"
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResultCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    get:
+      operationId: listResults
+      summary: The device's results, newest first
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Results of this device, newest `received_at` first; empty list when none
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResultList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    delete:
+      operationId: deleteResults
+      summary: Erase every result of the device (the user's right to erase)
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
+      responses:
+        "204":
+          description: Deleted (also when there was nothing to delete)
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /models/latest:
+    get:
+      operationId: latestModels
+      summary: The newest model of each name, with download links
+      description: |
+        Only for updates: the APK ships its own model. Links are presigned GET
+        URLs valid for 15 minutes (`expires_at`). The client must check a
+        downloaded file's sha256 against `sha256` before using it, and must
+        drop it on a mismatch.
+      responses:
+        "200":
+          description: Newest models
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelsLatest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: "An API key, sent as `Authorization: Bearer <api key>`"
+
+  parameters:
+    DeviceId:
+      name: device_id
+      in: query
+      required: true
+      schema:
+        $ref: "#/components/schemas/DeviceId"
+
+  responses:
+    BadRequest:
+      description: Invalid request (bad JSON, schema error, bad device_id or limit)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Missing or unknown API key
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooLarge:
+      description: Request body over 64 KiB
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: Too many requests from this client; retry after `Retry-After` seconds
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unavailable:
+      description: Storage unreachable, or no models published yet
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    DeviceId:
+      description: Random UUIDv4 made on the phone, lower case
+      type: string
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+
+    ResultId:
+      description: "Server id of a stored result: received time (UTC) and a short random id"
+      type: string
+      pattern: "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$"
+      examples: ["20261220T143005Z-3f9a0c1d"]
+
+    ResultUpload:
+      type: object
+      properties:
+        device_id:
+          $ref: "#/components/schemas/DeviceId"
+        result:
+          $ref: "./session_result.schema.json"
+      required: [device_id, result]
+      additionalProperties: false
+
+    ResultCreated:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/ResultId"
+        received_at:
+          type: string
+          format: date-time
+      required: [id, received_at]
+      additionalProperties: false
+
+    ResultSummary:
+      description: Fields copied from the stored result.json, plus the server's id and time
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/ResultId"
+        received_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        eye:
+          enum: [left, right, unknown]
+        drop_count:
+          type: integer
+          minimum: 0
+        eye_closed_s:
+          type: [number, "null"]
+          minimum: 0
+        calibration_verified:
+          type: boolean
+      required: [id, received_at, started_at, eye, drop_count, eye_closed_s, calibration_verified]
+      additionalProperties: false
+
+    ResultList:
+      type: object
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ResultSummary"
+      required: [items]
+      additionalProperties: false
+
+    Sha256:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+
+    ModelEntry:
+      type: object
+      properties:
+        version:
+          type: string
+          pattern: "^\\d+\\.\\d+\\.\\d+$"
+        sha256:
+          description: sha256 of each file, by format
+          type: object
+          properties:
+            ms:
+              $ref: "#/components/schemas/Sha256"
+            onnx:
+              $ref: "#/components/schemas/Sha256"
+          additionalProperties: false
+          minProperties: 1
+        card_url:
+          description: Presigned GET URL of model_card.json
+          type: string
+          format: uri
+        file_urls:
+          description: Presigned GET URL of each file, same keys as sha256
+          type: object
+          properties:
+            ms:
+              type: string
+              format: uri
+            onnx:
+              type: string
+              format: uri
+          additionalProperties: false
+          minProperties: 1
+        expires_at:
+          description: When the presigned URLs stop working (15 minutes after the response)
+          type: string
+          format: date-time
+      required: [version, sha256, card_url, file_urls, expires_at]
+      additionalProperties: false
+
+    ModelsLatest:
+      type: object
+      properties:
+        models:
+          description: Keyed by model name, e.g. "uc"
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/ModelEntry"
+      required: [models]
+      additionalProperties: false
+
+    Error:
+      type: object
+      properties:
+        error:
+          description: Short reason, for logs; not shown to the user
+          type: string
+          maxLength: 200
+      required: [error]
+      additionalProperties: false

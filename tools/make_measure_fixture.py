@@ -165,15 +165,63 @@ def build() -> dict:
     }
 
 
+TOL = 1e-9
+
+
+def compare(old, new, path="$"):
+    """(first differing path or None, largest number difference seen)."""
+    if (
+        isinstance(old, bool)
+        or isinstance(new, bool)
+        or old is None
+        or new is None
+        or isinstance(old, str)
+    ):
+        return (None if old == new else path), 0.0
+    if isinstance(old, (int, float)) and isinstance(new, (int, float)):
+        d = abs(old - new)
+        ok = d <= TOL * max(1.0, abs(old), abs(new)) or (
+            math.isnan(old) and math.isnan(new)
+        )
+        return (None if ok else path), (0.0 if math.isnan(d) else d)
+    if isinstance(old, dict) and isinstance(new, dict):
+        if old.keys() != new.keys():
+            return path, 0.0
+        items = [(old[k], new[k], f"{path}.{k}") for k in old]
+    elif isinstance(old, list) and isinstance(new, list):
+        if len(old) != len(new):
+            return path, 0.0
+        items = [
+            (o, n, f"{path}[{i}]")
+            for i, (o, n) in enumerate(zip(old, new, strict=True))
+        ]
+    else:
+        return path, 0.0
+    worst = 0.0
+    for o, n, p in items:
+        where, d = compare(o, n, p)
+        worst = max(worst, d)
+        if where is not None:
+            return where, worst
+    return None, worst
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true", help="exit 1 if the file differs")
     a = ap.parse_args(argv)
     text = json.dumps(build(), separators=(",", ":")) + "\n"
     if a.check:
-        if not OUT.is_file() or OUT.read_text() != text:
-            print(f"differs: {OUT}", file=sys.stderr)
+        if not OUT.is_file():
+            print(f"missing: {OUT}", file=sys.stderr)
             return 1
+        # Numbers compare within TOL: the last digits of float results differ
+        # between CPUs (numpy/BLAS code paths); MeasuresTest allows 1e-6.
+        where, dev = compare(json.loads(OUT.read_text()), json.loads(text))
+        if where is not None:
+            print(f"differs: {OUT} at {where}", file=sys.stderr)
+            return 1
+        print(f"measures fixture current (largest number difference {dev:.1e})")
         return 0
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(text)

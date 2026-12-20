@@ -158,14 +158,36 @@ Logs: `journalctl -u isabet-api -f`. Status: `systemctl status isabet-api caddy`
 ### Publishing a model
 
 The card comes from the card tool (`make model-card NAME=<name>`,
-`tools/card_from_info.py`), not from isabet-train's `model_info.json`. Copy the
-folder with `model_card.json` and the files it names to the server, then:
+`tools/card_from_info.py`), not from isabet-train's `model_info.json`; the
+folder `$ISABET_DATA/models/<name>/` must hold `model_card.json` and the files it
+names. Kammolukki holds no cloud key and has no SSH access to the server, so the folder
+goes over Sadik's computer in two scp steps; the OBS keys stay on the server.
 
-```bash
-sudo bash -c 'set -a; . /etc/isabet/obs.env; set +a;
-  /opt/isabet/venv/bin/python /opt/isabet/src/cloud/api/tools/upload_model.py /tmp/uc-0.2.0 --dry-run'
-# same without --dry-run to publish
-```
+1. On Sadik's computer (Windows, PowerShell), in a working folder:
+
+   ```powershell
+   scp -r sadik@kammolukki:/srv/isabet-data/models/<name> .
+   ssh root@isabet-api mkdir -p /root/models
+   scp -r .\<name> root@isabet-api:/root/models/
+   ```
+
+2. On the server, as root: check first, then publish, then remove the copy:
+
+   ```bash
+   ( set -a; . /etc/isabet/obs.env; set +a
+     /opt/isabet/venv/bin/python /opt/isabet/src/cloud/api/tools/upload_model.py /root/models/<name> --dry-run )
+   # if the dry run looks right, the same without --dry-run:
+   ( set -a; . /etc/isabet/obs.env; set +a
+     /opt/isabet/venv/bin/python /opt/isabet/src/cloud/api/tools/upload_model.py /root/models/<name> )
+   rm -rf /root/models/<name>
+   ```
+
+   The parentheses keep the OBS keys out of the login shell's environment.
+
+3. Back on Sadik's computer, the local copy can go: `Remove-Item -Recurse .\<name>`.
+
+Only the files named in the card are uploaded; `model_info.json` and anything
+else in the folder stay behind.
 
 It checks the card against `model_card.schema.json` and each file's sha256,
 refuses an existing version or an older one, uploads files, then the card,

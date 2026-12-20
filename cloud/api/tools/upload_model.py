@@ -1,10 +1,11 @@
 """Publish a model folder to OBS. Run ON THE SERVER: the OBS keys stay there.
 
-    sudo bash -c 'set -a; . /etc/isabet/obs.env; set +a; \
+    ( set -a; . /etc/isabet/obs.env; set +a
       /opt/isabet/venv/bin/python /opt/isabet/src/cloud/api/tools/upload_model.py \
-      /tmp/uc-0.2.0 --dry-run'
+      /root/models/<name> --dry-run )
 
-The folder holds model_card.json and the files it names (see docs/cloud.md).
+The folder holds model_card.json and the files it names; how it gets to the
+server: docs/cloud.md, Publishing a model.
 Exit codes: 0 done, 1 refused (bad card, sha256 mismatch, version exists), 2 setup.
 """
 

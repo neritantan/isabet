@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
         val sounds = alerts.associate { it.getValue("id").jsonPrimitive.content to it.getValue("audio").jsonPrimitive.content }
         player = AlertPlayer(this, sounds, rules.getValue("language").jsonPrimitive.content)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC // volume keys set the alert level
         startSession()
         executor = Executors.newSingleThreadExecutor()
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {

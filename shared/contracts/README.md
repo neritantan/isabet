@@ -14,6 +14,16 @@ PR, with `[CONTRACT]` in its title.
 | `scenario.schema.json` | `shared/fixtures/scenarios/*.json` |
 | `recording_meta.schema.json` | `<ID>.meta.json` written by `isabet record` |
 | `run.schema.json` | `<out-dir>/run.json` written by `isabet run` |
+| `results.openapi.yaml` | Results API (OpenAPI 3.1), served by `cloud/api`, called by the phone |
+
+## Results API
+
+`results.openapi.yaml` is the HTTP contract between the phone and the cloud
+service: `POST/GET/DELETE /v1/results`, `GET /v1/models/latest` and
+`GET /v1/healthz`. The uploaded `result` is exactly a `result.json`
+(`session_result.schema.json`, referenced, not copied). `device_id` is a random
+UUIDv4 made on the phone; no other identifying field exists. Model files from
+`/v1/models/latest` must match their `sha256` before the phone uses them.
 
 ## Recordings (`isabet record`)
 

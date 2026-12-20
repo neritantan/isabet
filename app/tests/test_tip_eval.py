@@ -73,7 +73,9 @@ def test_detection_and_constant_offset_is_removed():
     raw = (8**2 + 4**2) ** 0.5
     assert m["error"]["px"]["median"] == pytest.approx(raw)
     assert m["error"]["mm"]["median"] == pytest.approx(raw * MM)
-    assert m["error"]["offset_mm"] == pytest.approx({"dx_mm": 2.0, "dy_mm": -1.0})
+    assert m["error"]["offset_mm"] == pytest.approx(
+        {"dx_mm": 2.0, "dy_mm": -1.0, "size_mm": 5**0.5}
+    )
     assert m["error"]["mm_offset_removed"]["max"] == pytest.approx(0)
 
 
@@ -128,17 +130,55 @@ def test_gate_pass_and_fail():
     # Raw error 2.2 mm also passes; with a 2 mm limit only the raw gate fails.
     assert all(r["pass"] for r in gate_check(good, Gate(median_error_mm_max=2)))
     raw = gate_check(good, Gate(median_error_mm_max=2, error="raw"))
-    assert [r["pass"] for r in raw] == [True, True, False, True]
+    assert [r["pass"] for r in raw] == [True, True, False, True, True]
     bad = metrics(pair_frames(ref_log(), cand_log(drop=set(range(10, 12)), extra={0})))
     rows = {r["criterion"]: r["pass"] for r in gate_check(bad, Gate())}
     assert rows["detection in AIMING"] is False  # 0.8 < 0.9
     assert rows["false tips in CALIBRATION"] is False  # 0.1 > 0.005
 
 
+def test_gate_fails_on_a_large_constant_offset():
+    """20 mm above the ring on every frame: zero error once the offset is taken
+    off, but the offset limit fails the gate."""
+    far = metrics(pair_frames(ref_log(), cand_log(offset=(0, -20 / MM))))
+    assert far["error"]["mm_offset_removed"]["max"] == pytest.approx(0)
+    assert far["error"]["offset_mm"]["size_mm"] == pytest.approx(20)
+    rows = {r["criterion"]: r for r in gate_check(far, Gate())}
+    assert rows["offset size mm (median dx, dy)"]["pass"] is False
+    assert [r["pass"] for r in gate_check(far, Gate())] == [
+        True,
+        True,
+        True,
+        True,
+        False,
+    ]
+    # The limit is a setting.
+    assert all(r["pass"] for r in gate_check(far, Gate(offset_mm_max=25)))
+
+
+def test_tool_large_offset_fails_and_shows_in_report(tmp_path, capsys):
+    ref = make_ref(tmp_path / "r")
+    out = tmp_path / "eval"
+    (out / "r").mkdir(parents=True)
+    (out / "r" / "frames.jsonl").write_text(
+        "".join(json.dumps(x) + "\n" for x in cand_log(offset=(0, -20 / MM)))
+    )
+    card = _card(tmp_path / "uc")
+    argv = ["--card", str(card), str(ref), "--out", str(out), "--no-run"]
+    assert _tool().main(argv) == 1
+    printed = capsys.readouterr().out
+    assert "FAIL  offset size mm (median dx, dy): 20 <= 10" in printed
+    assert "GATE FAIL" in printed
+    report = (out / "report.md").read_text()
+    assert "| offset size mm (median dx, dy) | 20.0 mm | <= 10.0 mm | FAIL |" in report
+    assert "(size 20.0 mm)" in report
+    assert _tool().main([*argv, "--offset-mm-max", "25"]) == 0
+
+
 def test_gate_fails_without_frames_to_measure():
     empty = metrics(pair_frames([line(0, "CALIBRATION")], [line(0, "CALIBRATION")]))
     rows = gate_check(empty, Gate())
-    assert [r["pass"] for r in rows] == [False, True, False, False]
+    assert [r["pass"] for r in rows] == [False, True, False, False, False]
 
 
 def test_alert_diff():

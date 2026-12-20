@@ -16,7 +16,8 @@ Metrics (per REF, and pooled over all frames of all REFs):
 - error: candidate tip - REF tip on those frames, px and mm (REF mm_per_px):
   median, p90, max. The ring sits a few mm from the real tip, so a constant
   offset is expected: the median signed dx, dy in mm are reported and taken
-  off, and the error after that is reported too;
+  off, and the error after that is reported too. The offset's size,
+  hypot(dx, dy), is reported as well;
 - false tips: share of REF CALIBRATION frames with a candidate tip (the
   bottle is normally not in view), and per REF state, the share of frames
   without a REF tip that have a candidate tip;
@@ -27,7 +28,10 @@ A candidate frame missing from its frames.jsonl counts as "no tip" (and is
 counted under `missing`), so a short candidate run cannot look better.
 
 The gate is checked on the pooled metrics; by default on the error after the
-offset is taken off, since the offset comes from where the ring sits.
+offset is taken off, since the offset comes from where the ring sits. The
+offset itself is held to its own limit (`offset_mm_max`), so a model that is
+systematically off (say 20 mm above the tip on every frame) cannot pass only
+because a constant shift is taken off.
 """
 
 from __future__ import annotations
@@ -67,6 +71,9 @@ class Gate:
     median_error_mm_max: float = 5.0
     p90_error_mm_max: float = 10.0
     error: str = "offset_removed"  # or "raw"
+    # Size of the median offset, hypot(dx_mm, dy_mm): the ring sits a few mm
+    # from the real tip, not more.
+    offset_mm_max: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -155,6 +162,11 @@ def metrics(
         }
         if mm
         else {"dx_mm": None, "dy_mm": None}
+    )
+    offset["size_mm"] = (
+        None
+        if offset["dx_mm"] is None
+        else math.hypot(offset["dx_mm"], offset["dy_mm"])
     )
     error = {
         "px": stats([math.hypot(dx, dy) for dx, dy in zip(dx_px, dy_px, strict=True)]),
@@ -275,6 +287,12 @@ def gate_check(m: Mapping, gate: Gate) -> list[dict]:
             gate.median_error_mm_max,
         ),
         (f"p90 error mm ({gate.error})", err["p90"], "<=", gate.p90_error_mm_max),
+        (
+            "offset size mm (median dx, dy)",
+            m["error"]["offset_mm"]["size_mm"],
+            "<=",
+            gate.offset_mm_max,
+        ),
     ]
     out = []
     for name, value, op, limit in rows:
@@ -378,7 +396,8 @@ def _metrics_md(m: Mapping) -> list[str]:
         f"| False tips in CALIBRATION | {_pct(c['share'])} ({c['hit']}/{c['n']}) |",
         (
             f"| Offset (median dx, dy) | {_num(e['offset_mm']['dx_mm'], ' mm')}, "
-            f"{_num(e['offset_mm']['dy_mm'], ' mm')} |"
+            f"{_num(e['offset_mm']['dy_mm'], ' mm')} "
+            f"(size {_num(e['offset_mm']['size_mm'], ' mm')}) |"
         ),
         "",
         "| Error | Median | p90 | Max | n |",

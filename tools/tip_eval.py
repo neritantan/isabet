@@ -133,6 +133,12 @@ def main(argv=None) -> int:
     p.add_argument("--median-mm-max", type=float, default=g.median_error_mm_max)
     p.add_argument("--p90-mm-max", type=float, default=g.p90_error_mm_max)
     p.add_argument(
+        "--offset-mm-max",
+        type=float,
+        default=g.offset_mm_max,
+        help="limit on the size of the median offset, hypot(dx, dy) in mm",
+    )
+    p.add_argument(
         "--gate-error",
         choices=("offset_removed", "raw"),
         default=g.error,
@@ -152,7 +158,12 @@ def main(argv=None) -> int:
     )
     a = p.parse_args(argv)
     gate = Gate(
-        a.detection_min, a.false_tips_max, a.median_mm_max, a.p90_mm_max, a.gate_error
+        a.detection_min,
+        a.false_tips_max,
+        a.median_mm_max,
+        a.p90_mm_max,
+        a.gate_error,
+        offset_mm_max=a.offset_mm_max,
     )
 
     try:

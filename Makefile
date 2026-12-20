@@ -3,6 +3,8 @@ SHELL := /bin/bash
 ISABET_DATA ?= /srv/isabet-data
 export ISABET_DATA
 RUN := uv run --project app
+# The cloud results API is its own uv project (docs/cloud.md).
+CLOUD := uv run --project cloud/api --locked
 # Shared by make demo (live) and make demo-replay (recorded video).
 DEMO_ARGS := --tip-model fake-marker:green --rules-override shared/rules/demo.json
 MODEL := $(ISABET_DATA)/models/face_landmarker.task
@@ -13,6 +15,7 @@ MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
 
 setup:
 > uv sync --project app --locked
+> uv sync --project cloud/api --locked
 > $(RUN) pre-commit install
 > $(MAKE) model
 
@@ -26,15 +29,16 @@ doctor:
 > $(RUN) isabet doctor
 
 fmt:
-> $(RUN) ruff format app tools
+> $(RUN) ruff format app tools cloud
 
 lint:
-> $(RUN) ruff check app tools
-> $(RUN) ruff format --check app tools
+> $(RUN) ruff check app tools cloud
+> $(RUN) ruff format --check app tools cloud
 > $(RUN) pre-commit run check-jsonschema --all-files
 
 test:
 > $(RUN) pytest app/tests -m "not data and not live"
+> $(CLOUD) pytest -q cloud/api/tests
 
 check: lint check-scenarios check-measures test
 > $(RUN) isabet check-audio

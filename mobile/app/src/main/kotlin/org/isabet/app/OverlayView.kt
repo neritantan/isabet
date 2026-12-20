@@ -14,14 +14,21 @@ import android.view.View
  */
 class OverlayView(context: Context) : View(context) {
     private var frame: FaceFrame? = null
+    private var tip: org.isabet.core.Box? = null
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.GREEN; style = Paint.Style.STROKE; strokeWidth = 3f
     }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.RED }
 
-    fun show(frame: FaceFrame) {
+    private val tipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.MAGENTA; style = Paint.Style.STROKE; strokeWidth = 5f
+    }
+
+    /** `tip` in pixels of the frame (not mirrored), or null. */
+    fun show(frame: FaceFrame, tip: org.isabet.core.Box? = null) {
         this.frame = frame
+        this.tip = tip
         postInvalidate()
     }
 
@@ -42,6 +49,10 @@ class OverlayView(context: Context) : View(context) {
                 canvas.drawPath(path, line)
             }
             if (pts.size >= 2 * 478) for (i in IRIS_CENTRES) canvas.drawCircle(x(i), y(i), 7f, dot)
+        }
+        tip?.let { b -> // mirrored for display, as the landmarks
+            canvas.drawRect(ox + (f.width - b.x2.toFloat()) * scale, oy + b.y1.toFloat() * scale,
+                ox + (f.width - b.x1.toFloat()) * scale, oy + b.y2.toFloat() * scale, tipPaint)
         }
     }
 

@@ -503,6 +503,7 @@ git worktree remove ../isabet-wt/recorder
 | `pipeline.py`, `cli.py` | P1 + P2 | Small PR, announce first |
 | `mobile/` (`:core` and `:app`) | P1 (Enes) | P2 leaves a note |
 | `Makefile`, `.github/`, `.pre-commit-config.yaml` | P2 | PR |
+| `cloud/` (results API, deploy files) | P2 | P1 leaves a note |
 | `tools/`, `docs/` | Whoever writes it | Free |
 
 ### Single-instance resources

@@ -3,16 +3,19 @@ SHELL := /bin/bash
 ISABET_DATA ?= /srv/isabet-data
 export ISABET_DATA
 RUN := uv run --project app
+# The cloud results API is its own uv project (docs/cloud.md).
+CLOUD := uv run --project cloud/api --locked
 # Shared by make demo (live) and make demo-replay (recorded video).
 DEMO_ARGS := --tip-model fake-marker:green --rules-override shared/rules/demo.json
 MODEL := $(ISABET_DATA)/models/face_landmarker.task
 MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
 MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
 
-.PHONY: setup model doctor fmt lint test check scenarios check-scenarios run-file t1-report run-report marker-diag model-card tip-eval test-data audio android record live demo demo-replay install-phone phone-cam
+.PHONY: setup model doctor fmt lint test check scenarios check-scenarios measures-fixture check-measures run-file t1-report run-report marker-diag model-card tip-eval test-data audio android record live demo demo-replay install-phone phone-cam
 
 setup:
 > uv sync --project app --locked
+> uv sync --project cloud/api --locked
 > $(RUN) pre-commit install
 > $(MAKE) model
 
@@ -26,17 +29,18 @@ doctor:
 > $(RUN) isabet doctor
 
 fmt:
-> $(RUN) ruff format app tools
+> $(RUN) ruff format app tools cloud
 
 lint:
-> $(RUN) ruff check app tools
-> $(RUN) ruff format --check app tools
+> $(RUN) ruff check app tools cloud
+> $(RUN) ruff format --check app tools cloud
 > $(RUN) pre-commit run check-jsonschema --all-files
 
 test:
 > $(RUN) pytest app/tests -m "not data and not live"
+> $(CLOUD) pytest -q cloud/api/tests
 
-check: lint check-scenarios test
+check: lint check-scenarios check-measures test
 > $(RUN) isabet check-audio
 
 # Golden scenario outputs (shared/fixtures/scenarios): regenerate after a rule or
@@ -46,6 +50,15 @@ scenarios:
 
 check-scenarios:
 > $(RUN) python tools/make_scenarios.py --check
+
+# The Python measures on synthetic frames, which the Kotlin port must match
+# (mobile/core MeasuresTest): regenerate after a measure change. check-measures
+# fails if the fixture is stale.
+measures-fixture:
+> $(RUN) python tools/make_measure_fixture.py
+
+check-measures:
+> $(RUN) python tools/make_measure_fixture.py --check
 
 run-file:
 > $(RUN) isabet run --source file --video $(VIDEO) --audio log --out-dir $(ISABET_DATA)/derived/$(basename $(notdir $(VIDEO))) $(if $(FOCAL_PX),--focal-px $(FOCAL_PX)) $(if $(ASSUME_FOCAL_PX),--assume-focal-px $(ASSUME_FOCAL_PX)) $(if $(MIRRORED),--mirrored $(MIRRORED))

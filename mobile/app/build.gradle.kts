@@ -28,6 +28,11 @@ android {
     androidResources {
         noCompress += "task"
     }
+
+    // The alert sounds straight from the repo's shared/audio (one source, no
+    // copy): assets tr/<alert>.wav. Kept uncompressed for SoundPool's openFd.
+    sourceSets.getByName("main").assets.srcDir(rootProject.projectDir.resolve("../shared/audio"))
+    androidResources.noCompress += "wav"
 }
 
 kotlin {
@@ -36,6 +41,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.activity)
     implementation(libs.androidx.core.ktx)
     implementation(libs.camera.core)

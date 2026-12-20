@@ -35,7 +35,9 @@ data class FrameMeasures(
     val distMm: Double? = null,
     val eyeL: Point? = null, // left iris centre, landmark 473
     val eyeR: Point? = null, // right iris centre, landmark 468
-    val squintScoreL: Double? = null,
+    val blinkScoreL: Double? = null, // blink blendshape score, 0 open .. 1 closed
+    val blinkScoreR: Double? = null,
+    val squintScoreL: Double? = null, // squint blendshape score, 0 .. 1 squeezed
     val squintScoreR: Double? = null,
     val faceLuma: Double? = null,
     val faceWidthPx: Double? = null,

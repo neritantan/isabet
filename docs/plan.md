@@ -501,8 +501,7 @@ git worktree remove ../isabet-wt/recorder
 | `app/src/isabet/io/`, `record/` | P1 (Enes) | P2 leaves a note |
 | `perception/`, `measures/`, `infer/`, `guidance/`, `events/` (interface) | P2 | P1 leaves a note |
 | `pipeline.py`, `cli.py` | P1 + P2 | Small PR, announce first |
-| `mobile/app/` | P1 | P2 leaves a note |
-| `mobile/core/` | P2 | P1 leaves a note |
+| `mobile/` (`:core` and `:app`) | P1 (Enes) | P2 leaves a note |
 | `Makefile`, `.github/`, `.pre-commit-config.yaml` | P2 | PR |
 | `tools/`, `docs/` | Whoever writes it | Free |
 
@@ -588,7 +587,7 @@ A's eight items become eight work packages (WP1–WP8). Each package has its own
 | WP4 PC skeleton | P2 perception and measures; P1 live wiring | WP1, contracts | Today |
 | WP5 Alerts and audio | P2 logic; P1 audio files and speaker | WP4 | Starts today |
 | WP6 Model integration and fake model | P2 | Contracts; real models from B | Fake today, real one when B is ready |
-| WP7 Android | P1 `:app`; P2 `:core` | WP4–WP6 settled on PC; T5 | Following days |
+| WP7 Android | P1 (`:core` and `:app`) | WP4–WP6 settled on PC; T5 | Following days |
 | WP8 Demo | P1; P2 the backup flow | All | Last |
 
 ### WP1 — Environment
@@ -746,7 +745,7 @@ Each model gets a runner under `infer/`; they all carry the interface from §6. 
 ### WP7 — Android app
 
 - **Project (Enes, Android Studio):** Kotlin and Jetpack Compose; two modules: `:core` (pure Kotlin) and `:app`.
-- **`:core` (P2):** Measures, state machine, alert manager, reading rules and alerts (kotlinx.serialization). Tested against `shared/fixtures/scenarios` to give exactly the same result as Python: `./gradlew :core:test`, no phone needed.
+- **`:core` (P1):** Measures, state machine, alert manager, reading rules and alerts (kotlinx.serialization). Tested against `shared/fixtures/scenarios` to give exactly the same result as Python: `./gradlew :core:test`, no phone needed.
 - **`:app` (P1):** Front camera with CameraX; MediaPipe Tasks Vision FaceLandmarker in LIVE\_STREAM mode; MindSpore Lite AAR for B's `.ms` files (version equal to the one in the model card).
 - **Sensors:** Phone tilt from the gravity or accelerometer sensor, shake from the gyroscope; if it shakes, "hold the phone steady". Real head angle = angle measured by the camera + phone tilt (PDF); example in §11.
 - **Audio and screens:** Short alert sounds are played with SoundPool (low latency). Screens as in the PDF: calibration, dropping, result, history, settings. History is kept locally first; the cloud comes in Phase 6.
@@ -1009,8 +1008,7 @@ jobs:
       - run: uv sync --project app --locked
       - run: uv run --project app ruff check app tools
       - run: uv run --project app pytest app/tests -m "not data and not live"
-  android:            # enabled when WP7 starts
-    if: false
+  android:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -1019,7 +1017,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
-      - run: cd mobile && ./gradlew :core:test
+      - run: cd mobile && ./gradlew :core:test :app:assembleDebug
 ```
 
 The `astral-sh/setup-uv` repo does not publish a short version tag like `v10`; the full version (`v10.4.2`) must be written. The short tags of the other three actions (`v7`, `v6`) exist.

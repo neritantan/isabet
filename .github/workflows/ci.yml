@@ -18,8 +18,7 @@ jobs:
       # The same make check as locally: ruff, schema checks, scenario files,
       # tests and check-audio. Change the Makefile, not this file.
       - run: make check
-  android:            # enabled when WP7 starts
-    if: false
+  android:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -28,4 +27,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
-      - run: cd mobile && ./gradlew :core:test
+      # The runner's Android SDK has the licences accepted; Gradle fetches the
+      # platform. face_landmarker.task is not needed to build (make android
+      # copies it in for a phone build).
+      - run: cd mobile && ./gradlew :core:test :app:assembleDebug

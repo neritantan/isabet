@@ -77,7 +77,6 @@ class AdaptiveSource(
 
             override fun onSourceDrop(tNs: Long) = sink.onSourceDrop(tNs)
             override fun onCapture(stats: CaptureStats) = sink.onCapture(stats)
-            override fun onAux(tNs: Long) = sink.onAux(tNs)
 
             override fun onError(message: String, e: Throwable?) {
                 if (last || stopped) {

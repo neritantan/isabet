@@ -18,12 +18,14 @@ android {
         versionName = "0.1.0"
     }
 
-    // JNI for the Camera2 high-speed path (camera HardwareBuffer -> GL, no copy).
-    ndkVersion = "30.0.16248370"
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "4.1.2"
+    // ONNX Runtime (debug only: the bench's stand-in crop model) ships for 4 ABIs,
+    // ~115 MB more; it is kept for arm64-v8a only, the phones the bench runs on.
+    // MediaPipe keeps every ABI.
+    packaging {
+        jniLibs {
+            excludes += listOf("armeabi-v7a", "x86", "x86_64").flatMap { abi ->
+                listOf("lib/$abi/libonnxruntime.so", "lib/$abi/libonnxruntime4j_jni.so")
+            }
         }
     }
 

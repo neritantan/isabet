@@ -8,6 +8,11 @@ summarised by `tools/android_bench_report.py`; raw logs and CSVs are under
 taken after a 5 s warm-up. The gallery app was force-stopped before the final
 runs: in the background it kept user CPU at 81–93 % and slowed MediaPipe.
 
+The code on main has the CameraX backend only. The Camera2 backend (normal
+session and constrained high-speed), its GL readback and the JNI code (EGLImage
+import, CPU pinning) that the Camera2 rows below were measured with are on the
+branch `exp/camera2-highspeed`, not merged.
+
 ## What the camera can do
 
 - Advertised: AE target ranges only up to [30, 30], 30 fps at every size;
@@ -94,10 +99,10 @@ in the same order with the same alert types.
 
 ## Building
 
-The app now builds a small JNI library (`src/main/cpp`): NDK 30.0.16248370
-and CMake 4.1.2 must be installed in the Android SDK (`sdkmanager
-"ndk;30.0.16248370" "cmake;4.1.2"`), on CI too. Debug APK 248 MB (ONNX Runtime
-for 4 ABIs), release 92 MB.
+No NDK or CMake is needed (the JNI code is on `exp/camera2-highspeed`, which
+needs NDK 30.0.16248370 and CMake 4.1.2). ONNX Runtime is packed for arm64-v8a
+only: debug APK 248.0 MB → 133.5 MB (clean builds); release 92.4 MB (no ONNX
+Runtime).
 
 ## Sources
 

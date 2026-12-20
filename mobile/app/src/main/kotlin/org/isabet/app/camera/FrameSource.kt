@@ -96,14 +96,12 @@ interface FrameSink {
     /** The source dropped a frame before delivery (no free buffer). */
     fun onSourceDrop(tNs: Long) {}
     fun onCapture(stats: CaptureStats) {}
-    /** A frame on an experimental second output (Camera2Source aux), by timestamp. */
-    fun onAux(tNs: Long) {}
     fun onError(message: String, e: Throwable? = null)
 }
 
 /**
  * A camera backend. MediaPipe, :core and the models only see [CameraFrame]s,
- * so CameraX and Camera2 are interchangeable.
+ * so backends are interchangeable.
  */
 interface FrameSource {
     fun start(sink: FrameSink)
@@ -118,10 +116,9 @@ data class CameraRequest(
     /** Wanted stream size, long edge x short edge (sensor orientation). */
     val streamLong: Int = 1280,
     val streamShort: Int = 720,
-    /** Delivered frames are scaled by this (1.0 = stream size); Camera2 (GPU) only. */
-    val outScale: Double = 1.0,
 ) {
-    enum class Backend { CAMERAX, CAMERA2, CAMERA2_HIGH_SPEED }
+    /** CameraX only here; Camera2 and its high-speed mode are on exp/camera2-highspeed. */
+    enum class Backend { CAMERAX }
 
     val label: String get() = "${backend.name.lowercase()}@$fps"
 }

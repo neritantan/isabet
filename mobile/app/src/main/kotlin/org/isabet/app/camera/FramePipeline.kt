@@ -51,10 +51,11 @@ interface PipelineListener {
  * A worker that is still busy does not queue: the frame is skipped for it and
  * counted, so nothing runs on a backlog.
  *
- * Each model is created on its own worker thread, so with [Tuning.pinBig] its
- * internal thread pool inherits the worker's CPU mask; with [Tuning.hint] each
+ * Each model is created on its own worker thread; with [Tuning.hint] that
  * worker and the threads its model created get an ADPF hint session with a
- * per-run target time, and every run reports its actual time.
+ * per-run target time, and every run reports its actual time. (Pinning the
+ * workers to the big cores was measured too and gave nothing over the hint;
+ * it is on exp/camera2-highspeed.)
  */
 class FramePipeline(
     context: Context,
@@ -70,7 +71,6 @@ class FramePipeline(
 ) {
     /** CPU placement of the two workers (measured options, see the bench). */
     data class Tuning(
-        val pinBig: Boolean = false,
         val hint: Boolean = false,
         /** ADPF target per run, ns (MediaPipe, crop model). */
         val mpTargetNs: Long = 15_000_000,
@@ -106,7 +106,6 @@ class FramePipeline(
     init {
         val hints = if (tuning.hint) context.getSystemService(PerformanceHintManager::class.java) else null
         val mp = mpExec.submit<Triple<FaceLandmarker, Delegate, PerformanceHintManager.Session?>> {
-            val pinned = tuning.pinBig && CpuAffinity.pin(CpuAffinity.bigMask)
             val before = threadIds()
             var d = delegate
             val lm = try {
@@ -119,7 +118,7 @@ class FramePipeline(
             }
             val tids = intArrayOf(Process.myTid()) + (threadIds() - before).toIntArray()
             val session = hints?.createHintSession(tids, tuning.mpTargetNs)
-            synchronized(this) { placement += "mp pinned=$pinned threads=${tids.size} hint=${session != null}; " }
+            synchronized(this) { placement += "mp threads=${tids.size} hint=${session != null}; " }
             Triple(lm, d, session)
         }.get()
         landmarker = mp.first
@@ -127,16 +126,14 @@ class FramePipeline(
         mpHint = mp.third
         crop = cropFactory?.let { factory ->
             cropExec.submit<CropModel> {
-                val pinned = tuning.pinBig && CpuAffinity.pin(CpuAffinity.bigMask)
                 val before = threadIds()
                 val m = factory()
                 val tids = intArrayOf(Process.myTid()) + (threadIds() - before).toIntArray()
                 cropHint = hints?.createHintSession(tids, tuning.cropTargetNs)
-                synchronized(this) { placement += "crop pinned=$pinned threads=${tids.size} hint=${cropHint != null}; " }
+                synchronized(this) { placement += "crop threads=${tids.size} hint=${cropHint != null}; " }
                 m
             }.get()
         }
-        placement += "big_mask=0x${CpuAffinity.bigMask.toString(16)} max_khz=${CpuAffinity.maxKhz}"
     }
 
     /** Thread ids of this process now. */

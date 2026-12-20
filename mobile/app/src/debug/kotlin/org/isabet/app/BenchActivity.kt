@@ -13,7 +13,6 @@ import android.view.WindowManager
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import com.google.mediapipe.tasks.core.Delegate
-import org.isabet.app.camera.Camera2Source
 import org.isabet.app.camera.CameraFrame
 import org.isabet.app.camera.CameraRequest
 import org.isabet.app.camera.CameraXSource
@@ -37,11 +36,13 @@ import java.util.concurrent.Executors
  * is stopped and the activity finishes when the run ends ("DONE <tag>" in logcat).
  *
  *   adb shell am start -n org.isabet.app/.BenchActivity --es tag cx30 \
- *     --es backend camerax|camera2|camera2hs --ei fps 30 --es size 1280x720 \
+ *     --ei fps 30 --es size 1280x720 \
  *     --ei seconds 25 --ez mp true --es delegate CPU --ei mp_threads 0 \
  *     --es crop /data/data/org.isabet.app/files/models/standin_yolo_n_160.onnx --ei crop_size 160 \
- *     --ei crop_px 320 --ei crop_threads 2 --ez xnnpack false --ez pbo true \
- *     --ef scale 1.0 --ei save_frames 3
+ *     --ei crop_px 320 --ei crop_threads 2 --ez xnnpack false --ez hint true \
+ *     --ei save_frames 3
+ *
+ * CameraX only; the Camera2 and high-speed backends are on exp/camera2-highspeed.
  *
  * `--ez micro true`: grab one live frame after 3 s, close the camera, then time
  * MediaPipe and the crop model on that frame in every configuration
@@ -57,7 +58,6 @@ class BenchActivity : ComponentActivity() {
     private val crops = StringBuilder("t_ns,start_ns,done_ns,prep_ms,run_ms,cx,cy\n")
     private val captures = StringBuilder("t_ns,exposure_ns,iso,frame_duration_ns\n")
     private val drops = StringBuilder("t_ns\n")
-    private val aux = StringBuilder("t_ns\n")
     private var info: SourceInfo? = null
     private var error: String? = null
     private val saver = Executors.newSingleThreadExecutor()
@@ -84,13 +84,8 @@ class BenchActivity : ComponentActivity() {
 
     private fun start() {
         val i = intent
-        val backend = when (i.getStringExtra("backend") ?: "camerax") {
-            "camera2" -> CameraRequest.Backend.CAMERA2
-            "camera2hs" -> CameraRequest.Backend.CAMERA2_HIGH_SPEED
-            else -> CameraRequest.Backend.CAMERAX
-        }
         val (sl, ss) = (i.getStringExtra("size") ?: "1280x720").split("x").map { it.toInt() }
-        val req = CameraRequest(backend, i.getIntExtra("fps", 30), sl, ss, i.getFloatExtra("scale", 1f).toDouble())
+        val req = CameraRequest(CameraRequest.Backend.CAMERAX, i.getIntExtra("fps", 30), sl, ss)
         val seconds = i.getIntExtra("seconds", 25)
         val saveFrames = i.getIntExtra("save_frames", 0)
         val micro = i.getBooleanExtra("micro", false)
@@ -125,7 +120,7 @@ class BenchActivity : ComponentActivity() {
         val p = if (useMp || crop != null) {
             FramePipeline(this, delegate, i.getIntExtra("mp_threads", 0), i.getFloatExtra("mp_hz", 30f).toDouble(),
                 crop, listener, mediapipe = useMp,
-                tuning = FramePipeline.Tuning(pinBig = i.getBooleanExtra("pin_big", false), hint = i.getBooleanExtra("hint", false)),
+                tuning = FramePipeline.Tuning(hint = i.getBooleanExtra("hint", false)),
             ).also { pipeline = it }
         } else {
             null
@@ -162,10 +157,6 @@ class BenchActivity : ComponentActivity() {
                 synchronized(drops) { drops.append("$tNs\n") }
             }
 
-            override fun onAux(tNs: Long) {
-                synchronized(aux) { aux.append("$tNs\n") }
-            }
-
             override fun onCapture(stats: CaptureStats) {
                 synchronized(captures) {
                     captures.append("${stats.tNs},${stats.exposureNs ?: ""},${stats.iso ?: ""},${stats.frameDurationNs ?: ""}\n")
@@ -177,12 +168,7 @@ class BenchActivity : ComponentActivity() {
                 fail(message)
             }
         }
-        val src = when (backend) {
-            CameraRequest.Backend.CAMERAX -> CameraXSource(this, this, req)
-            else -> Camera2Source(this, req, pbo = i.getBooleanExtra("pbo", true), aux = i.getStringExtra("aux") ?: "none",
-                dummyPreview = i.getBooleanExtra("dummy_preview", false),
-                readerImages = i.getIntExtra("reader_images", 16))
-        }
+        val src = CameraXSource(this, this, req)
         source = src
         thermal("start")
         src.start(sink)
@@ -321,13 +307,11 @@ class BenchActivity : ComponentActivity() {
             saver.shutdown()
             saver.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
             thermal("end")
-            val readerCounts = (source as? Camera2Source)?.readerCounts()
             File(dir, "frames.csv").writeText(synchronized(frames) { frames.toString() })
             File(dir, "mp.csv").writeText(synchronized(mp) { mp.toString() })
             File(dir, "crop.csv").writeText(synchronized(crops) { crops.toString() })
             File(dir, "captures.csv").writeText(synchronized(captures) { captures.toString() })
             File(dir, "drops.csv").writeText(synchronized(drops) { drops.toString() })
-            File(dir, "aux.csv").writeText(synchronized(aux) { aux.toString() })
             val inf = info
             File(dir, "meta.json").writeText(
                 "{\n" + meta +
@@ -337,8 +321,6 @@ class BenchActivity : ComponentActivity() {
                     "\"stream\": \"${inf?.streamSize}\", \"frame\": \"${inf?.frameSize}\", \"rotation\": ${inf?.rotationDegrees},\n" +
                     "\"delegate\": \"${pipeline?.delegate}\",\n" +
                     "\"placement\": \"${pipeline?.placement}\",\n" +
-                    "\"gl_signalled\": ${readerCounts?.first}, \"gl_repeats\": ${readerCounts?.second}, " +
-                    "\"egl_images\": ${(source as? Camera2Source)?.importedBuffers},\n" +
                     "\"detail\": \"${inf?.detail?.replace("\"", "'")}\",\n" +
                     "\"error\": ${error?.let { "\"" + it.replace("\"", "'") + "\"" } ?: "null"}\n}\n",
             )

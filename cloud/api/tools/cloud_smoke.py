@@ -1,9 +1,10 @@
 """End-to-end check of a running results API: POST, GET, DELETE, GET empty.
 
     ISABET_API_URL=https://101.44.38.147 ISABET_API_KEY=... \
-      python3 cloud/api/tools/cloud_smoke.py
+      /opt/isabet/venv/bin/python /opt/isabet/src/cloud/api/tools/cloud_smoke.py
 
-Standard library only. Uses a fresh random device id and erases what it
+Standard library only, and Python 3.10 compatible (no datetime.UTC), so the
+server's system python3 also runs it. Uses a fresh random device id and erases what it
 posted. Prints only the steps and their status codes, never the key or ids.
 Exit code 0 when every step answered as expected.
 """
@@ -18,7 +19,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 # (method, path, json body or None) -> (status, parsed JSON or None)
 Request = Callable[[str, str, dict | None], tuple[int, object]]
@@ -65,7 +66,10 @@ def run(request: Request, out: Callable[[str], None] = print) -> bool:
     device = str(uuid.uuid4())
     result = {
         **SAMPLE_RESULT,
-        "started_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        # timezone.utc, not datetime.UTC (3.11+): the server's system python3 is 3.10.
+        "started_at": datetime.now(timezone.utc).strftime(  # noqa: UP017
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
     }
     q = f"/v1/results?device_id={device}"
     ok = True

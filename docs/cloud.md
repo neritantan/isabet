@@ -19,10 +19,11 @@ phone ──HTTPS 443──> EIP 101.44.38.147 (NAT) ──> Flexus L "isabet-ap
                                                                  results/<device_id>/<yyyymmddTHHMMSSZ>-<id>.json
                                                                  models/<name>/<version>/{model_card.json, files}
                                                                  models/latest.json
-admin ──SSH over Tailscale──> same server (port 22 is not open to the internet)
+admin ──SSH over Tailscale (root@isabet-api)──> same server (port 22 is not open to the internet)
 ```
 
-- Only port 443 is open (Huawei security group + ufw). SSH only over Tailscale.
+- Only port 443 is open (Huawei security group + ufw). SSH only over Tailscale,
+  as `root@isabet-api`: the Tailscale ACL allows only `root`.
 - The service listens on 127.0.0.1:8000 only; Caddy terminates TLS.
 - OBS credentials are a dedicated IAM user that can only List/Head/
   GetBucketLocation on the bucket and Get/Put/Delete objects in it. They live
@@ -108,31 +109,32 @@ Done once by the human at the server; agents never run these. Prerequisites
 already in place: Caddy, ufw, Tailscale (`--netfilter-mode=nodivert`), and
 `/etc/isabet/obs.env`.
 
-1. Copy the code to the server (from a machine with the repo; the server has
-   no GitHub access):
+SSH in as `root@isabet-api` (Tailscale host name; the Tailscale ACL lets in
+only `root`). Shared Tailscale devices (e.g. Kammolukki) have no SSH access to
+the server, so the server fetches the code from GitHub itself.
+
+1. On the server, as root (`<branch>` is `main` once the PR is merged):
 
    ```bash
-   git fetch && git archive --format=tar.gz -o /tmp/isabet-cloud.tgz origin/main shared/contracts cloud
-   scp /tmp/isabet-cloud.tgz isabet-api:/tmp/      # Tailscale host name
-   ```
+   # uv for root, once (skip if `command -v uv` finds it)
+   curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
 
-2. On the server:
-
-   ```bash
-   # uv for root, once (installs to /usr/local/bin)
-   curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
-
-   rm -rf ~/isabet-cloud && mkdir ~/isabet-cloud && tar -C ~/isabet-cloud -xzf /tmp/isabet-cloud.tgz
+   rm -rf /root/isabet-cloud && mkdir -p /root/isabet-cloud
+   curl -fsSL https://github.com/neritantan/isabet/archive/refs/heads/<branch>.tar.gz \
+     | tar -xz -C /root/isabet-cloud --strip-components=1
 
    # api.env once: the hash of each allowed key, and where to listen
    KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
    echo "API key (give it to the phone build, then clear the terminal): $KEY"
    HASH=$(printf %s "$KEY" | sha256sum | cut -d' ' -f1); unset KEY
-   sudo install -m 600 -o root -g root /dev/null /etc/isabet/api.env
-   printf 'ISABET_API_KEYS_SHA256=%s\nLISTEN=127.0.0.1:8000\n' "$HASH" | sudo tee /etc/isabet/api.env >/dev/null
+   install -m 600 -o root -g root /dev/null /etc/isabet/api.env
+   printf 'ISABET_API_KEYS_SHA256=%s\nLISTEN=127.0.0.1:8000\n' "$HASH" > /etc/isabet/api.env
 
-   sudo ~/isabet-cloud/cloud/deploy/install.sh
+   /root/isabet-cloud/cloud/deploy/install.sh
    ```
+
+   To update later, run the `rm`/`curl | tar` lines and `install.sh` again;
+   `api.env` stays as it is.
 
    `install.sh` creates the `isabet` user, copies `shared/contracts` and
    `cloud/api` to `/opt/isabet/src`, makes `/opt/isabet/venv` (Python 3.12 from
@@ -140,11 +142,12 @@ already in place: Caddy, ufw, Tailscale (`--netfilter-mode=nodivert`), and
    only if it differs (validated first, old copy kept as `.bak.<time>`),
    restarts the service and waits for `/v1/healthz`. Running it again updates.
 
-3. Check from anywhere:
+2. Check, on the server (or anywhere with the repo and Python 3.10+):
 
    ```bash
    curl -s https://101.44.38.147/v1/healthz
-   ISABET_API_URL=https://101.44.38.147 ISABET_API_KEY=<key> python3 cloud/api/tools/cloud_smoke.py
+   ISABET_API_URL=https://101.44.38.147 ISABET_API_KEY=<key> \
+     /opt/isabet/venv/bin/python /opt/isabet/src/cloud/api/tools/cloud_smoke.py
    ```
 
    The smoke test posts a sample result under a fresh random device id, reads

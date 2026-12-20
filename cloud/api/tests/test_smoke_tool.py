@@ -59,3 +59,10 @@ def test_smoke_reports_failure(client):
     lines = []
     assert not smoke.run(bad, out=lines.append)
     assert "FAIL" in lines[0]
+
+
+def test_smoke_tool_runs_on_python_310():
+    """The server's system python3 is 3.10: no datetime.UTC or other 3.11+ names."""
+    src = (Path(__file__).parents[1] / "tools" / "cloud_smoke.py").read_text()
+    assert "datetime import UTC" not in src
+    assert "UTC," not in src.split("from datetime import")[1].split("\n")[0]

@@ -20,6 +20,7 @@ __pycache__/
 # Android
 mobile/.gradle/
 mobile/**/build/
+mobile/**/.cxx/
 mobile/local.properties
 # secrets
 .env

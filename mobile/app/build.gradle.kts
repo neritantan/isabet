@@ -18,6 +18,15 @@ android {
         versionName = "0.1.0"
     }
 
+    // JNI for the Camera2 high-speed path (camera HardwareBuffer -> GL, no copy).
+    ndkVersion = "30.0.16248370"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "4.1.2"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -49,4 +58,7 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.mediapipe.tasks.vision)
+    // Stand-in runner for the small per-frame model (bench, docs/plan.md T5).
+    // Only the bench's stand-in crop model (OnnxCropModel, debug source set) uses it.
+    debugImplementation(libs.onnxruntime.android)
 }

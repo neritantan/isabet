@@ -78,18 +78,24 @@ marker-diag:
 >   $(if $(NEGATIVES),--negatives $(NEGATIVES)) $(if $(TUNE),--tune)
 
 # model_card.json for $(ISABET_DATA)/models/$(NAME)/ from its model_info.json
-# (isabet-train): VERSION (default 0.1.0); FORCE=1 replaces an existing card.
+# (isabet-train): VERSION (default 0.1.0); FORCE=1 replaces an existing card;
+# MSLITE: the MindSpore Lite version for the card (Android must match it), e.g.
+# make model-card NAME=uc VERSION=0.1.0 MSLITE=2.11.0
 VERSION ?= 0.1.0
 model-card:
 > $(RUN) python tools/card_from_info.py $(ISABET_DATA)/models/$(NAME) --version $(VERSION) \
->   $(if $(FORCE),--force)
+>   $(if $(MSLITE),--mindspore-lite-version $(MSLITE)) $(if $(FORCE),--force)
 
 # Tip model against green-ring live runs (fake-marker:green): each REF's raw video
 # is run again with --tip-model onnx:$(CARD), output in
 # $(ISABET_DATA)/derived/eval/<model>_<version>/ (eval.json, report.md).
-# NO_RUN=1 compares the candidate runs already there.
+# NO_RUN=1 compares the candidate runs already there. OFFSET_MM_MAX: gate limit
+# on the median ring-to-tip offset (tool default 10 mm), e.g.
+# make tip-eval CARD=$(ISABET_DATA)/models/uc/model_card.json \
+#   REFS="$(ISABET_DATA)/derived/rehearsal_01" OFFSET_MM_MAX=7
 tip-eval:
-> $(RUN) python tools/tip_eval.py --card $(CARD) $(REFS) $(if $(NO_RUN),--no-run)
+> $(RUN) python tools/tip_eval.py --card $(CARD) $(REFS) $(if $(NO_RUN),--no-run) \
+>   $(if $(OFFSET_MM_MAX),--offset-mm-max $(OFFSET_MM_MAX))
 
 test-data:
 > $(RUN) pytest app/tests -m data

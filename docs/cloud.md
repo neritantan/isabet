@@ -157,7 +157,7 @@ Logs: `journalctl -u isabet-api -f`. Status: `systemctl status isabet-api caddy`
 
 ### Publishing a model
 
-The card comes from the card tool (`make model-card NAME=<name>`,
+The card comes from the card tool (`make model-card NAME=<name> MSLITE=<version>`,
 `tools/card_from_info.py`), not from isabet-train's `model_info.json`; the
 folder `$ISABET_DATA/models/<name>/` must hold `model_card.json` and the files it
 names. Kammolukki holds no cloud key and has no SSH access to the server, so the folder

@@ -1,6 +1,7 @@
 """model_card.json for a model trained with isabet-train.
 
-Usage: make model-card NAME=<name> [VERSION=0.1.0]
+Usage: make model-card NAME=<name> [VERSION=0.1.0] [MSLITE=<version>] [FORCE=1]
+       (e.g. make model-card NAME=uc VERSION=0.1.0 MSLITE=2.11.0)
        uv run --project app python tools/card_from_info.py <model folder>
            [--version 0.1.0] [--score-min 0.25] [--nms-iou 0.5]
            [--mindspore-lite-version V] [--force]

@@ -4,6 +4,10 @@ Usage: make tip-eval CARD=<model_card.json> REFS="<run dir> <run dir> ..."
        uv run --project app python tools/tip_eval.py --card <model_card.json>
            <run dir>... [--no-run] [--out DIR] [gate and metric flags]
 
+Example (the gate as run for the 22 Dec decision, offset limit 7 mm):
+       make tip-eval CARD=$ISABET_DATA/models/uc/model_card.json \
+           REFS="$ISABET_DATA/derived/rehearsal_01" OFFSET_MM_MAX=7
+
 Each REF is a live run folder made with --tip-model fake-marker:green, with
 run.json, frames.jsonl and its raw video. For each REF, its raw video is run
 again in file mode with --tip-model onnx:<card>, the REF's events

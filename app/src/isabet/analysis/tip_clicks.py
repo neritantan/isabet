@@ -3,9 +3,16 @@
 The reference is one or more <video>.<labeler>.clicks.json files (<video> is
 the video's stem or its full file name):
 
-    {"video": {"width": 1080, "height": 1920, "frames_total": 1646},
+    {"version": .., "video": "<name>", "labeler": "<name>", "fps": ..,
+     "frames": 1646, "width": 1080, "height": 1920,
+     "keyframe_step": .., "n_keyframes": .., "n_labeled": ..,
      "labels": [{"frame": 0, "status": "ok", "tip": [x, y],
                  "bottle": [x1, y1, x2, y2]}, ...]}
+
+`frames` (the video's frame count), `width`, `height` and `labels` are
+required: a click file that cannot be matched to the video is an error, never a
+guess. The other top-level fields are not used, except that a `video` or
+`labeler` that disagrees with the file's name gives a warning.
 
 - `frame` is the 0-based frame index, as `i` in frames.jsonl.
 - `tip` and `bottle` are pixels of the original video: upright, before any
@@ -13,20 +20,19 @@ the video's stem or its full file name):
   flipped the same way before they are compared.
 - `status`: ok (the tip was clicked), tip_hidden, no_bottle, or skip (left out
   of everything).
-- The video's size and frame count may also sit at the top level, and
-  `frame_count` is read as `frames_total`. They are required: a click file that
-  cannot be matched to the video is an error, never a guess.
 
 Every labeled frame is measured, whatever the state machine did. Metrics, per
-video and labeler, and pooled over all labels (a frame labeled by two people
-counts once for each of them):
+video and labeler, and for the gate over all videos with one reference per
+frame (`merge_labels`: a frame that several labelers labeled counts once):
 - detection: share of ok frames with a candidate tip;
 - error: candidate tip - clicked tip on those frames, raw (no offset is taken
   off), in px and in mm with the frame's own mm_per_px from the candidate run.
   Frames without a scale have no mm error; they are counted, not hidden;
 - false tips: tip_hidden and no_bottle frames with a candidate tip, as counts.
   They are reported but not part of the gate.
-Two labelers of the same video are also compared with each other.
+Two labelers of the same video are also compared with each other. When more than
+NO_SCALE_SHARE_MAX of the gate's ok frames have no scale, the report says that
+the measurement is unreliable.
 """
 
 from __future__ import annotations
@@ -44,6 +50,8 @@ from isabet.analysis.tip_eval import Gate, _num, _pct, _share, _stats_row, stats
 STATUSES = ("ok", "tip_hidden", "no_bottle", "skip")
 FALSE_TIP_STATUSES = ("tip_hidden", "no_bottle")
 SUFFIX = ".clicks.json"
+# Above this share of ok frames without mm_per_px the mm errors are unreliable.
+NO_SCALE_SHARE_MAX = 0.10
 
 
 class ClicksError(ValueError):
@@ -66,6 +74,7 @@ class Clicks:
     height: int
     frames_total: int
     labels: Mapping[int, Label]
+    warnings: tuple[str, ...] = ()
 
 
 def find_clicks(video: Path, folder: Path | None = None) -> dict[str, Path]:
@@ -106,20 +115,25 @@ def _numbers(value, n: int, where: str) -> tuple[float, ...] | None:
 
 
 def _video_numbers(data: Mapping, path: Path) -> tuple[int, int, int]:
-    video = data.get("video")
-    src = video if isinstance(video, Mapping) else data
-    values = (
-        src.get("width"),
-        src.get("height"),
-        src.get("frames_total", src.get("frame_count")),
-    )
-    for name, v in zip(("width", "height", "frames_total"), values, strict=True):
+    values = tuple(data.get(name) for name in ("width", "height", "frames"))
+    for name, v in zip(("width", "height", "frames"), values, strict=True):
         if not _is_int(v) or v <= 0:
             raise ClicksError(
                 f"{path}: no usable `{name}` of the video (got {v!r}); the clicks "
                 "cannot be checked against the video"
             )
     return values
+
+
+def _name_warnings(data: Mapping, path: Path, labeler: str) -> tuple[str, ...]:
+    """The file's own `video` and `labeler` against its name."""
+    out = []
+    video, own = data.get("video"), data.get("labeler")
+    if isinstance(video, str) and not path.name.startswith(Path(video).stem + "."):
+        out.append(f"{path.name}: the file says it labels video {video}")
+    if isinstance(own, str) and own != labeler:
+        out.append(f"{path.name}: the file says its labeler is {own}")
+    return tuple(out)
 
 
 def read_clicks(path: Path, labeler: str) -> Clicks:
@@ -151,7 +165,8 @@ def read_clicks(path: Path, labeler: str) -> Clicks:
             if not (0 <= tip[0] <= width and 0 <= tip[1] <= height):
                 raise ClicksError(f"{where}: tip {tip} is outside {width}x{height}")
         labels[frame] = Label(frame, status, tip, bottle)
-    return Clicks(path, labeler, width, height, total, labels)
+    warnings = _name_warnings(data, path, labeler)
+    return Clicks(path, labeler, width, height, total, labels, warnings)
 
 
 def check_video(
@@ -171,6 +186,24 @@ def check_video(
         )
 
 
+def merge_labels(clicks: Sequence[Clicks]) -> tuple[dict[int, Label], int]:
+    """One reference per frame from every labeler of a video, for the gate, and
+    the number of frames left out because their labelers gave different
+    statuses (skip is a status here too). When all say ok, the reference is the
+    mean of their tips."""
+    out, differs = {}, 0
+    for frame in sorted(set().union(*(c.labels for c in clicks))):
+        labels = [c.labels[frame] for c in clicks if frame in c.labels]
+        if len({label.status for label in labels}) > 1:
+            differs += 1
+            continue
+        tip = None
+        if labels[0].status == "ok":
+            tip = tuple(sum(v) / len(labels) for v in zip(*(x.tip for x in labels)))
+        out[frame] = Label(frame, labels[0].status, tip, None)
+    return out, differs
+
+
 @dataclass(frozen=True)
 class ClickPair:
     """One labeled frame: the click and what the candidate run logged there.
@@ -187,22 +220,26 @@ def lines_by_frame(lines: Sequence[Mapping]) -> dict[int, Mapping]:
 
 
 def pair_clicks(
-    clicks: Clicks, lines: Mapping[int, Mapping], mirrored: bool | None = False
+    labels: Mapping[int, Label],
+    lines: Mapping[int, Mapping],
+    width: int,
+    mirrored: bool | None = False,
 ) -> list[ClickPair]:
     """Labels matched to frames.jsonl by frame number, skip left out.
-    `mirrored`: the run flipped the video (run.json video.mirrored)."""
+    `mirrored`: the run flipped the video of `width` px (run.json
+    video.mirrored)."""
     out = []
-    for frame, label in sorted(clicks.labels.items()):
+    for frame, label in sorted(labels.items()):
         if label.status == "skip":
             continue
         line = lines.get(frame)
         if line is None:
             raise ClicksError(
-                f"{clicks.path}: frame {frame} is not in the candidate's frames.jsonl"
+                f"labeled frame {frame} is not in the candidate's frames.jsonl"
             )
         tip = label.tip
         if tip is not None and mirrored:
-            tip = (clicks.width - 1 - tip[0], tip[1])  # as cv2.flip
+            tip = (width - 1 - tip[0], tip[1])  # as cv2.flip
         out.append(ClickPair(label.status, tip, line.get("tip"), line.get("mm_per_px")))
     return out
 
@@ -296,22 +333,25 @@ def evaluate_clicks(
 ) -> dict:
     """eval.json content."""
     gate = gate or Gate()
-    videos, pooled = [], []
+    videos, pooled, differs = [], [], 0
     for run in runs:
         lines = lines_by_frame(run.lines)
         labelers = []
         for c in run.clicks:
-            pairs = pair_clicks(c, lines, run.mirrored)
-            pooled += pairs
+            pairs = pair_clicks(c.labels, lines, c.width, run.mirrored)
             status = Counter(label.status for label in c.labels.values())
             labelers.append(
                 {
                     "labeler": c.labeler,
                     "file": str(c.path),
+                    "warnings": list(c.warnings),
                     "status": {s: status[s] for s in STATUSES},
                     "metrics": click_metrics(pairs),
                 }
             )
+        merged, n = merge_labels(run.clicks)
+        pooled += pair_clicks(merged, lines, run.clicks[0].width, run.mirrored)
+        differs += n
         videos.append(
             {
                 "video": run.name,
@@ -321,13 +361,22 @@ def evaluate_clicks(
                 ],
             }
         )
-    total = click_metrics(pooled)
+    total = {**click_metrics(pooled), "status_differs": differs}
+    no_scale = _share(total["error"]["no_scale_ok"], total["detection"]["n"])
+    warnings = []
+    if no_scale is not None and no_scale > NO_SCALE_SHARE_MAX:
+        warnings.append(
+            f"measurement unreliable: {_pct(no_scale)} of the ok frames have no "
+            f"scale (limit {_pct(NO_SCALE_SHARE_MAX)}), so the mm errors leave "
+            "them out"
+        )
     rows = click_gate(total, gate)
     return {
         "schema": "tip_eval_clicks/1",
         "model": dict(model),
         "videos": videos,
         "pooled": total,
+        "warnings": warnings,
         "gate": {
             "settings": {
                 "detection_min": gate.detection_min,
@@ -403,10 +452,20 @@ def clicks_markdown(ev: Mapping) -> str:
         for lab in v["labelers"]:
             counts = ", ".join(f"{s} {n}" for s, n in lab["status"].items())
             out += ["", f"### Labeler {lab['labeler']}", "", f"Labels: {counts}.", ""]
+            out += [f"WARNING: {w}\n" for w in lab["warnings"]]
             out += _metrics_md(lab["metrics"])
         for a in v["agreement"]:
             out += _agreement_md(a)
-    out += ["", "## Pooled (all videos and labelers)", ""]
+    out += ["", "## Pooled (all videos, one reference per frame)", ""]
+    out += [f"WARNING: {w}\n" for w in ev["warnings"]]
+    out += [
+        (
+            "A frame labeled by several people counts once, against the mean of "
+            f"their tips. {ev['pooled']['status_differs']} frame(s) left out: "
+            "their statuses differ."
+        ),
+        "",
+    ]
     out += _metrics_md(ev["pooled"])
     g = ev["gate"]
     out += [

@@ -33,9 +33,23 @@ def other(frame, status):
     return {"frame": frame, "status": status, "tip": None, "bottle": None}
 
 
-def write_clicks(path, labels, **video):
-    size = {"width": W, "height": H, "frames_total": N, **video}
-    path.write_text(json.dumps({"video": size, "labels": labels}))
+def write_clicks(path, labels, **fields):
+    """A click file with every top-level field of the labeling tool."""
+    video, labeler = path.name.removesuffix(".clicks.json").rsplit(".", 1)
+    data = {
+        "version": 1,
+        "video": f"{video}.mp4",
+        "labeler": labeler,
+        "fps": 30.0,
+        "frames": N,
+        "width": W,
+        "height": H,
+        "keyframe_step": 1,
+        "n_keyframes": len(labels),
+        "n_labeled": len(labels),
+        "labels": labels,
+    }
+    path.write_text(json.dumps(data | fields))
     return path
 
 
@@ -156,9 +170,34 @@ def test_two_labelers(tmp_path):
     assert (d["px"]["n"], d["mm"]["n"], d["no_scale"]) == (3, 2, 1)
     assert d["mm"]["median"] == pytest.approx(3)  # 2 mm and 4 mm
     assert d["mm"]["p90"] == pytest.approx(3.8)
-    assert ev["pooled"]["detection"]["n"] == 4 + 5
+    # The gate: 0, 1, 2 once each, 5 from b alone; 3 and 4 differ in status.
+    assert ev["pooled"]["detection"]["n"] == 4
+    assert ev["pooled"]["status_differs"] == 2
     assert "### a against b" in clicks_markdown(ev)
     json.dumps(ev)
+
+
+def test_frame_of_two_labelers_counts_once_against_the_mean(tmp_path):
+    lines = log({0: (22, 10), 1: (20, 10), 3: (5, 5)})
+    a = [ok(0), ok(1), other(2, "skip"), other(3, "tip_hidden")]
+    b = [ok(0, x=24), other(1, "tip_hidden"), other(2, "skip"), other(3, "tip_hidden")]
+    ev = ev_of(tmp_path, a, lines, second=b)
+    m = ev["pooled"]
+    assert m["detection"] == {"n": 1, "hit": 1, "share": 1.0}
+    assert m["error"]["px"]["max"] == pytest.approx(0)  # the mean of 20 and 24
+    assert m["status_differs"] == 1  # both skipping is not a difference
+    assert m["false_tips"]["tip_hidden"] == {"n": 1, "hit": 1}
+    assert "1 frame(s) left out: their statuses differ" in clicks_markdown(ev)
+
+
+@pytest.mark.parametrize("without, warns", [(1, False), (2, True)])
+def test_warning_when_too_many_frames_have_no_scale(tmp_path, without, warns):
+    labels = [ok(i) for i in range(10)]
+    tips = {i: (20, 10) for i in range(10)}
+    ev = ev_of(tmp_path, labels, log(tips, no_scale=range(without)))
+    assert ev["gate"]["pass"]  # a warning, not a criterion
+    assert bool(ev["warnings"]) is warns
+    assert ("measurement unreliable: 20.0 %" in clicks_markdown(ev)) is warns
 
 
 def test_labeled_frame_missing_from_the_log(tmp_path):
@@ -184,14 +223,19 @@ def test_bad_labels(tmp_path, labels, message):
         read_clicks(path, "a")
 
 
-def test_video_size_and_frame_count_are_required(tmp_path):
-    path = tmp_path / "v.a.clicks.json"
-    path.write_text(json.dumps({"video": "v.mp4", "labels": []}))
-    with pytest.raises(ClicksError, match="no usable `width`"):
+@pytest.mark.parametrize("name", ["width", "height", "frames"])
+def test_video_size_and_frame_count_are_required(tmp_path, name):
+    path = write_clicks(tmp_path / "v.a.clicks.json", [], **{name: None})
+    with pytest.raises(ClicksError, match=f"no usable `{name}`"):
         read_clicks(path, "a")
-    top = {"video": "v.mp4", "width": W, "height": H, "frame_count": N, "labels": []}
-    path.write_text(json.dumps(top))
-    assert read_clicks(path, "a").frames_total == N
+
+
+def test_file_that_names_another_video_or_labeler_warns(tmp_path):
+    path = write_clicks(tmp_path / "v.a.clicks.json", [])
+    assert read_clicks(path, "a").warnings == ()
+    write_clicks(path, [], video="w.mp4", labeler="b")
+    text = " ".join(read_clicks(path, "a").warnings)
+    assert "labels video w.mp4" in text and "labeler is b" in text
 
 
 def test_find_clicks(tmp_path):
@@ -268,7 +312,7 @@ def test_tool_runs_a_video_against_its_clicks(video, monkeypatch, capsys):
     "size, message",
     [
         ({"width": H, "height": W}, "labeled at 48x64, v.avi is 64x48"),
-        ({"frames_total": N + 1}, "labeled on 13 frames, v.avi has 12"),
+        ({"frames": N + 1}, "labeled on 13 frames, v.avi has 12"),
     ],
 )
 def test_tool_refuses_clicks_of_another_video(
@@ -288,6 +332,13 @@ def test_tool_refuses_a_run_that_does_not_fit(video, monkeypatch, capsys):
     fake_isabet(monkeypatch, tip="onnx:uc-0.2.0")
     assert _tool().main(argv_for(video)) == 2
     assert "the run used onnx:uc-0.2.0" in capsys.readouterr().err
+
+
+def test_tool_prints_the_scale_warning(video, monkeypatch, capsys):
+    rows = log({i: (20, 10) for i in range(N)}, no_scale=range(3))
+    fake_isabet(monkeypatch, lines=rows)
+    assert _tool().main(argv_for(video)) == 0
+    assert "WARNING: measurement unreliable: 25.0 %" in capsys.readouterr().out
 
 
 def test_tool_video_without_clicks(video, capsys):

@@ -207,6 +207,9 @@ def run_clicks(a, card: Card, gate: Gate, out: Path, model: dict) -> int:
         return 2
     try:
         checked = [check_video_ref(ref, a.clicks_dir) for ref in a.refs]
+        for c in (c for clicks in checked for c in clicks):
+            for w in c.warnings:
+                print(f"tip-eval: WARNING: {w}", file=sys.stderr)
         runs = []
         for video, clicks in zip(a.refs, checked, strict=True):
             cand = out / video.stem
@@ -224,7 +227,10 @@ def run_clicks(a, card: Card, gate: Gate, out: Path, model: dict) -> int:
     except (RefError, ClicksError) as exc:
         print(f"tip-eval: {exc}", file=sys.stderr)
         return 2
-    return write_eval(ev, clicks_markdown(ev), out)
+    code = write_eval(ev, clicks_markdown(ev), out)
+    for w in ev["warnings"]:
+        print(f"WARNING: {w}")
+    return code
 
 
 def write_eval(ev: dict, report: str, out: Path) -> int:

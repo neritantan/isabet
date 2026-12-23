@@ -3,16 +3,19 @@ SHELL := /bin/bash
 ISABET_DATA ?= /srv/isabet-data
 export ISABET_DATA
 RUN := uv run --project app
+# The cloud results API is its own uv project (docs/cloud.md).
+CLOUD := uv run --project cloud/api --locked
 # Shared by make demo (live) and make demo-replay (recorded video).
 DEMO_ARGS := --tip-model fake-marker:green --rules-override shared/rules/demo.json
 MODEL := $(ISABET_DATA)/models/face_landmarker.task
 MODEL_URL := https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/main/face_landmarker.task
 MODEL_SHA256 := 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
 
-.PHONY: setup model doctor fmt lint test check scenarios check-scenarios measures-fixture check-measures run-file t1-report run-report marker-diag test-data audio android record live demo demo-replay install-phone phone-cam
+.PHONY: setup model doctor fmt lint test check scenarios check-scenarios measures-fixture check-measures run-file t1-report run-report marker-diag model-card tip-eval test-data audio android record live demo demo-replay install-phone phone-cam
 
 setup:
 > uv sync --project app --locked
+> uv sync --project cloud/api --locked
 > $(RUN) pre-commit install
 > $(MAKE) model
 
@@ -26,15 +29,16 @@ doctor:
 > $(RUN) isabet doctor
 
 fmt:
-> $(RUN) ruff format app tools
+> $(RUN) ruff format app tools cloud
 
 lint:
-> $(RUN) ruff check app tools
-> $(RUN) ruff format --check app tools
+> $(RUN) ruff check app tools cloud
+> $(RUN) ruff format --check app tools cloud
 > $(RUN) pre-commit run check-jsonschema --all-files
 
 test:
 > $(RUN) pytest app/tests -m "not data and not live"
+> $(CLOUD) pytest -q cloud/api/tests
 
 check: lint check-scenarios check-measures test
 > $(RUN) isabet check-audio
@@ -72,6 +76,20 @@ MARKER ?= red
 marker-diag:
 > $(RUN) python tools/marker_diag.py $(RUN_DIR) --marker $(MARKER) --save 8 \
 >   $(if $(NEGATIVES),--negatives $(NEGATIVES)) $(if $(TUNE),--tune)
+
+# model_card.json for $(ISABET_DATA)/models/$(NAME)/ from its model_info.json
+# (isabet-train): VERSION (default 0.1.0); FORCE=1 replaces an existing card.
+VERSION ?= 0.1.0
+model-card:
+> $(RUN) python tools/card_from_info.py $(ISABET_DATA)/models/$(NAME) --version $(VERSION) \
+>   $(if $(FORCE),--force)
+
+# Tip model against green-ring live runs (fake-marker:green): each REF's raw video
+# is run again with --tip-model onnx:$(CARD), output in
+# $(ISABET_DATA)/derived/eval/<model>_<version>/ (eval.json, report.md).
+# NO_RUN=1 compares the candidate runs already there.
+tip-eval:
+> $(RUN) python tools/tip_eval.py --card $(CARD) $(REFS) $(if $(NO_RUN),--no-run)
 
 test-data:
 > $(RUN) pytest app/tests -m data

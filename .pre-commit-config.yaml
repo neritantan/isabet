@@ -27,8 +27,8 @@ repos:
   - repo: local
     hooks:
       - id: no-data-files
-        name: Video, image and model files may not enter the repo
+        name: Video, image, click and model files may not enter the repo
         entry: This file belongs under /srv/isabet-data, not in the repo
         language: fail
-        files: \.(mp4|avi|mkv|mov|jpg|jpeg|png|bmp|task|ms|onnx)$
+        files: \.(clicks\.json|mp4|avi|mkv|mov|jpg|jpeg|png|bmp|task|ms|onnx)$
         exclude: ^(docs/img/|mobile/app/src/main/res/)

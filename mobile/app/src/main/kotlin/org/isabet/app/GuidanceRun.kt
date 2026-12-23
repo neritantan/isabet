@@ -17,7 +17,9 @@ import org.isabet.core.Started
 
 /**
  * One guidance session over the analysed frames, as the PC Session.process:
- * measures -> fake-marker tip (calibrated scale) -> state machine -> alert manager.
+ * measures -> tip -> state machine -> alert manager. The tip is the real-bottle
+ * model's (given to [process], paired with this frame by the caller), or with
+ * [marker] set, the fake-marker tip found here (calibrated scale), as before.
  * Frames come in order on MediaPipe's result thread; [drop] may be called from
  * the UI thread and is sent with the next frame, as space on PC.
  */
@@ -25,7 +27,7 @@ class GuidanceRun(
     private val rules: JsonObject,
     private val alerts: List<JsonObject>,
     private val durationsMs: Map<String, Long>,
-    marker: MarkerSettings,
+    marker: MarkerSettings?,
 ) {
     private val session = Session(rules, alerts, durationsMs, mirrored = false)
     private val markerSettings = marker
@@ -48,21 +50,25 @@ class GuidanceRun(
         dropPending = true
     }
 
-    fun process(f: FaceFrame): Out {
+    /**
+     * [modelTip]: the model's tip box for this frame, in [f]'s pixels, or null
+     * (no tip, or none from the same moment); ignored with the fake marker.
+     */
+    fun process(f: FaceFrame, modelTip: Box? = null): Out {
         val t = f.tMs - (t0 ?: f.tMs.also { t0 = it })
         val pts = f.points?.let { p -> DoubleArray(p.size) { k -> p[k].toDouble() * if (k % 2 == 0) f.width else f.height } }
         val fPx = Scale.focalForFrame(PHONE_FRONT_F_PX, PHONE_FRONT_F_LONG_EDGE_PX, f.width, f.height)
         val luma = if (pts != null && f.argb != null) Measures.faceLuma(f.argb, f.width, f.height, pts) else null
         val m = Measures.frame(t, i++, pts, f.blendshapes, f.matrix, session.irisMm, fPx, luma)
-        if (detectorSize != (f.width to f.height)) {
-            detector = FakeMarker(markerSettings.forFrame(f.width, f.height))
-            detectorSize = f.width to f.height
-        }
         val c0 = System.nanoTime()
-        val tip = if (f.argb != null) {
-            detector!!.detect(f.argb, f.width, f.height, pts, session.machine.calibratedMmPerPx(m))
+        val tip = if (markerSettings == null) {
+            modelTip
         } else {
-            null
+            if (detectorSize != (f.width to f.height)) {
+                detector = FakeMarker(markerSettings.forFrame(f.width, f.height))
+                detectorSize = f.width to f.height
+            }
+            f.argb?.let { detector!!.detect(it, f.width, f.height, pts, session.machine.calibratedMmPerPx(m)) }
         }
         val tipMs = (System.nanoTime() - c0) / 1e6
         val events = if (dropPending) {

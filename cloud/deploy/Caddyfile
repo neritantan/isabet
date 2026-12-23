@@ -1,0 +1,28 @@
+# /etc/caddy/Caddyfile on isabet-api. Installed by cloud/deploy/install.sh.
+{
+	# The EIP is NATed and clients connect by IP, which carries no SNI:
+	# without this Caddy finds no certificate and the handshake fails.
+	default_sni 101.44.38.147
+}
+
+101.44.38.147 {
+	# Let's Encrypt IP certificate: short-lived profile (about 6 days),
+	# TLS-ALPN-01 on 443 only (port 80 is closed).
+	tls {
+		issuer acme {
+			profile shortlived
+			disable_http_challenge
+		}
+	}
+
+	# Same limit as the API (64 KiB); refused here before it reaches Python.
+	request_body {
+		max_size 64KiB
+	}
+
+	header -Server
+
+	# No `log` directive on purpose: access logs would hold the query
+	# string, i.e. the device id.
+	reverse_proxy 127.0.0.1:8000
+}

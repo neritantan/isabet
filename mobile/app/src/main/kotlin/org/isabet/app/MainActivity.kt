@@ -107,6 +107,27 @@ class MainActivity : ComponentActivity() {
     /** uc thread only. */
     private val tipFilter by lazy { TipFilter(tipFilterSettings) }
     private lateinit var stats: TipStats
+    /** The gravity sensor, device axes (x right, y up the screen), m/s^2; NaN before the first. */
+    @Volatile private var gravity = floatArrayOf(Float.NaN, Float.NaN, Float.NaN)
+    private val gravityListener = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            gravity = e.values.copyOf(3)
+        }
+
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+
+    /**
+     * The phone's sideways tilt (roll about the screen normal), degrees: 0
+     * upright in portrait, positive when the top leans to the phone's left
+     * (gravity towards +x). Drops fall along gravity, so this is what an
+     * image-vertical dx misses.
+     */
+    private fun rollDeg(): Double {
+        val g = gravity
+        return Math.toDegrees(kotlin.math.atan2(g[0].toDouble(), g[1].toDouble()))
+    }
+
     /** Why there is no model tip ("" when the models run). */
     @Volatile private var tipProblem = ""
 
@@ -174,6 +195,11 @@ class MainActivity : ComponentActivity() {
             insets
         }
         setContentView(root)
+        getSystemService(android.hardware.SensorManager::class.java)?.let { sm ->
+            sm.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)?.let {
+                sm.registerListener(gravityListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI)
+            } ?: Log.w(TAG, "no gravity sensor: roll_deg will be NaN")
+        }
         val sounds = alerts.associate { it.getValue("id").jsonPrimitive.content to it.getValue("audio").jsonPrimitive.content }
         player = AlertPlayer(this, sounds, rules.getValue("language").jsonPrimitive.content)
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC // volume keys set the alert level
@@ -189,13 +215,14 @@ class MainActivity : ComponentActivity() {
         val preferred = intent.getStringExtra("delegate")?.let { Delegate.valueOf(it.uppercase()) } ?: DEFAULT_DELEGATE
         val rates = intent.getStringExtra("fps")?.split(",")?.map { it.trim().toInt() } ?: DEFAULT_FPS
         val p = FramePipeline(
-            this, preferred, 0, MEDIAPIPE_HZ, null,
+            this, preferred, 0, mediapipeHz, null,
             object : PipelineListener {
                 override fun onFace(r: FaceResult) = onFrame(faceFrame(r))
             },
             tuning = FramePipeline.Tuning(hint = true),
         )
         pipeline = p
+        Log.i(TAG, "mediapipe ${mediapipeHz} Hz delegate $preferred")
         startTips()
         val src = AdaptiveSource(
             rates.map { CameraRequest(CameraRequest.Backend.CAMERAX, it) },
@@ -255,6 +282,12 @@ class MainActivity : ComponentActivity() {
     private fun device(key: String) =
         intent.getStringExtra(key)?.let { MsModel.Device.valueOf(it.uppercase()) } ?: MsModel.Device.CPU
 
+    /** "4,5,6,7" -> [4, 5, 6, 7]; absent: null. */
+    private fun cores(key: String) = intent.getStringExtra(key)?.split(",")?.map { it.trim().toInt() }
+
+    /** MediaPipe's rate: [MEDIAPIPE_HZ], or `--ef mp_hz 20` for measurements. */
+    private val mediapipeHz: Double by lazy { intent.getFloatExtra("mp_hz", MEDIAPIPE_HZ.toFloat()).toDouble() }
+
     private fun startTips() {
         val frozen = TipPipeline.frozen(this)
         if (frozen == null) {
@@ -270,6 +303,8 @@ class MainActivity : ComponentActivity() {
             ucFp16 = intent.getBooleanExtra("uc_fp16", intent.getBooleanExtra("ms_fp16", true)),
             siseDevice = device("sise_dev"),
             ucDevice = device("uc_dev"),
+            siseCores = cores("sise_cores"),
+            ucCores = cores("uc_cores"),
             maxBoxAgeMs = if (intent.hasExtra("box_age_ms")) intent.getIntExtra("box_age_ms", 0).toLong() else TipPipeline.APP_MAX_BOX_AGE_MS,
         )
         val st = SESSION_STEP.toDouble()
@@ -412,6 +447,13 @@ class MainActivity : ComponentActivity() {
         val out = r.process(f, modelTip)
         if (r.tipFarFromEye) stats.onTipFarFromEye()
         stats.onGuidance(f.tNs, modelTip != null, out.tip != null, r.tipEyeMm)
+        r.aim?.let { a ->
+            // every tip that reached the guidance: the aim geometry the rules see
+            val offPx = a.eye.x - f.width / 2.0
+            Log.i(TAG, "aim t=%d state=%s side=%c dx_mm=%.1f gap_mm=%.1f dist_mm=%.1f eye_mm=%s roll_deg=%.1f eye_off_px=%.0f eye_off_mm=%.1f cause=%s alert=%s".format(
+                out.m.tMs, out.state, a.side, a.dxMm, a.gapMm, a.distMm, r.tipEyeMm?.let { "%.1f".format(it) } ?: "-",
+                rollDeg(), offPx, offPx * a.mmPerPx, a.cause ?: "-", out.started?.id ?: "-"))
+        }
         out.started?.let {
             player.play(it)
             speaking = it.id to it.tMs + (player.durationsMs[it.id] ?: 0)
@@ -516,6 +558,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onDestroy() {
         super.onDestroy()
+        getSystemService(android.hardware.SensorManager::class.java)?.unregisterListener(gravityListener)
         val t0 = SystemClock.elapsedRealtime()
         run = null
         player.stop()

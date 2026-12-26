@@ -3,6 +3,7 @@ package org.isabet.app
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.isabet.core.AimInfo
 import org.isabet.core.Box
 import org.isabet.core.Event
 import org.isabet.core.FrameMeasures
@@ -38,6 +39,10 @@ class GuidanceRun(
 
     /** The last frame's model tip was dropped by the eye-region rule. */
     var tipFarFromEye = false
+        private set
+
+    /** The last frame's aim geometry for the tip that reached the guidance (null: none). */
+    var aim: AimInfo? = null
         private set
 
     /** The last frame's model tip to the nearer eye, mm (null: no tip, eyes or scale). */
@@ -80,6 +85,7 @@ class GuidanceRun(
             emptyList()
         }
         val out = session.process(m, tip, events)
+        aim = tip?.let { session.machine.aimInfo(m, it) }
         return Out(m, tip, out.step.state, out.started, events, tipMs)
     }
 

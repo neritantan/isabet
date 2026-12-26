@@ -281,6 +281,40 @@ stale limit grew by the same 100 ms.
   without a box return at once.
 - `pair_timeouts` / `pair_max_held`: from the pairing queue.
 
+## Aim log, non-square sise, speed switches (2026-12-26)
+
+- **`aim` line (IsabetRun)** for every tip that reaches the guidance, with
+  the same eye and scale as `GuidanceMachine.aiming` (`aimInfo`):
+  - signed `dx_mm` (tip.x - eye.x, frame x to the right) and `gap_mm`
+    (eye.y - tip.y; below the eye is < 0);
+  - `dist_mm`, and `eye_mm` from the eye rule;
+  - `roll_deg`, the phone's sideways tilt from the gravity sensor (0 upright;
+    drops fall along gravity, the rules use image axes);
+  - `eye_off_px` / `eye_off_mm`, the eye's horizontal distance from the
+    frame centre;
+  - `cause`: `dx`, `below` or `too_close` when the frame trips an aim rule;
+  - `alert`: the alert started on that frame.
+- **demo.json:** the aim tolerance is 8 mm in the demo; rules.json stays 5.
+- **Non-square sise input:** `Letterbox(frameW, frameH, inW, inH)`, and
+  `TipChain(siseW, siseH)`. The app reads sise's size from the model's input
+  shape [1, 3, H, W], and the decoder takes N = output size / 5 (8400 for
+  640 x 640, 5040 for 640 x 384). For a portrait 720 x 1280 frame, 384 wide
+  x 640 high is the 640 letterbox without its grey side bands (TipNonSquareTest
+  checks that the pixels are identical).
+- **Switches** (off by default):
+  - `--es sise_cores 4,5,6,7` / `--es uc_cores 0,1,2,3` (MindSpore
+    setThreadAffinity);
+  - `--ef mp_hz 20`, the MediaPipe rate;
+  - `--es delegate gpu`, MediaPipe on the GPU.
+- **sise threads, FP16, no camera** (median ms, 100 runs, battery 32.5 °C
+  throughout):
+
+  | threads | 3 | 4 | 5 | 6 | 8 |
+  |---|---|---|---|---|---|
+  | ms | 47.1 | 37.7 | 44.9 | 44.8 | 43.7 |
+
+  4 stays the default.
+
 ## Still open (phone)
 
 - Steps 7 and 8, speed of sise / uc / MediaPipe together, delivered fps,

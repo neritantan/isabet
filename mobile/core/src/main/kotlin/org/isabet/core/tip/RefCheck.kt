@@ -144,7 +144,7 @@ object RefCheck {
     fun letterbox(r: RefCases, c: RefCases.Case, load: (File) -> RgbaImage): Diff {
         val frame = load(c.folder.resolve("frame.png"))
         val lb = Letterbox(frame.width, frame.height)
-        val out = FloatArray(3 * lb.size * lb.size)
+        val out = FloatArray(3 * lb.inW * lb.inH)
         lb.fill(frame, out, r.spec.pad)
         return Diff(pixelDiff(out, load(c.folder.resolve("sise_input.png"))))
     }

@@ -53,13 +53,16 @@ class MsModel private constructor(
         /**
          * Loads [asset] (memory-mapped; the APK keeps .ms uncompressed) after
          * checking its sha256 against [sha256], and checks the input is
-         * [1, 3, [side], [side]].
+         * [1, 3, [side], [side]], or with [side] null any [1, 3, H, W] (sise:
+         * the size is read from the model, [inputShape]).
          */
         fun fromAsset(
-            ctx: Context, asset: String, sha256: String, side: Int, threads: Int, bind: Bind,
+            ctx: Context, asset: String, sha256: String, side: Int?, threads: Int, bind: Bind,
             /** FP16 arithmetic (experiment, off by default). */
             fp16: Boolean = false,
             device: Device = Device.CPU,
+            /** CPU cores for the model's threads (MindSpore setThreadAffinity); null: [bind] decides. */
+            cores: List<Int>? = null,
         ): MsModel {
             val got = ctx.assets.open(asset).use { s ->
                 val md = MessageDigest.getInstance("SHA-256")
@@ -79,6 +82,7 @@ class MsModel private constructor(
             fd.close()
             val c = MSContext()
             check(c.init(threads, bind.mode)) { "$asset: MSContext.init failed" }
+            if (cores != null) c.setThreadAffinity(ArrayList(cores))
             if (device != Device.CPU) check(c.addDeviceInfo(DeviceType.DT_GPU, fp16, 0)) { "$asset: GPU device failed" }
             if (device != Device.GPU_ONLY) check(c.addDeviceInfo(DeviceType.DT_CPU, fp16, 0)) { "$asset: CPU device failed" }
             val m = Model()
@@ -87,7 +91,13 @@ class MsModel private constructor(
                 error("$asset: the model did not build")
             }
             val shape = m.inputs[0].shape
-            check(shape.contentEquals(intArrayOf(1, 3, side, side))) { "$asset: input ${shape.contentToString()}, want [1, 3, $side, $side]" }
+            if (side != null) {
+                check(shape.contentEquals(intArrayOf(1, 3, side, side))) { "$asset: input ${shape.contentToString()}, want [1, 3, $side, $side]" }
+            } else {
+                check(shape.size == 4 && shape[0] == 1 && shape[1] == 3 && shape[2] > 0 && shape[3] > 0) {
+                    "$asset: input ${shape.contentToString()}, want [1, 3, H, W]"
+                }
+            }
             return MsModel(asset, m, c, shape)
         }
     }

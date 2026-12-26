@@ -33,10 +33,10 @@ class TipPrepTest {
             return i0 to f
         }
 
-        /** Fills [out] (NCHW, RGB, value / 255, [3 * L.size * L.size]) from [img] (L.frameW x L.frameH). */
+        /** Fills [out] (NCHW, RGB, value / 255, [3 * L.inW * L.inH]) from [img] (L.frameW x L.frameH). */
         fun fill(L: Letterbox, img: RgbaImage, out: FloatArray, pad: Int) {
             require(img.width == L.frameW && img.height == L.frameH) { "frame ${img.width}x${img.height}, letterbox for ${L.frameW}x$L.frameH" }
-            val plane = L.size * L.size
+            val plane = L.inW * L.inH
             require(out.size == 3 * plane)
             val g = pad / 255f
             java.util.Arrays.fill(out, g)
@@ -50,7 +50,7 @@ class TipPrepTest {
                 val sy1 = min(sy + 1, L.frameH - 1)
                 val r0 = sy * rowBytes
                 val r1 = sy1 * rowBytes
-                val o = (L.top + y) * L.size + L.left
+                val o = (L.top + y) * L.inW + L.left
                 for (x in 0 until L.newW) {
                     val sx = xsI[x]
                     val fx = xsF[x]
@@ -176,7 +176,7 @@ class TipPrepTest {
         for ((w, h) in listOf(720 to 1280, 1080 to 1920, 1280 to 720, 641 to 997)) {
             val img = frame(w, h, w + h)
             val lb = Letterbox(w, h)
-            val a = FloatArray(3 * lb.size * lb.size)
+            val a = FloatArray(3 * lb.inW * lb.inH)
             val b = FloatArray(a.size)
             lb.fill(img, a, 114)
             Legacy.fill(lb, img, b, 114)

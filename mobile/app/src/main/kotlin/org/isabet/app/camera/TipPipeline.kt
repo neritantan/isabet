@@ -78,6 +78,12 @@ class TipPipeline(
          * max_box_age_ms is left as it is). `--ei box_age_ms N` for others.
          */
         val maxBoxAgeMs: Long = APP_MAX_BOX_AGE_MS,
+        /**
+         * CPU cores per model (MindSpore setThreadAffinity), e.g. sise on the
+         * fast cores 4-7 and uc on 0-3 (`--es sise_cores 4,5,6,7`); null: none.
+         */
+        val siseCores: List<Int>? = null,
+        val ucCores: List<Int>? = null,
         /** ADPF target per run, ns. */
         val siseTargetNs: Long = 60_000_000,
         val ucTargetNs: Long = 12_000_000,
@@ -107,12 +113,13 @@ class TipPipeline(
         fun sum(k: String) = sums.getValue(k).jsonPrimitive.content
         val hints = if (opts.hint) context.getSystemService(PerformanceHintManager::class.java) else null
         siseWorker.init(hints, opts.siseTargetNs) {
-            val m = MsModel.fromAsset(context, SISE_ASSET, sum(SISE_FILE), TipSpec.SISE_SIZE, opts.siseThreads, opts.bind, opts.siseFp16, opts.siseDevice)
+            val m = MsModel.fromAsset(context, SISE_ASSET, sum(SISE_FILE), null, opts.siseThreads, opts.bind, opts.siseFp16, opts.siseDevice, opts.siseCores)
             siseModel = m
-            siseChain = TipChain(spec, m, null)
+            // the input size from the model: 640 x 640, or a non-square sise (e.g. 384 x 640)
+            siseChain = TipChain(spec, m, null, siseW = m.inputShape[3], siseH = m.inputShape[2])
         }
         ucWorker.init(hints, opts.ucTargetNs) {
-            val m = MsModel.fromAsset(context, UC_ASSET, sum(UC_FILE), spec.cropSize, opts.ucThreads, opts.bind, opts.ucFp16, opts.ucDevice)
+            val m = MsModel.fromAsset(context, UC_ASSET, sum(UC_FILE), spec.cropSize, opts.ucThreads, opts.bind, opts.ucFp16, opts.ucDevice, opts.ucCores)
             ucModel = m
             ucChain = TipChain(spec, null, m)
         }

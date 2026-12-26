@@ -20,9 +20,16 @@ data class Tip(val box: Box) {
  * instance (buffers are reused, not shared): [bottle] at ~10 Hz, [tip] on
  * every frame with the last bottle box.
  */
-class TipChain(private val spec: TipSpec, private val sise: ModelRun?, private val uc: ModelRun?) {
+class TipChain(
+    private val spec: TipSpec,
+    private val sise: ModelRun?,
+    private val uc: ModelRun?,
+    /** sise's input size (from the model's input shape [1, 3, H, W]); 640 x 640 for the frozen sise. */
+    val siseW: Int = TipSpec.SISE_SIZE,
+    val siseH: Int = siseW,
+) {
     private var letterbox: Letterbox? = null
-    private val siseIn = FloatArray(3 * TipSpec.SISE_SIZE * TipSpec.SISE_SIZE)
+    private val siseIn = FloatArray(3 * siseW * siseH)
     private val ucIn = FloatArray(3 * spec.cropSize * spec.cropSize)
     private val cropper = Cropper(spec.pad)
 
@@ -33,7 +40,7 @@ class TipChain(private val spec: TipSpec, private val sise: ModelRun?, private v
         private set
 
     fun letterboxFor(w: Int, h: Int): Letterbox =
-        letterbox?.takeIf { it.frameW == w && it.frameH == h } ?: Letterbox(w, h).also { letterbox = it }
+        letterbox?.takeIf { it.frameW == w && it.frameH == h } ?: Letterbox(w, h, siseW, siseH).also { letterbox = it }
 
     /** The bottle box in frame pixels, or null when sise's best score is under the threshold. */
     fun bottle(img: RgbaImage): Box? {
@@ -71,7 +78,7 @@ class TipChain(private val spec: TipSpec, private val sise: ModelRun?, private v
         return Tip(Box(x1, y1, x2, y2, d.score, "tip"))
     }
 
-    /** sise input of an already letterboxed 640 image (reference test 7). */
+    /** sise input of an already letterboxed siseW x siseH image (reference test 7). */
     fun siseOnInput(img: RgbaImage): FloatArray = sise!!.run(planar(img, siseIn))
 
     /** uc on an already cropped 320 image (reference test 7). */

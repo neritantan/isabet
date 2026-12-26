@@ -95,12 +95,13 @@ class TipRefActivity : Activity() {
         val sums = frozen.getValue("sha256") as kotlinx.serialization.json.JsonObject
         fun sum(k: String) = (sums.getValue(k) as kotlinx.serialization.json.JsonPrimitive).content
         val t0 = SystemClock.elapsedRealtime()
-        val sise = MsModel.fromAsset(this, TipPipeline.SISE_ASSET, sum(TipPipeline.SISE_FILE), TipSpec.SISE_SIZE, threads, bind, o.siseFp16, o.siseDev)
+        val sise = MsModel.fromAsset(this, TipPipeline.SISE_ASSET, sum(TipPipeline.SISE_FILE), null, threads, bind, o.siseFp16, o.siseDev)
         val t1 = SystemClock.elapsedRealtime()
         val uc = MsModel.fromAsset(this, TipPipeline.UC_ASSET, sum(TipPipeline.UC_FILE), spec.cropSize, threads, bind, o.ucFp16, o.ucDev)
         val t2 = SystemClock.elapsedRealtime()
         say("models loaded: sise ${t1 - t0} ms, uc ${t2 - t1} ms (incl. sha256)")
-        val chain = TipChain(spec, sise, uc)
+        val chain = TipChain(spec, sise, uc, siseW = sise.inputShape[3], siseH = sise.inputShape[2])
+        say("sise input ${sise.inputShape.contentToString()}")
 
         val (gm, gp) = RefCheck.geometry(r)
         line("1 geometry M_2x3", gm)

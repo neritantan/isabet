@@ -6,15 +6,17 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * sise's input: the frame scaled to fit [size] x [size] without changing its
+ * sise's input: the frame scaled to fit [inW] x [inH] without changing its
  * aspect ratio, centred, the rest filled with grey (ANDROID.md section 5).
+ * The input need not be square: 640 x 640, or e.g. 384 wide x 640 high for a
+ * portrait frame with the grey side bands cut.
  */
-class Letterbox(val frameW: Int, val frameH: Int, val size: Int = TipSpec.SISE_SIZE) {
-    val scale: Double = min(size.toDouble() / frameW, size.toDouble() / frameH)
+class Letterbox(val frameW: Int, val frameH: Int, val inW: Int = TipSpec.SISE_SIZE, val inH: Int = inW) {
+    val scale: Double = min(inW.toDouble() / frameW, inH.toDouble() / frameH)
     val newW: Int = pyRound(frameW * scale).toInt()
     val newH: Int = pyRound(frameH * scale).toInt()
-    val left: Int = (size - newW) / 2
-    val top: Int = (size - newH) / 2
+    val left: Int = (inW - newW) / 2
+    val top: Int = (inH - newH) / 2
 
     // Plain bilinear source positions (OpenCV INTER_LINEAR): src = (dst + 0.5) * W / nw - 0.5,
     // clamped at the edges; per output column and row, computed once.
@@ -49,14 +51,14 @@ class Letterbox(val frameW: Int, val frameH: Int, val size: Int = TipSpec.SISE_S
     private val row1 = ByteArray(frameW * 4)
 
     /**
-     * Fills [out] (NCHW, RGB, value / 255, [3 * size * size]) from [img] (frameW x frameH).
+     * Fills [out] (NCHW, RGB, value / 255, [3 * inH * inW]) from [img] (frameW x frameH).
      * The two source rows of each output row are copied out in bulk first; the
      * arithmetic is the plain per-pixel one (TipPrepTest checks it is bit-identical).
      * Not thread-safe: one instance per thread.
      */
     fun fill(img: RgbaImage, out: FloatArray, pad: Int) {
         require(img.width == frameW && img.height == frameH) { "frame ${img.width}x${img.height}, letterbox for ${frameW}x$frameH" }
-        val plane = size * size
+        val plane = inW * inH
         require(out.size == 3 * plane)
         val g = pad / 255f
         java.util.Arrays.fill(out, g)
@@ -79,7 +81,7 @@ class Letterbox(val frameW: Int, val frameH: Int, val size: Int = TipSpec.SISE_S
                 buf.get(r1, 0, rowBytes)
                 loaded1 = sy1
             }
-            val o = (top + y) * size + left
+            val o = (top + y) * inW + left
             for (x in 0 until newW) {
                 val fx = xs.f[x]
                 val a = xa[x]

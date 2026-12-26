@@ -1,5 +1,8 @@
 {
   "timers_s": {
     "close_eye": 10
+  },
+  "aim": {
+    "tip_over_eye_tolerance_mm": 8
   }
 }

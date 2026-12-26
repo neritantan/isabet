@@ -19,4 +19,6 @@ class FaceFrame(
     val matrix: Array<DoubleArray>? = null,
     /** The upright frame's pixels (ARGB, row by row), for the tip detector and face luma. */
     val argb: IntArray? = null,
+    /** Sensor timestamp of the frame, ns (for pairing with the tip of the same moment). */
+    val tNs: Long = tMs * 1_000_000,
 )

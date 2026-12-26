@@ -279,6 +279,26 @@ class GuidanceMachine(
         return Out()
     }
 
+    /**
+     * For logging: the aim geometry [aiming] would use for this frame and tip
+     * (the same eye and scale), and which rule it would trip. Null without a
+     * face, a tip or a scale. Signed dx: tip.x - eye.x in image pixels (frame
+     * x to the right), in mm; gap: eye.y - tip.y, mm (below the eye < 0).
+     */
+    fun aimInfo(m: FrameMeasures, tip: Box?): AimInfo? {
+        val (side, eye) = nearestEye(m, tip) ?: return null
+        val scale = guidanceMmPerPx(m) ?: return null
+        val c = tip!!.centre
+        val (dx, gap) = Aim.offsetsMm(c, eye, scale)
+        val cause = when {
+            Aim.tooClose(dx, gap, r.tipTooCloseMm) -> "too_close"
+            !Aim.notOverEye(dx, gap, r.tipOverEyeToleranceMm, r.tipTooCloseMm) -> null
+            gap < 0 -> "below"
+            else -> "dx"
+        }
+        return AimInfo(side, (c.x - eye.x) * scale, gap, Aim.distanceMm(dx, gap), eye, scale, cause)
+    }
+
     /** (side, eye centre) nearest the tip centre, or null; ties: left first. */
     private fun nearestEye(m: FrameMeasures, tip: Box?): Pair<Char, Point>? {
         if (!m.face || tip == null) return null
@@ -421,3 +441,14 @@ class GuidanceMachine(
         return Out()
     }
 }
+
+/** [GuidanceMachine.aimInfo]: signed dx and gap in mm, the eye used, the scale, the tripped rule (null: none). */
+data class AimInfo(
+    val side: Char,
+    val dxMm: Double,
+    val gapMm: Double,
+    val distMm: Double,
+    val eye: Point,
+    val mmPerPx: Double,
+    val cause: String?,
+)

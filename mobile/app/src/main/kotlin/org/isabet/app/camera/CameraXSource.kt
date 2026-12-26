@@ -163,12 +163,18 @@ class CameraXSource(
 
     override fun stop() {
         stopped = true
-        val done = CountDownLatch(1)
-        ContextCompat.getMainExecutor(context).execute {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            // Already on the main thread (e.g. onDestroy): unbind here. Posting to the
+            // main thread and waiting for it from the main thread would only time out.
             provider?.unbindAll()
-            done.countDown()
+        } else {
+            val done = CountDownLatch(1)
+            ContextCompat.getMainExecutor(context).execute {
+                provider?.unbindAll()
+                done.countDown()
+            }
+            done.await(2, TimeUnit.SECONDS)
         }
-        done.await(2, TimeUnit.SECONDS)
         executor.shutdown()
         executor.awaitTermination(2, TimeUnit.SECONDS)
     }

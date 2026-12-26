@@ -36,5 +36,10 @@ tasks.test {
     useJUnitPlatform()
     // The repo's shared/ folder (contracts, rules, alerts, scenarios).
     systemProperty("isabet.shared", rootProject.projectDir.resolve("../shared").canonicalPath)
+    // The data folder: the tip models' references (android_ref) live only there;
+    // TipRefTest is skipped where they are missing (CI).
+    systemProperty("isabet.data", System.getenv("ISABET_DATA") ?: "/srv/isabet-data")
+    // TipRefTest prints its largest difference per case.
+    testLogging { showStandardStreams = true }
     inputs.dir(rootProject.projectDir.resolve("../shared/fixtures/scenarios"))
 }

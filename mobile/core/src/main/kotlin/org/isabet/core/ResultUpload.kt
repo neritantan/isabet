@@ -8,6 +8,12 @@ import java.time.temporal.ChronoUnit
 
 /** The body of POST /v1/results (shared/contracts/results.openapi.yaml, ResultUpload). */
 object ResultUpload {
+    /** result.json models for the Android app: uc and the sise it runs (640 x 384 by default, or the frozen 640 x 640). */
+    fun androidModels(sise384: Boolean): Map<String, String> = mapOf(
+        "tip_detector" to "uc_box25_nomos",
+        "bottle_detector" to if (sise384) "sise_real640_640x384" else "sise_real640",
+    )
+
     /** `{device_id, result}`, with `result` as session_result.schema.json has it. */
     fun body(
         deviceId: String,

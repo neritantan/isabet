@@ -296,6 +296,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val opts = TipPipeline.Options(
+            sise384 = intent.getStringExtra("sise") == "384",
             siseThreads = intent.getIntExtra("sise_threads", TipPipeline.Options().siseThreads),
             ucThreads = intent.getIntExtra("uc_threads", 2),
             bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE,
@@ -329,6 +330,7 @@ class MainActivity : ComponentActivity() {
             }, opts)
             Log.i(TAG, "tip models loaded $opts spec=${tips!!.spec}")
             Log.i(TAG, "box age limit ${tips!!.maxBoxAgeMs} ms (app setting; FROZEN max_box_age_ms ${tips!!.spec.maxBoxAgeMs})")
+            Log.i(TAG, "sise model " + if (opts.sise384) "640x384 (switch)" else "640x640 (frozen)")
         } catch (e: Exception) {
             tips = null
             tipProblem = "tip models failed: ${e.message}"

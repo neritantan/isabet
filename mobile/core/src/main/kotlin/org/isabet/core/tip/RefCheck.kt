@@ -42,10 +42,25 @@ class RefCases(val dir: File) {
         val m2x3: DoubleArray? = (j["crop"] as? JsonObject)?.get("M_2x3")?.jsonArray?.map { it.jsonPrimitive.double }?.toDoubleArray()
         val areaN: Int? = (j["crop"] as? JsonObject)?.get("area_downscale_n")?.jsonPrimitive?.double?.toInt()
 
+        /** sise's input size, from "letterbox.input_wh" (the 640 x 384 package); else 640 x 640. */
+        val siseW: Int = siseWh()?.get(0) ?: TipSpec.SISE_SIZE
+        val siseH: Int = siseWh()?.get(1) ?: TipSpec.SISE_SIZE
+
+        private fun siseWh(): List<Int>? =
+            ((j["letterbox"] as? JsonObject)?.get("input_wh") as? JsonArray)?.map { it.jsonPrimitive.double.toInt() }
+
         private fun nums(k: String): DoubleArray? =
             (j[k] as? JsonArray)?.map { it.jsonPrimitive.double }?.toDoubleArray()
 
-        fun siseRaw(): FloatArray = readF32(folder.resolve("sise_raw_1x5x8400_f32le.bin"))
+        /** sise_raw_1x5x8400_f32le.bin, or 1x5x5040 for 640 x 384. */
+        fun siseRaw(): FloatArray = readF32(folder.resolve("sise_raw_1x5x${siseCount()}_f32le.bin"))
+
+        /** sise_input.png, or sise_input_384x640.png. */
+        val siseInput: File
+            get() = folder.resolve(if (siseW == TipSpec.SISE_SIZE && siseH == TipSpec.SISE_SIZE) "sise_input.png" else "sise_input_${siseW}x$siseH.png")
+
+        /** YOLO candidates: one per cell of the stride 8, 16 and 32 grids. */
+        fun siseCount(): Int = listOf(8, 16, 32).sumOf { (siseW / it) * (siseH / it) }
         fun ucRaw(): FloatArray? = folder.resolve("uc_raw_1x5x2100_f32le.bin").takeIf { it.exists() }?.let(::readF32)
     }
 
@@ -122,7 +137,7 @@ object RefCheck {
         val raw = c.siseRaw()
         val top = Yolo.top(raw, raw.size / 5)
         val dTop = maxOf(abs(top.x1 - c.siseTop[0]), abs(top.y1 - c.siseTop[1]), abs(top.x2 - c.siseTop[2]), abs(top.y2 - c.siseTop[3]))
-        val chain = TipChain(r.spec, null, null)
+        val chain = TipChain(r.spec, null, null, c.siseW, c.siseH)
         val got = chain.bottleFromRaw(raw, chain.letterboxFor(c.frameW, c.frameH))
         val want = c.bottle
         return when {
@@ -143,10 +158,10 @@ object RefCheck {
     /** Step 5: frame.png -> the 640 letterbox, against sise_input.png, in 0..255. */
     fun letterbox(r: RefCases, c: RefCases.Case, load: (File) -> RgbaImage): Diff {
         val frame = load(c.folder.resolve("frame.png"))
-        val lb = Letterbox(frame.width, frame.height)
+        val lb = Letterbox(frame.width, frame.height, c.siseW, c.siseH)
         val out = FloatArray(3 * lb.inW * lb.inH)
         lb.fill(frame, out, r.spec.pad)
-        return Diff(pixelDiff(out, load(c.folder.resolve("sise_input.png"))))
+        return Diff(pixelDiff(out, load(c.siseInput)))
     }
 
     /** Step 6: frame.png + the reference bottle -> the 320 crop, against crop.png, in 0..255. */
@@ -169,7 +184,8 @@ object RefCheck {
 
     fun models(r: RefCases, c: RefCases.Case, chain: TipChain, load: (File) -> RgbaImage): ModelDiffs {
         val refS = c.siseRaw()
-        val gotS = chain.siseOnInput(load(c.folder.resolve("sise_input.png")))
+        require(chain.siseW == c.siseW && chain.siseH == c.siseH) { "sise ${chain.siseW}x${chain.siseH}, reference ${c.siseW}x${c.siseH}" }
+        val gotS = chain.siseOnInput(load(c.siseInput))
         val ts = Yolo.top(gotS, gotS.size / 5)
         val rs = Yolo.top(refS, refS.size / 5)
         val siseScore = Diff(abs(ts.score - rs.score))

@@ -58,6 +58,11 @@ class TipPipeline(
     opts: Options = Options(),
 ) {
     data class Options(
+        /**
+         * The 640 x 384 sise (same weights, grey bands cut; portrait 9:16 frames
+         * only) instead of the frozen 640 x 640 one: `--es sise 384`.
+         */
+        val sise384: Boolean = false,
         /** 4: sise alone 116 -> 64 ms, under full load ~165 -> ~137 ms (phone, 2026-12-26). */
         val siseThreads: Int = 4,
         val ucThreads: Int = 2,
@@ -113,7 +118,7 @@ class TipPipeline(
         fun sum(k: String) = sums.getValue(k).jsonPrimitive.content
         val hints = if (opts.hint) context.getSystemService(PerformanceHintManager::class.java) else null
         siseWorker.init(hints, opts.siseTargetNs) {
-            val m = MsModel.fromAsset(context, SISE_ASSET, sum(SISE_FILE), null, opts.siseThreads, opts.bind, opts.siseFp16, opts.siseDevice, opts.siseCores)
+            val m = loadSise(context, opts.sise384, frozen, opts.siseThreads, opts.bind, opts.siseFp16, opts.siseDevice, opts.siseCores)
             siseModel = m
             // the input size from the model: 640 x 640, or a non-square sise (e.g. 384 x 640)
             siseChain = TipChain(spec, m, null, siseW = m.inputShape[3], siseH = m.inputShape[2])
@@ -177,11 +182,43 @@ class TipPipeline(
          */
         const val APP_MAX_BOX_AGE_MS = 300L
         const val SISE_ASSET = "$DIR/sise.ms"
+        /** The 640 x 384 sise and its sha256 (from its package's SHA256SUMS; not in FROZEN.json). */
+        const val SISE_384_ASSET = "$DIR/sise_384.ms"
+        const val SISE_384_SHA_ASSET = "$DIR/sise_384.sha256"
         const val UC_ASSET = "$DIR/uc.ms"
         const val FROZEN_ASSET = "$DIR/FROZEN.json"
         /** Their names in FROZEN.json's sha256 list (ANDROID.md section 2: raw.ms, never nmsfree.ms). */
         const val SISE_FILE = "sise/sise_real640/mindspore/sise_real640_640_raw.ms"
         const val UC_FILE = "uc/mindspore/uc_box25_nomos_320_raw.ms"
+
+        /** The 640 x 384 sise's sha256, or null when the app was built without it. */
+        fun sise384Sha(context: Context): String? = try {
+            context.assets.open(SISE_384_SHA_ASSET).use { it.readBytes().decodeToString().trim() }
+        } catch (_: java.io.IOException) {
+            null
+        }
+
+        /**
+         * sise: the frozen 640 x 640 one ([SISE_FILE] in FROZEN.json), or with
+         * [use384] the 640 x 384 one, whose input must be [1, 3, 640, 384].
+         */
+        fun loadSise(
+            context: Context, use384: Boolean, frozen: JsonObject, threads: Int, bind: MsModel.Bind, fp16: Boolean,
+            device: MsModel.Device, cores: List<Int>? = null,
+        ): MsModel {
+            if (!use384) {
+                val sum = frozen.getValue("sha256").jsonObject.getValue(SISE_FILE).jsonPrimitive.content
+                return MsModel.fromAsset(context, SISE_ASSET, sum, TipSpec.SISE_SIZE, threads, bind, fp16, device, cores)
+            }
+            val sum = sise384Sha(context) ?: error("app built without the 640x384 sise ($SISE_384_ASSET)")
+            val m = MsModel.fromAsset(context, SISE_384_ASSET, sum, null, threads, bind, fp16, device, cores)
+            if (!m.inputShape.contentEquals(intArrayOf(1, 3, 640, 384))) {
+                val got = m.inputShape.contentToString()
+                m.close()
+                error("$SISE_384_ASSET: input $got, want [1, 3, 640, 384]")
+            }
+            return m
+        }
 
         /** FROZEN.json from the assets, or null when the app was built without the models. */
         fun frozen(context: Context): JsonObject? = try {

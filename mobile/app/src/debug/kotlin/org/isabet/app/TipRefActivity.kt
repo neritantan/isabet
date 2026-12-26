@@ -31,6 +31,10 @@ import kotlin.concurrent.thread
  *   adb shell rm -rf /data/local/tmp/android_ref
  *   adb shell am start -n org.isabet.app/.TipRefActivity [--ei threads 2] [--es ms_bind none] [--ei runs 50]
  *
+ * The 640 x 384 sise: `--es sise 384`, with its own references
+ * ($ISABET_DATA/models/sise_640x384/android_ref_720x1280) copied the same way
+ * to files/android_ref_384.
+ *
  * Results: logcat tag IsabetTipRef and files/tipref.txt.
  */
 class TipRefActivity : Activity() {
@@ -48,7 +52,7 @@ class TipRefActivity : Activity() {
         fun dev(k: String) = intent.getStringExtra(k)?.let { MsModel.Device.valueOf(it.uppercase()) } ?: MsModel.Device.CPU
         val opt = Opt(
             intent.getBooleanExtra("sise_fp16", fp16), intent.getBooleanExtra("uc_fp16", fp16),
-            dev("sise_dev"), dev("uc_dev"),
+            dev("sise_dev"), dev("uc_dev"), intent.getStringExtra("sise") == "384",
         )
         thread(name = "tipref") {
             try {
@@ -84,9 +88,10 @@ class TipRefActivity : Activity() {
         // The app's external files folder, or its internal one: a folder adb pushed
         // there belongs to the shell user and the app may not read it, so the usual
         // way is /data/local/tmp + run-as cp into files/ (see the class comment).
-        val dir = listOf(File(getExternalFilesDir(null), "android_ref"), File(filesDir, "android_ref"))
+        val name = if (o.sise384) "android_ref_384" else "android_ref"
+        val dir = listOf(File(getExternalFilesDir(null), name), File(filesDir, name))
             .firstOrNull { it.resolve("cases.json").canRead() }
-            ?: error("copy android_ref to ${File(filesDir, "android_ref")} first")
+            ?: error("copy the references to ${File(filesDir, name)} first")
         val r = RefCases(dir)
         val frozen = TipPipeline.frozen(this) ?: error("app built without the tip models")
         val spec = TipSpec.from(frozen)
@@ -95,7 +100,7 @@ class TipRefActivity : Activity() {
         val sums = frozen.getValue("sha256") as kotlinx.serialization.json.JsonObject
         fun sum(k: String) = (sums.getValue(k) as kotlinx.serialization.json.JsonPrimitive).content
         val t0 = SystemClock.elapsedRealtime()
-        val sise = MsModel.fromAsset(this, TipPipeline.SISE_ASSET, sum(TipPipeline.SISE_FILE), null, threads, bind, o.siseFp16, o.siseDev)
+        val sise = TipPipeline.loadSise(this, o.sise384, frozen, threads, bind, o.siseFp16, o.siseDev)
         val t1 = SystemClock.elapsedRealtime()
         val uc = MsModel.fromAsset(this, TipPipeline.UC_ASSET, sum(TipPipeline.UC_FILE), spec.cropSize, threads, bind, o.ucFp16, o.ucDev)
         val t2 = SystemClock.elapsedRealtime()
@@ -163,4 +168,4 @@ class TipRefActivity : Activity() {
 }
 
 /** Per-model precision and device for a TipRefActivity run. */
-private data class Opt(val siseFp16: Boolean, val ucFp16: Boolean, val siseDev: MsModel.Device, val ucDev: MsModel.Device)
+private data class Opt(val siseFp16: Boolean, val ucFp16: Boolean, val siseDev: MsModel.Device, val ucDev: MsModel.Device, val sise384: Boolean)

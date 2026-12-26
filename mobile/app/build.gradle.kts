@@ -78,14 +78,27 @@ android {
 // assets tip/ from $ISABET_DATA/models/real_v2 after checking each file's
 // sha256 against FROZEN.json there (the build fails on a mismatch). Without the
 // folder (CI) the app builds without them and says so on screen.
+//
+// Next to them, as a switch, the 640 x 384 sise from $ISABET_DATA/models/sise_640x384
+// (the same weights, the grey bands cut; an experiment, not in FROZEN.json): checked
+// against that package's own SHA256SUMS, staged as tip/sise_384.ms with its sha256
+// in tip/sise_384.sha256. Without the package the app has no such switch.
 abstract class StageTipModels : DefaultTask() {
     @get:Internal
     abstract val sourceDir: DirectoryProperty
+
+    @get:Internal
+    abstract val sise384Dir: DirectoryProperty
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     val inputs: FileCollection
         get() = sourceDir.asFileTree.matching { FILES.values.forEach { include(it) }; include("FROZEN.json") }
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val inputs384: FileCollection
+        get() = sise384Dir.asFileTree.matching { include(SISE_384, "SHA256SUMS") }
 
     @get:OutputDirectory
     abstract val outDir: DirectoryProperty
@@ -111,6 +124,24 @@ abstract class StageTipModels : DefaultTask() {
             f.copyTo(out.resolve(asset))
         }
         frozen.copyTo(out.resolve("FROZEN.json"))
+        stage384(out)
+    }
+
+    private fun stage384(out: java.io.File) {
+        val dir = sise384Dir.get().asFile
+        val sums = dir.resolve("SHA256SUMS")
+        if (!sums.isFile) {
+            logger.warn("sise 640x384: no $sums, the app is built without it")
+            return
+        }
+        val want = sums.readLines().map { it.trim().split(Regex("\\s+"), limit = 2) }
+            .firstOrNull { it.size == 2 && it[1].removePrefix("*") == SISE_384 }
+            ?.get(0) ?: throw GradleException("$sums has no sha256 for $SISE_384")
+        val f = dir.resolve(SISE_384)
+        val got = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+        if (got != want) throw GradleException("$SISE_384: sha256 $got, SHA256SUMS says $want")
+        f.copyTo(out.resolve("sise_384.ms"))
+        out.resolve("sise_384.sha256").writeText(got)
     }
 
     companion object {
@@ -119,6 +150,9 @@ abstract class StageTipModels : DefaultTask() {
             "sise.ms" to "sise/sise_real640/mindspore/sise_real640_640_raw.ms",
             "uc.ms" to "uc/mindspore/uc_box25_nomos_320_raw.ms",
         )
+
+        /** The 640 x 384 sise, under models/sise_640x384. */
+        const val SISE_384 = "sise/sise_real640_640x384_raw.ms"
     }
 }
 
@@ -126,6 +160,7 @@ val tipModelDir = file(System.getenv("ISABET_DATA") ?: "/srv/isabet-data").resol
 
 val stageTipModels = tasks.register<StageTipModels>("stageTipModels") {
     sourceDir.set(tipModelDir)
+    sise384Dir.set(tipModelDir.resolve("../sise_640x384"))
     outDir.set(layout.buildDirectory.dir("generated/tipAssets"))
 }
 

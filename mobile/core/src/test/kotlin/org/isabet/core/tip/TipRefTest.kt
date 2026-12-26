@@ -17,14 +17,15 @@ import javax.imageio.ImageIO
  * Each test prints its largest difference per case.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class TipRefTest {
-    private val root = File(System.getProperty("isabet.data") ?: "/srv/isabet-data").resolve("models/real_v2")
+abstract class TipRefSteps(private val refDir: String) {
+    private val data = File(System.getProperty("isabet.data") ?: "/srv/isabet-data").resolve("models")
+    private val root = data.resolve("real_v2")
     private lateinit var r: RefCases
 
     @BeforeAll
     fun load() {
-        assumeTrue(root.resolve("android_ref/cases.json").isFile, "no reference data at $root (skipped)")
-        r = RefCases(root.resolve("android_ref"))
+        assumeTrue(data.resolve("$refDir/cases.json").isFile, "no reference data at $data/$refDir (skipped)")
+        r = RefCases(data.resolve(refDir))
     }
 
     private fun png(f: File): RgbaImage {
@@ -109,3 +110,9 @@ class TipRefTest {
         }
     }
 }
+
+/** The frozen 640 x 640 sise. */
+class TipRefTest : TipRefSteps("real_v2/android_ref")
+
+/** The same steps for the 640 x 384 sise (an experiment next to the frozen one; its own references). */
+class TipRef384Test : TipRefSteps("sise_640x384/android_ref_720x1280")

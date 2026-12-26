@@ -60,14 +60,22 @@ images or video. The app has no API client yet, so **it currently sends nothing 
 ## Test result
 
 We ran the bottle and tip detectors on `test_02`, a recorded video kept aside as the final
-test, with 183 labelled frames of 1080x1920 pixels.
+test. We marked the tip by hand in 61 frames of 1080x1920 pixels and tried each one with a bottle
+box that was 0, 1 and 2 frames old, which gives 183 attempts. The attempts are not independent
+of each other, so they should not be counted as 183 separate samples.
 
 | Measure | Result |
 | --- | --- |
 | Tip found in the right place | **160 / 183 (87.4%)** |
 | Tip shown in a wrong place | 6 / 183 |
-| Median error, the 160 correct frames | 2.3 px |
-| Median error, all 166 frames where a tip was shown | 2.4 px |
+| Median error, the 160 correct attempts | 2.3 px |
+| Median error, all 166 attempts where a tip was shown | 2.4 px |
+
+| Direction of the tip | Found in the right place |
+| --- | --- |
+| Down | 106 / 108 (98.1%) |
+| Sideways | 27 / 39 (69.2%) |
+| Up | 27 / 36 (75.0%) |
 
 **"Right place"** means the predicted tip is within 25% of the bottle box's shorter side, or
 15 px if that is larger, of the hand-marked tip. On `test_02` the median limit was 25.6 px. The
@@ -79,13 +87,20 @@ with the same person and phone model as in training.
 **Read this with care:** one person, one bottle, one phone model; without the wrong-tip filter
 that was added later. It measures finding the tip in the image, not whether a drop lands in the eye.
 
+The app (PR #56) adds a wrong-tip filter on top of the detectors. It uses a tip only after it has
+been consistent for 100 ms, rejects sudden jumps and tips outside the bottle box, and gives no
+aiming guidance when the tip is more than 60 mm from the eye. Its values were chosen by reasoning,
+not tuned on any recording, including test_02. Its effect has not been measured on the phone yet.
+
 ## Limits and next steps
 
 **Limits**
 
 - The test is small (see above). Other people, bottles, phones and lighting are not tested.
 - Accuracy and speed of the real detectors on the phone itself are not measured yet.
-- The tip can be missed when it points straight at the camera, and the bottle when it is very close.
+- **Weak spot:** tips pointing sideways or up are found less often than tips pointing down (69.2% and 75.0%, against 98.1%).
+- The tip can be missed when it points straight at the camera (not covered by the final test).
+- The bottle can be missed when it is very close to the camera.
 - Face tracking can be lost for a moment when the head is tilted far back.
 - Tip-to-eye distance is estimated from a flat image, so depth is not measured.
 - The Android build uses a 10-second demo timer for keeping the eye closed; the standard rules use 120 seconds.
@@ -150,9 +165,10 @@ This repository has no licence of its own yet. Third-party parts keep their own 
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its [Face Landmarker model](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) | Face tracking | [Apache-2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) |
 | [MindSpore Lite](https://github.com/mindspore-ai/mindspore-lite) | Running models on the phone (PR #56) | Apache-2.0 |
 | [CoTracker3](https://github.com/facebookresearch/co-tracker) (Meta) | Carrying hand-clicked tip labels across training frames | Mostly [CC BY-NC 4.0](https://github.com/facebookresearch/co-tracker/blob/main/LICENSE.md), non-commercial |
+| [SAM 2.1](https://github.com/facebookresearch/sam2) (Meta) | Tracking the bottle box between clicks; its output was used to train both detectors | [Apache-2.0](https://github.com/facebookresearch/sam2/blob/main/LICENSE) |
 | Turkish sounds in `shared/audio/tr/` | Voice alerts | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial |
-| [Eyedrop Bottle Project](https://universe.roboflow.com/eyedrop-identification-android-app-nz8zn/eyedrop-bottle-project) by Eyedrop Identification Android App, Roboflow Universe | Training the bottle detector | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [Drip Infusion V2](https://universe.roboflow.com/andika-rizaldy/drip-infusion-v2) by Andika Rizaldy, Roboflow Universe | Training the tip detector. **Changed by us:** we made the tip labels | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Eyedrop Bottle Project](https://universe.roboflow.com/eyedrop-identification-android-app-nz8zn/eyedrop-bottle-project) v4 by Eyedrop Identification Android App, Roboflow Universe | Training the bottle detector. **Changed by us:** 8 medicine classes were merged into one "bottle" class | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Drip Infusion V2](https://universe.roboflow.com/andika-rizaldy/drip-infusion-v2) v2 by Andika Rizaldy, Roboflow Universe | Training the tip detector. **Changed by us:** we made the tip labels | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 Both detectors start from YOLO26n and were fine-tuned on our own videos.
 

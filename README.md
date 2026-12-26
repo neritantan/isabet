@@ -69,6 +69,13 @@ test, with 183 labelled frames of 1080x1920 pixels.
 | Median error, the 160 correct frames | 2.3 px |
 | Median error, all 166 frames where a tip was shown | 2.4 px |
 
+**"Right place"** means the predicted tip is within 25% of the bottle box's shorter side, or
+15 px if that is larger, of the hand-marked tip. On `test_02` the median limit was 25.6 px. The
+bottle box came from the model, and if the bottle was not found, the tip counted as missed.
+
+`test_02` was filmed 3 days after the last training recording and after the models were frozen,
+with the same person and phone model as in training.
+
 **Read this with care:** one person, one bottle, one phone model; without the wrong-tip filter
 that was added later. It measures finding the tip in the image, not whether a drop lands in the eye.
 

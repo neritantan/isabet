@@ -37,6 +37,7 @@ import numpy as np
 from isabet.contracts import Event, Frame, TipDetector
 from isabet.guidance.alerts import Started
 from isabet.guidance.rules import load_rules_override
+from isabet.infer.two_stage import KINDS, save_timing, two_stage_from_flag
 from isabet.io.video_file import VideoInfo
 from isabet.io.video_writer import (
     DIAGNOSIS_QUALITY,
@@ -445,6 +446,7 @@ def run_live(
         run["videos"] = [v.entry() for v in summary.videos]
     _write_json(out_dir / "run.json", run)
     _write_json(out_dir / "result.json", result_of(session))
+    save_timing(tip_detector, out_dir, log)
     log(
         f"done: {summary.frames} frames in {summary.seconds:.1f} s "
         f"({summary.fps:.1f} fps), {summary.faces} with a face; "
@@ -491,6 +493,9 @@ def _tip_model(spec: str | None):
         from isabet.infer.onnx_runner import OnnxTipDetector
 
         detector = OnnxTipDetector.from_card(Path(arg))
+        return detector, detector.name
+    if kind in KINDS:
+        detector = two_stage_from_flag(spec)
         return detector, detector.name
     if kind != "fake-marker":
         raise ValueError(f"--tip-model {kind} is not available in live mode")
@@ -558,7 +563,7 @@ def cmd_live(args: argparse.Namespace) -> int:
             focal=focal,
             device=settings.device,
             tip_detector=tip,
-            models={"tip_detector": tip_name},
+            models=getattr(tip, "names", {"tip_detector": tip_name}),
             audio=audio,
             window=window,
             second_drug_enabled=args.second_drug,

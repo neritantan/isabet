@@ -72,9 +72,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         from isabet.live import cmd_live
 
         return cmd_live(args)
+    from isabet.infer.two_stage import KINDS
+
     missing = []
     kind = args.tip_model.split(":")[0] if args.tip_model else None
-    if kind not in (None, "scripted", "fake-marker", "log", "onnx"):
+    if kind not in (None, "scripted", "fake-marker", "log", "onnx", *KINDS):
         missing.append(f"--tip-model {args.tip_model.split(':')[0]}")
     if missing:
         print(f"isabet run: {', '.join(missing)} not implemented yet", file=sys.stderr)
@@ -120,6 +122,16 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"isabet run: --tip-model {args.tip_model}: {exc}", file=sys.stderr)
             return 2
         models = {"tip_detector": tip, "names": {"tip_detector": tip.name}}
+    elif kind in KINDS:
+        from isabet.infer.onnx_runner import ModelCardError
+        from isabet.infer.two_stage import two_stage_from_flag
+
+        try:
+            tip = two_stage_from_flag(args.tip_model)
+        except ModelCardError as exc:
+            print(f"isabet run: --tip-model {args.tip_model}: {exc}", file=sys.stderr)
+            return 2
+        models = {"tip_detector": tip, "names": tip.names}
     elif kind == "log":
         from isabet.infer.log_tip import log_tip_model
 
@@ -253,7 +265,9 @@ def add_run_arguments(run: argparse.ArgumentParser) -> None:
         "index) | fake-marker[:<settings.json>] (coloured sticker at the tip; no "
         "drop model or events) | log:<frames.jsonl> (file mode: the tips a live "
         "run logged, on the same frames of its raw video) | onnx:<model_card.json> "
-        "(Model 2 with ONNX Runtime, by its model card). "
+        "(Model 2 with ONNX Runtime, by its model card) | two-stage:<FROZEN.json> "
+        "(bottle model, crop, tip model; two-stage-every-frame: the bottle model "
+        "on every frame, for comparisons). "
         "Left out: no tip model, the session stays in SETUP",
     )
     run.add_argument(

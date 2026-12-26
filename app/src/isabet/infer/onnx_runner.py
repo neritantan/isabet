@@ -281,8 +281,8 @@ def _session(card: Card):
     return session, inputs[0].name
 
 
-class OnnxTipDetector:
-    """contracts.TipDetector: Model 2 (tip and bottle boxes) with ONNX Runtime."""
+class OnnxBoxDetector:
+    """A Model 2 card's boxes, whatever its classes, with ONNX Runtime."""
 
     def __init__(self, card: Card):
         if card.data["output"]["format"] not in FORMATS:
@@ -290,24 +290,40 @@ class OnnxTipDetector:
                 f"{card.path}: output format {card.data['output']['format']} not "
                 f"supported for a tip detector ({', '.join(FORMATS)})"
             )
-        if not set(card.data["output"]["classes"]) & set(TIP_CLASSES):
-            raise ModelCardError(
-                f"{card.path}: no tip class ({' or '.join(TIP_CLASSES)}) in "
-                f"{card.data['output']['classes']}"
-            )
         self.card = card
         self.name = f"onnx:{card.data['model']}-{card.data['version']}"
         self._session, self._input = _session(card)
-
-    @classmethod
-    def from_card(cls, path: Path) -> OnnxTipDetector:
-        return cls(Card.load(path, model_no=2))
 
     def detect(self, frame: Frame) -> list[Box]:
         x, fit = prepare(frame.bgr, self.card)
         (out, *_) = self._session.run(None, {self._input: x})
         h, w = frame.bgr.shape[:2]
         return decode(out, self.card, fit, (w, h))
+
+
+class OnnxTipDetector(OnnxBoxDetector):
+    """contracts.TipDetector: Model 2 (tip and bottle boxes) with ONNX Runtime."""
+
+    def __init__(self, card: Card):
+        if not set(card.data["output"]["classes"]) & set(TIP_CLASSES):
+            raise ModelCardError(
+                f"{card.path}: no tip class ({' or '.join(TIP_CLASSES)}) in "
+                f"{card.data['output']['classes']}"
+            )
+        super().__init__(card)
+
+    @classmethod
+    def from_card(cls, path: Path) -> OnnxTipDetector:
+        """For a model that sees the whole frame. A crop_spec.json next to the
+        card says that the model was trained on bottle crops: whole frames
+        would give wrong results without any error, so it is refused."""
+        card = Card.load(path, model_no=2)
+        if (card.path.parent / "crop_spec.json").exists():
+            raise ModelCardError(
+                f"{card.path}: this model works on bottle crops (crop_spec.json); "
+                "use two-stage:<FROZEN.json>"
+            )
+        return cls(card)
 
 
 class OnnxDropClassifier:

@@ -206,6 +206,35 @@ held in the drop pose, measured over 40 s.
 
   FP16 is not the default.
 
+## GPU, FP16 and the box limit (2026-12-26, device build, camera at 60 fps)
+
+- **sise does not run on the GPU on the test phone.** The MindSpore build has
+  OpenCL, and `libOpenCL.so` loads.
+  - GPU only (`--es sise_dev gpu_only`): the build fails, because sise has ops
+    with no OpenCL kernel (Split with 3 outputs, MatMul with a transposed
+    input, StridedSlice with fewer than 4 inputs).
+  - GPU with CPU fallback (`gpu`): the build succeeds (first load 1.2-1.3 s),
+    but the first predict fails with `Create OpenCL shared memory failed ...
+    Out of host memory` (IMG_to_BUF between subgraphs), with FP32 and FP16.
+- **FP16 on both models** (`--ez sise_fp16 true --ez uc_fp16 true`):
+  - Steps 7 and 8 pass; the worst case is step 8 at 0.84 px vs 1.0.
+  - In 30 s steady in the drop pose, 5.5 tips passed per second and the
+    longest gap was 1.3 s.
+- **FP16 plus the box limit experiment** (`--ei box_age_ms`, logged as
+  EXPERIMENT; FROZEN stays at 170):
+  - 200 ms: 10.9/s and a longest gap of 0.53 s in one run, but only 1.1/s
+    and 4.2/s in two repeat runs (gaps 4.6 s and 2.5 s).
+  - 225 ms: 10.4/s, longest gap 1.1 s.
+  - No passed tip was found outside sise's later box of the same moment
+    (TipPlaceCheck, the box grown by 0.1 of its side), including while the
+    bottle moved fast: 0 of 29-146 checked per run.
+- **Not steady in any setup.** The rate changes a lot from run to run, with
+  most tips held as "settling". The eye rule also drops a large share of the
+  passed tips (`far_from_eye`, up to half).
+- **Heat:** the battery went from 29 to 40 °C over the session, and the
+  thermal status stayed 0.
+- **Defaults are unchanged:** FP32, CPU, 170 ms.
+
 ## Still open (phone)
 
 - Steps 7 and 8, speed of sise / uc / MediaPipe together, delivered fps,

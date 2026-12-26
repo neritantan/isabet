@@ -60,15 +60,26 @@ class TipPipeline(
         val ucThreads: Int = 2,
         val bind: MsModel.Bind = MsModel.Bind.NONE,
         val hint: Boolean = true,
-        /** FP16 on the CPU: an experiment, off unless asked for (`--ez ms_fp16 true`). */
-        val fp16: Boolean = false,
+        /** FP16 per model: experiments, off unless asked for (`--ez sise_fp16 true`, `--ez uc_fp16 true`). */
+        val siseFp16: Boolean = false,
+        val ucFp16: Boolean = false,
+        /** Where each model runs: experiments, CPU unless asked for (`--es sise_dev gpu`). */
+        val siseDevice: MsModel.Device = MsModel.Device.CPU,
+        val ucDevice: MsModel.Device = MsModel.Device.CPU,
+        /**
+         * EXPERIMENT ONLY (`--ei box_age_ms 200`): a longer box age limit than
+         * FROZEN's max_box_age_ms. Null (the default) keeps FROZEN's.
+         */
+        val maxBoxAgeMs: Long? = null,
         /** ADPF target per run, ns. */
         val siseTargetNs: Long = 60_000_000,
         val ucTargetNs: Long = 12_000_000,
     )
 
     val spec: TipSpec = TipSpec.from(frozen)
-    private val holder = BoxHolder(spec.maxBoxAgeMs)
+    /** The box age limit in use: FROZEN's unless the experiment switch is set. */
+    val maxBoxAgeMs: Long = opts.maxBoxAgeMs ?: spec.maxBoxAgeMs
+    private val holder = BoxHolder(maxBoxAgeMs)
     private val gate = RateGate(spec.siseHz)
     private lateinit var siseChain: TipChain
     private lateinit var ucChain: TipChain
@@ -86,12 +97,12 @@ class TipPipeline(
         fun sum(k: String) = sums.getValue(k).jsonPrimitive.content
         val hints = if (opts.hint) context.getSystemService(PerformanceHintManager::class.java) else null
         siseWorker.init(hints, opts.siseTargetNs) {
-            val m = MsModel.fromAsset(context, SISE_ASSET, sum(SISE_FILE), TipSpec.SISE_SIZE, opts.siseThreads, opts.bind, opts.fp16)
+            val m = MsModel.fromAsset(context, SISE_ASSET, sum(SISE_FILE), TipSpec.SISE_SIZE, opts.siseThreads, opts.bind, opts.siseFp16, opts.siseDevice)
             siseModel = m
             siseChain = TipChain(spec, m, null)
         }
         ucWorker.init(hints, opts.ucTargetNs) {
-            val m = MsModel.fromAsset(context, UC_ASSET, sum(UC_FILE), spec.cropSize, opts.ucThreads, opts.bind, opts.fp16)
+            val m = MsModel.fromAsset(context, UC_ASSET, sum(UC_FILE), spec.cropSize, opts.ucThreads, opts.bind, opts.ucFp16, opts.ucDevice)
             ucModel = m
             ucChain = TipChain(spec, null, m)
         }

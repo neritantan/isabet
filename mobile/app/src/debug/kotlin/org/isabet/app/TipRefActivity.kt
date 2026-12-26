@@ -45,9 +45,14 @@ class TipRefActivity : Activity() {
         val bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE
         val runs = intent.getIntExtra("runs", 50)
         val fp16 = intent.getBooleanExtra("fp16", false)
+        fun dev(k: String) = intent.getStringExtra(k)?.let { MsModel.Device.valueOf(it.uppercase()) } ?: MsModel.Device.CPU
+        val opt = Opt(
+            intent.getBooleanExtra("sise_fp16", fp16), intent.getBooleanExtra("uc_fp16", fp16),
+            dev("sise_dev"), dev("uc_dev"),
+        )
         thread(name = "tipref") {
             try {
-                run(threads, bind, runs, fp16)
+                run(threads, bind, runs, opt)
             } catch (e: Throwable) {
                 say("FAILED: $e")
                 Log.e(TAG, "failed", e)
@@ -75,7 +80,7 @@ class TipRefActivity : Activity() {
         return RgbaImage(buf, b.width, b.height).also { b.recycle() }
     }
 
-    private fun run(threads: Int, bind: MsModel.Bind, runs: Int, fp16: Boolean) {
+    private fun run(threads: Int, bind: MsModel.Bind, runs: Int, o: Opt) {
         // The app's external files folder, or its internal one: a folder adb pushed
         // there belongs to the shell user and the app may not read it, so the usual
         // way is /data/local/tmp + run-as cp into files/ (see the class comment).
@@ -85,14 +90,16 @@ class TipRefActivity : Activity() {
         val r = RefCases(dir)
         val frozen = TipPipeline.frozen(this) ?: error("app built without the tip models")
         val spec = TipSpec.from(frozen)
-        say("threads=$threads bind=$bind fp16=$fp16 runs=$runs spec=$spec")
+        say("threads=$threads bind=$bind $o runs=$runs spec=$spec")
         say("spec equals cases.json thresholds: ${spec == r.spec}")
         val sums = frozen.getValue("sha256") as kotlinx.serialization.json.JsonObject
         fun sum(k: String) = (sums.getValue(k) as kotlinx.serialization.json.JsonPrimitive).content
         val t0 = SystemClock.elapsedRealtime()
-        val sise = MsModel.fromAsset(this, TipPipeline.SISE_ASSET, sum(TipPipeline.SISE_FILE), TipSpec.SISE_SIZE, threads, bind, fp16)
-        val uc = MsModel.fromAsset(this, TipPipeline.UC_ASSET, sum(TipPipeline.UC_FILE), spec.cropSize, threads, bind, fp16)
-        say("models loaded in ${SystemClock.elapsedRealtime() - t0} ms (incl. sha256)")
+        val sise = MsModel.fromAsset(this, TipPipeline.SISE_ASSET, sum(TipPipeline.SISE_FILE), TipSpec.SISE_SIZE, threads, bind, o.siseFp16, o.siseDev)
+        val t1 = SystemClock.elapsedRealtime()
+        val uc = MsModel.fromAsset(this, TipPipeline.UC_ASSET, sum(TipPipeline.UC_FILE), spec.cropSize, threads, bind, o.ucFp16, o.ucDev)
+        val t2 = SystemClock.elapsedRealtime()
+        say("models loaded: sise ${t1 - t0} ms, uc ${t2 - t1} ms (incl. sha256)")
         val chain = TipChain(spec, sise, uc)
 
         val (gm, gp) = RefCheck.geometry(r)
@@ -153,3 +160,6 @@ class TipRefActivity : Activity() {
         const val TAG = "IsabetTipRef"
     }
 }
+
+/** Per-model precision and device for a TipRefActivity run. */
+private data class Opt(val siseFp16: Boolean, val ucFp16: Boolean, val siseDev: MsModel.Device, val ucDev: MsModel.Device)

@@ -13,10 +13,10 @@ import java.nio.channels.FileChannel
 import java.security.MessageDigest
 
 /**
- * A MindSpore Lite model (.ms) from the APK's assets, float32 on the CPU
- * (ANDROID.md section 8: FP16, GPU and NPU may change the results and are not
- * used until the same reference tests pass with them). Not thread-safe: create
- * and run it on one thread.
+ * A MindSpore Lite model (.ms) from the APK's assets, float32 on the CPU by
+ * default (ANDROID.md section 8: FP16, GPU and NPU may change the results and
+ * are experiments until the same reference tests pass with them, see
+ * docs/notes/android-real-tip.md). Not thread-safe: create and run it on one thread.
  */
 class MsModel private constructor(
     val name: String,
@@ -41,6 +41,14 @@ class MsModel private constructor(
     /** How the CPU threads are bound (MindSpore CpuBindMode). */
     enum class Bind(val mode: Int) { NONE(CpuBindMode.NO_BIND), HIGH(CpuBindMode.HIGHER_CPU), MID(CpuBindMode.MID_CPU) }
 
+    /**
+     * Where the model runs. GPU: MindSpore's OpenCL GPU first, the CPU for any
+     * op the GPU lacks. GPU_ONLY: no CPU device, so such an op makes the build
+     * fail instead of falling back silently (to check that a model runs whole
+     * on the GPU).
+     */
+    enum class Device { CPU, GPU, GPU_ONLY }
+
     companion object {
         /**
          * Loads [asset] (memory-mapped; the APK keeps .ms uncompressed) after
@@ -49,8 +57,9 @@ class MsModel private constructor(
          */
         fun fromAsset(
             ctx: Context, asset: String, sha256: String, side: Int, threads: Int, bind: Bind,
-            /** FP16 arithmetic on the CPU (experiment, off by default: not checked against the references). */
+            /** FP16 arithmetic (experiment, off by default). */
             fp16: Boolean = false,
+            device: Device = Device.CPU,
         ): MsModel {
             val got = ctx.assets.open(asset).use { s ->
                 val md = MessageDigest.getInstance("SHA-256")
@@ -70,7 +79,8 @@ class MsModel private constructor(
             fd.close()
             val c = MSContext()
             check(c.init(threads, bind.mode)) { "$asset: MSContext.init failed" }
-            check(c.addDeviceInfo(DeviceType.DT_CPU, fp16, 0)) { "$asset: CPU device failed" }
+            if (device != Device.CPU) check(c.addDeviceInfo(DeviceType.DT_GPU, fp16, 0)) { "$asset: GPU device failed" }
+            if (device != Device.GPU_ONLY) check(c.addDeviceInfo(DeviceType.DT_CPU, fp16, 0)) { "$asset: CPU device failed" }
             val m = Model()
             if (!m.build(map, ModelType.MT_MINDIR, c)) {
                 c.free()

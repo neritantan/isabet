@@ -247,6 +247,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /** The tip models, if the build staged them; otherwise the reason goes on screen. */
+    private fun device(key: String) =
+        intent.getStringExtra(key)?.let { MsModel.Device.valueOf(it.uppercase()) } ?: MsModel.Device.CPU
+
     private fun startTips() {
         val frozen = TipPipeline.frozen(this)
         if (frozen == null) {
@@ -258,7 +261,11 @@ class MainActivity : ComponentActivity() {
             siseThreads = intent.getIntExtra("sise_threads", TipPipeline.Options().siseThreads),
             ucThreads = intent.getIntExtra("uc_threads", 2),
             bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE,
-            fp16 = intent.getBooleanExtra("ms_fp16", false),
+            siseFp16 = intent.getBooleanExtra("sise_fp16", intent.getBooleanExtra("ms_fp16", false)),
+            ucFp16 = intent.getBooleanExtra("uc_fp16", intent.getBooleanExtra("ms_fp16", false)),
+            siseDevice = device("sise_dev"),
+            ucDevice = device("uc_dev"),
+            maxBoxAgeMs = if (intent.hasExtra("box_age_ms")) intent.getIntExtra("box_age_ms", 0).toLong() else null,
         )
         val st = SESSION_STEP.toDouble()
         fun scaled(b: Box) = Box(b.x1 / st, b.y1 / st, b.x2 / st, b.y2 / st, b.score, b.cls)
@@ -278,6 +285,9 @@ class MainActivity : ComponentActivity() {
                 }
             }, opts)
             Log.i(TAG, "tip models loaded $opts spec=${tips!!.spec}")
+            if (tips!!.maxBoxAgeMs != tips!!.spec.maxBoxAgeMs) {
+                Log.w(TAG, "EXPERIMENT: box age limit ${tips!!.maxBoxAgeMs} ms instead of FROZEN's ${tips!!.spec.maxBoxAgeMs} ms")
+            }
         } catch (e: Exception) {
             tipProblem = "tip models failed: ${e.message}"
             Log.e(TAG, "tip models failed", e)

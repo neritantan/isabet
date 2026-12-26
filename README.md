@@ -37,7 +37,8 @@ both are tested against the same scenarios.
 | Part | Status |
 | --- | --- |
 | Face tracking, measurements, guidance and voice, on PC and Android | On `main` |
-| Results API on Huawei Cloud | On `main`, deployed. The app does not use it yet |
+| Results API on Huawei Cloud | On `main`, deployed |
+| Sending results from the app to that API | Client in [PR #60](https://github.com/neritantan/isabet/pull/60), not merged and not connected to the app yet |
 | Real bottle and tip detection on the phone | In [PR #56](https://github.com/neritantan/isabet/pull/56), not merged yet |
 | Real bottle and tip detection on the PC | In [PR #58](https://github.com/neritantan/isabet/pull/58), not merged yet |
 | Detecting the drop itself | Not available: the user presses a button |
@@ -55,7 +56,8 @@ development tool, not part of the product.
   can offer model updates through short-lived links.
 
 The API accepts only a session summary (counts, times, flags) and a random device ID, never
-images or video. The app has no API client yet, so **it currently sends nothing to the cloud**.
+images or video. The app's API client is in
+PR #60 and is not connected to the app yet, so **the app currently sends nothing to the cloud**.
 
 ## Test result
 
@@ -82,9 +84,10 @@ of each other, so they should not be counted as 183 separate samples.
 bottle box came from the model, and if the bottle was not found, the tip counted as missed.
 
 `test_02` was filmed 3 days after the last training recording and after the models were frozen,
-with the same person and phone model as in training.
+with the same person, the same phone model and the same bottle as in training. The detectors have
+never been tried on another bottle.
 
-**Read this with care:** one person, one bottle, one phone model; without the wrong-tip filter
+**Read this with care:** one person, one bottle (same bottle as in training), one phone model; without the wrong-tip filter
 that was added later. It measures finding the tip in the image, not whether a drop lands in the eye.
 
 The app (PR #56) adds a wrong-tip filter on top of the detectors. It was added after the
@@ -97,7 +100,8 @@ not tuned on any recording, including test_02. Its effect has not been measured 
 
 **Limits**
 
-- The test is small (see above). Other people, bottles, phones and lighting are not tested.
+- The test is small (see above). Other people, phones and lighting are not tested.
+- **Only one bottle:** the test used the same bottle as in training. No other bottle has been tried.
 - Accuracy and speed of the real detectors on the phone itself are not measured yet.
 - **Weak spot:** tips pointing sideways or up are found less often than tips pointing down (69.2% and 75.0%, against 98.1%).
 - The tip can be missed when it points straight at the camera (not covered by the final test).
@@ -111,7 +115,7 @@ not tuned on any recording, including test_02. Its effect has not been measured 
 1. Merge the real detectors and measure them on the phone, with the wrong-tip filter.
 2. Test with more people, bottles and phones.
 3. Detect the drop automatically instead of using a button.
-4. Add the API client to the app.
+4. Connect the API client (PR #60) to the app.
 5. Replace the synthetic voice with human recordings.
 
 ## Repository layout
@@ -158,20 +162,24 @@ To deploy on a Flexus L server with an OBS bucket, follow [docs/cloud.md](docs/c
 
 ## Licences and credits
 
-This repository has no licence of its own yet. Third-party parts keep their own terms:
+Our own code is licensed under the [GNU AGPL-3.0](LICENSE). That does not cover the Turkish sounds
+(CC BY-NC-SA 4.0) or the other third-party parts, which keep their own licences:
 
 | Part | Used for | Licence |
 | --- | --- | --- |
 | [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) | Base model (YOLO26n) and training of the bottle and tip detectors | [AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE), or a paid enterprise licence |
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its [Face Landmarker model](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) | Face tracking | [Apache-2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) |
 | [MindSpore Lite](https://github.com/mindspore-ai/mindspore-lite) | Running models on the phone (PR #56) | Apache-2.0 |
-| [CoTracker3](https://github.com/facebookresearch/co-tracker) (Meta) | Carrying hand-clicked tip labels across training frames | Mostly [CC BY-NC 4.0](https://github.com/facebookresearch/co-tracker/blob/main/LICENSE.md), non-commercial |
-| [SAM 2.1](https://github.com/facebookresearch/sam2) (Meta) | Tracking the bottle box between clicks; its output was used to train both detectors | [Apache-2.0](https://github.com/facebookresearch/sam2/blob/main/LICENSE) |
+| [CoTracker3](https://github.com/facebookresearch/co-tracker) (Meta) | Carrying hand-clicked tip labels across training frames (`cotracker3_offline`) | Mostly [CC BY-NC 4.0](https://github.com/facebookresearch/co-tracker/blob/main/LICENSE.md), non-commercial |
+| [SAM 2.1](https://github.com/facebookresearch/sam2) (Meta) | Tracking the bottle box between clicks; its output was used to train both detectors (`sam2.1_b.pt`) | [Apache-2.0](https://github.com/facebookresearch/sam2/blob/main/LICENSE) |
 | Turkish sounds in `shared/audio/tr/` | Voice alerts | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial |
 | [Eyedrop Bottle Project](https://universe.roboflow.com/eyedrop-identification-android-app-nz8zn/eyedrop-bottle-project) v4 by Eyedrop Identification Android App, Roboflow Universe | Training the bottle detector. **Changed by us:** 8 medicine classes were merged into one "bottle" class | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Drip Infusion V2](https://universe.roboflow.com/andika-rizaldy/drip-infusion-v2) v2 by Andika Rizaldy, Roboflow Universe | Training the tip detector. **Changed by us:** we made the tip labels | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-Both detectors start from YOLO26n and were fine-tuned on our own videos.
+**How the detectors were trained.** Each step started from the best checkpoint (`best.pt`) of the one before:
+
+- **Bottle:** `yolo26n.pt` → Eyedrop Bottle Project v4 (640 px, 60 epochs) → our own videos (43 epochs, best: 18th)
+- **Tip:** `yolo26n.pt` → crops from Drip Infusion V2 v2 (320 px, 88 epochs, best: 58th) → crops from our own videos (34 epochs, best: 9th)
 
 The Turkish sounds were made with Piper TTS from the voice `tr_TR-dfki-medium`, trained on
 DFKI OT Data, Copyright 2009 DFKI GmbH. Details: [`shared/audio/README.md`](shared/audio/README.md).

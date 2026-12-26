@@ -507,11 +507,14 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         /**
-         * The faster delegate on the test phone (Xiaomi 2506BPN68G, 720x1280 RGBA
-         * buffer, no Bitmap): MediaPipe median CPU 10.8 ms back-to-back / 18.4 ms
-         * live at 60 fps, GPU 21.7 / 22.0 ms (Android bench, docs/notes).
+         * GPU since the tip models run too: with sise and uc on the CPU, MediaPipe
+         * on the GPU leaves them the cores. Test phone (Xiaomi 2506BPN68G), 30 s
+         * of aiming each, CPU vs GPU twice: longest gap between guided tips
+         * 948 / 1198 ms vs 67 / 200 ms, sise median 106 / 115 vs 98 / 100 ms,
+         * MediaPipe 26-29 ms both (docs/notes/android-real-tip.md). Alone, CPU
+         * was faster (10.8 vs 21.7 ms). Falls back to CPU if the GPU fails.
          */
-        val DEFAULT_DELEGATE = Delegate.CPU
+        val DEFAULT_DELEGATE = Delegate.GPU
 
         /**
          * Camera rates tried in order. On the test phone CameraX delivers 60 fps

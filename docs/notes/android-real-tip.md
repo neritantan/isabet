@@ -315,6 +315,34 @@ stale limit grew by the same 100 ms.
 
   4 stays the default.
 
+## Speed series and MediaPipe on the GPU (2026-12-26)
+
+Bottle held over the eye, 30 s after AIMING starts, battery under 36 °C at
+each start. guided/s: tips that reach the guidance per second; gap: the
+longest time without one.
+
+| run | setup | guided/s | gap ms | face/s | sise ms | uc ms | MediaPipe ms | battery °C |
+|---|---|---|---|---|---|---|---|---|
+| a | current (MediaPipe CPU) | 24.5 | 948 | 25.5 | 106 | 35 | 26 | 26.7 → 26.8 |
+| b | sise cores 4-7, uc cores 0-1 | 2.7 | 2479 | 20.1 | 86 | 71 | 36 | 28.1 → 29.1 |
+| c | MediaPipe 20 Hz | 17.8 | 166 | 17.9 | 98 | 32 | 38 | 30.1 → 30.9 |
+| d | MediaPipe GPU | 25.3 | 67 | 25.3 | 98 | 34 | 27 | 30.9 → 32.1 |
+| e | MediaPipe GPU (again; b and c did not help) | 24.3 | 200 | 24.4 | 100 | 34 | 29 | 32.7 → 32.4 |
+| f | current again | 22.7 | 1198 | 24.9 | 115 | 37 | 27 | 32.5 → 33.8 |
+
+- b: uc on the slow cores takes 71 ms, longer than the tip filter's 70 ms
+  gap, so most tips are held.
+- c: fewer face frames, so fewer guided tips.
+- d/e vs a/f: the rate is within noise, but both GPU runs had no gap over
+  500 ms and both CPU runs had 1-2 gaps near or over 1 s. sise is a little
+  faster with MediaPipe off the CPU.
+- **Default is now the GPU delegate** (falls back to CPU if it fails).
+- Two full runs to the result screen with the GPU default: CALIBRATION ->
+  SETUP -> AIMING -> DAMLA -> EYE_CLOSED -> RESULT. No crash, freeze or
+  stuck step; the tip was there in every AIMING frame but a few (longest
+  gap 67 and 217 ms). Result: right eye, 1 drop, eye closed 8.8 / 8.7 s,
+  entered eye "unsure" (no event model on Android yet, the safe answer).
+
 ## Still open (phone)
 
 - Steps 7 and 8, speed of sise / uc / MediaPipe together, delivered fps,

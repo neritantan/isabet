@@ -38,7 +38,7 @@ both are tested against the same scenarios.
 | --- | --- |
 | Face tracking, measurements, guidance and voice, on PC and Android | On `main` |
 | Results API on Huawei Cloud | On `main`, deployed |
-| Sending results from the app to that API | Client in [PR #60](https://github.com/neritantan/isabet/pull/60), not merged and not connected to the app yet |
+| Sending results from the app to that API | Client on `main`, not connected to the app yet |
 | Real bottle and tip detection on the phone | In [PR #56](https://github.com/neritantan/isabet/pull/56), not merged yet |
 | Real bottle and tip detection on the PC | In [PR #58](https://github.com/neritantan/isabet/pull/58), not merged yet |
 | Detecting the drop itself | Not available: the user presses a button |
@@ -56,8 +56,8 @@ development tool, not part of the product.
   can offer model updates through short-lived links.
 
 The API accepts only a session summary (counts, times, flags) and a random device ID, never
-images or video. The app's API client is in
-PR #60 and is not connected to the app yet, so **the app currently sends nothing to the cloud**.
+images or video. The app's [API client](docs/notes/android-cloud-client.md)
+is on `main` but is not connected to the app yet, so **the app currently sends nothing to the cloud**.
 
 ## Test result
 
@@ -115,7 +115,7 @@ not tuned on any recording, including test_02. Its effect has not been measured 
 1. Merge the real detectors and measure them on the phone, with the wrong-tip filter.
 2. Test with more people, bottles and phones.
 3. Detect the drop automatically instead of using a button.
-4. Connect the API client (PR #60) to the app.
+4. Connect the API client to the app.
 5. Replace the synthetic voice with human recordings.
 
 ## Repository layout

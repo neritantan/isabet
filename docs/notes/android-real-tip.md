@@ -343,6 +343,39 @@ longest time without one.
   gap 67 and 217 ms). Result: right eye, 1 drop, eye closed 8.8 / 8.7 s,
   entered eye "unsure" (no event model on Android yet, the safe answer).
 
+## sise 640 x 384 (2026-12-26)
+
+The same sise weights with a 640 x 384 input (high x wide): the 640
+letterbox without its grey side bands, for portrait 9:16 frames only. It is
+an experiment next to the frozen 640 x 640 one, not in FROZEN.json; its
+package (models/sise_640x384, README_384.md) carries its own SHA256SUMS and
+references. On the PC it was slightly worse on some close, tilted bottles
+(test_01: right tip 673/696 vs 679/696 at 10 Hz).
+
+- Phone, FP16, no camera: reference steps 1 to 8 pass (7: sise score
+  0.0021, uc score 0.0037, tip 0.15 px; 8: tip 0.58 px, score 0.0062).
+  sise 17.4 ms vs 38.6 ms for 640 x 640 (4 threads, 100 runs).
+- Phone with the camera, 30 s of aiming each, MediaPipe on the GPU. Missed
+  bottles: sise runs without a bottle (bottle_hz vs sise_hz). Wrong place:
+  tips outside sise's later box of the same moment.
+
+  | run | sise | pose | guided/s | gap ms | sise ms | box age ms | missed | wrong place | battery °C |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 1 | 640x640 | over the eye | 24.3 | 516 | 100 | 150 | 0 | 0/398 | 31.0 → 30.7 |
+  | 2 | 640x384 | over the eye | 25.0 | 216 | 70 | 117 | 0 | 0/435 | 31.2 → 32.5 |
+  | 3 | 640x640 | over the eye | 24.4 | 67 | 100 | 150 | 0 | 0/381 | 33.1 → 33.6 |
+  | 4 | 640x384 | over the eye | 25.4 | 67 | 68 | 117 | 0 | 0/452 | 33.7 → 33.5 |
+  | 5 | 640x640 | close (~2 cm), tilted ~45° | 21.9 | 1098 | 112 | 167 | 0 | 0/310 | 34.2 → 34.4 |
+  | 6 | 640x384 | close (~2 cm), tilted ~45° | 24.2 | 100 | 75 | 117 | 0 | 0/420 | 34.4 → 35.1 |
+
+- **Default is now 640 x 384**: faster (sise about 30 ms less, boxes about
+  35 ms younger), no worse in the close, tilted pose here. One person, one
+  session: the PC's close, tilted failures (the box on the bottle's body
+  only) did not show, which does not mean they cannot. `--es sise 640`
+  goes back to the frozen one. On a frame that is not portrait 9:16 the app
+  swaps in the frozen 640 x 640 sise on the first frame and logs it
+  (IsabetTip; `SiseInput`).
+
 ## Still open (phone)
 
 - Steps 7 and 8, speed of sise / uc / MediaPipe together, delivered fps,

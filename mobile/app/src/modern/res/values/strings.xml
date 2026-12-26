@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The modern screen's own texts (docs/android-ui.md). Turkish is the default;
+     another language goes in res/values-<lang>/strings.xml with the same names.
+     The screen takes the session's language (rules.json "language"), so the
+     screen and the voice always speak the same one. Warning texts are not
+     here: they come from shared/alerts/alerts.json (text.<lang>).
+     {name}: filled from the result, highlighted; the word order is the language's. -->
+<resources>
+    <string name="app_name">İsabet</string>
+    <string name="ui_opening">Damlanı birlikte damlatalım. Seni sesle yönlendireceğim.</string>
+    <string name="ui_start">Başla</string>
+    <string name="ui_aligned">Hizada</string>
+    <string name="ui_aligned_sub">Damlatabilirsin</string>
+    <string name="ui_measuring">Ölçü alıyorum</string>
+    <string name="ui_listen">Sesimi dinle</string>
+    <string name="ui_done">Tamamlandı</string>
+    <string name="ui_seconds">saniye</string>
+    <string name="ui_drop">DAMLA</string>
+    <string name="ui_drop_description">Damla düğmesi. Damlatınca bas.</string>
+    <string name="ui_restart">Yeniden başla</string>
+
+    <string name="result_eye_right">Sağ</string>
+    <string name="result_eye_left">Sol</string>
+    <string name="result_drops_eye">{eye} gözüne {drops} damlattın.</string>
+    <string name="result_drops">{drops} damlattın.</string>
+    <string name="result_closed">Gözün {seconds} kapalı kaldı.</string>
+    <plurals name="result_drop_count">
+        <item quantity="one">%d damla</item>
+        <item quantity="other">%d damla</item>
+    </plurals>
+    <plurals name="result_seconds">
+        <item quantity="one">%d saniye</item>
+        <item quantity="other">%d saniye</item>
+    </plurals>
+    <string name="result_question">Damla göze girdi mi?</string>
+    <string name="result_yes">Evet</string>
+    <string name="result_no">Hayır</string>
+    <string name="result_unsure">Emin değilim</string>
+    <string name="result_line_in">Göze girmiş görünüyor.</string>
+    <string name="result_line_not_in">Göze girmemiş görünüyor.</string>
+    <string name="result_line_doctor">Ne yapacağını doktoruna ya da eczacına sor.</string>
+    <string name="result_line_cannot_tell">Uygulama bunu henüz anlayamıyor.</string>
+    <string name="result_line_camera_missed">Kamera bu anı net göremedi.</string>
+    <string name="cloud_saved">Buluta kaydedildi</string>
+    <string name="cloud_queued">Telefonda saklandı, sonra gönderilecek</string>
+    <string name="cloud_rejected">Buluta kaydedilemedi</string>
+</resources>

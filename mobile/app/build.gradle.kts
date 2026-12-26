@@ -40,6 +40,30 @@ android {
         manifest.srcFile("src/debug/AndroidManifest.xml")
     }
 
+    // Two apps from one code base, installable side by side; only the screen
+    // differs (src/<flavor>). Models, camera, tip pipeline, :core, sounds and the
+    // cloud client are shared (src/main). Each app keeps its own data, so its
+    // own cloud key (docs/notes/android-cloud-client.md).
+    //  - classic: "İsabet Test", the technical screen (boxes, eye lines, numbers),
+    //    the debug app; org.isabet.app, the id the phone already has.
+    //  - modern: "İsabet", the new screen (docs/android-ui.md); org.isabet.app.modern.
+    flavorDimensions += "ui"
+    productFlavors {
+        create("classic") {
+            dimension = "ui"
+            applicationId = "org.isabet.app"
+        }
+        create("modern") {
+            dimension = "ui"
+            applicationId = "org.isabet.app.modern"
+        }
+    }
+    // The fake-data screen gallery: modern's debug and device builds only.
+    sourceSets.maybeCreate("modernDevice").apply {
+        kotlin.srcDir("src/modernDebug/kotlin")
+        manifest.srcFile("src/modernDebug/AndroidManifest.xml")
+    }
+
     // ONNX Runtime (debug only: the bench's stand-in crop model) ships for 4 ABIs,
     // ~115 MB more; it is kept for arm64-v8a only, the phones the bench runs on.
     // MediaPipe keeps every ABI.

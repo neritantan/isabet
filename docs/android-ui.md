@@ -1,0 +1,348 @@
+# Android UI (the modern app, "İsabet")
+
+This is the design spec for the modern app (flavor `modern`,
+[notes/android-two-apps.md](notes/android-two-apps.md)). The design's
+screens are rendered in the gallery (`GalleryActivity`, debug builds).
+
+## Where the app differs from the spec
+
+These decisions come before the spec below.
+
+- **The app never invents state.**
+  - "Hizada" shows only when all of these hold:
+    - the state is AIMING;
+    - the face, the eye and the mm scale are valid;
+    - a tip reached the guidance in the last 100 ms;
+    - no aim rule trips;
+    - no warning clip is playing.
+  - No tip is not "not aligned". The screen then shows a neutral aim screen: the dashed ring, the bottle in the dial, and the DAMLA button.
+  - Timing (`core/ui/AimLook.kt`):
+    - entering "Hizada" and "not aligned" waits 350 ms;
+    - "too close" shows at once;
+    - leaving "Hizada" happens at once.
+- **The line under "Emin değilim".** No model judges yet whether the drop went in, so the line is "Uygulama bunu henüz anlayamıyor.". "Kamera bu anı net göremedi." is only for when such a model exists.
+- **Result sentence.**
+  - It comes from the real result, with the seconds rounded.
+  - An unknown eye or unknown seconds leave that part out.
+  - No drop leaves out the first sentence.
+- **Cloud line.**
+  - Saved: "Buluta kaydedildi".
+  - Queued: "Telefonda saklandı, sonra gönderilecek" (a cloud with an up arrow; the spec has no icon for it).
+  - Rejected: "Buluta kaydedilemedi".
+  - No key: no line.
+  - The line never shows before the cloud has answered.
+- **Countdown and preparation drops** follow the state machine's own time: `eyeClosedElapsedMs`, the rules' `close_eye` and `calibrationProgress`.
+- **Warning names** map to the alert ids in `shared/alerts/alerts.json` (`core/ui/Warnings.kt`). The texts are read from there and never copied.
+- **The camera block** is a crop of the full preview.
+  - It is centred.
+  - In aiming and placement it moves up when the centre crop would cut off the bottle tip above the target eye, and the eye stays in (`core/ui/Crop.kt`).
+  - The models still get every full frame.
+- **Languages.**
+  - The screen's own texts are in `res/values/strings.xml`. Turkish is the default; another language goes in `res/values-<lang>/`.
+  - Sentences use `{name}` placeholders, so each language keeps its own word order.
+  - The screen takes the session's language (rules.json `language`), so the screen and the voice always use the same one.
+- **The technical overlay** (boxes, eye lines, numbers) lives in the classic app, not here.
+
+---
+
+## The spec
+
+For the agent implementing the Android UI in Kotlin. All sizes were designed on a 390 × 844 dp portrait screen, so 1 px in the design = 1 dp, and font px = sp. UI strings are Turkish and must be used exactly as written here.
+
+### 1. Rules that come before everything else
+
+1. **Warning texts are fixed.** The voice clips are already recorded. Do not reword, shorten or re-punctuate them.
+2. **State is never shown by color alone.** Every state also changes its shape, icon and text.
+3. **Nothing technical reaches the user.** No confidence values, FPS, model names, boxes, or raw keys such as `eye: right`. Keep them in logs or a debug build.
+4. **No medical claims.** The result says "görünüyor" (it looks like), never that the drop certainly went in.
+5. **Keep drawing cheap.** No blur, no shadows, no gradients, no looping animation. Three models run at the same time.
+6. **A thick border or solid navy fill means "you can press this".** White panels without a border are not buttons.
+
+### 2. Colors
+
+| Token | Hex | Use |
+|---|---|---|
+| `navy` | `#23295E` | All text, icons, borders, filled buttons |
+| `lavender` | `#DDE3FB` | Default screen background |
+| `mint` | `#CDEFDF` | Background when aligned or time is up; "Evet" card |
+| `peach` | `#FCE6D2` | Background when the tip is too close; "Hayır" card |
+| `white` | `#FFFFFF` | Panels, "Emin değilim" card, unfilled button |
+| `highlight` | `#B9CFF7` | Icon fill, highlighted words in the result sentence |
+| `mintBright` | `#C6F0DB` | Aligned ring and the drop on the navy button |
+| `mintRing` | `#8FD9B6` | Filled segments on the "time is up" ring |
+| `peachBright` | `#FFDDBC` | Too-close ring and the large drop |
+| `dialBlue` | `#4450A8` | Dashed ring and center dot of the dial |
+| `dialFill` | `#E4E8FB` | Inside of the dial ring |
+| `dropBlue` | `#A9C8F3` | Drop in the dial when not aligned |
+
+Use a single light theme. Do not enable dynamic color or automatic dark mode.
+
+Contrast, calculated with the WCAG formula:
+
+| Pair | Colors | Ratio |
+|---|---|---|
+| Text on normal background | `#23295E` on `#DDE3FB` | 10.6:1 |
+| Text on aligned / yes background | `#23295E` on `#CDEFDF` | 11.0:1 |
+| Text on too-close / no background | `#23295E` on `#FCE6D2` | 11.2:1 |
+| Text on white panel | `#23295E` on `#FFFFFF` | 13.5:1 |
+| Text on highlight | `#23295E` on `#B9CFF7` | 8.6:1 |
+| Text on filled button | `#FFFFFF` on `#23295E` | 13.5:1 |
+| Drop icon on filled button | `#C6F0DB` on `#23295E` | 10.9:1 |
+| Dial dashed ring | `#4450A8` on `#E4E8FB` | 5.8:1 |
+
+### 3. Type
+
+- **Atkinson Hyperlegible Next** (Google Fonts, designed for low-vision readers) for all text. Bundle the font files in the app; do not download at runtime.
+- **Nunito ExtraBold (800)** for digits only. Atkinson draws zero with a slash, which could be misread in "10".
+
+| Role | Size | Weight | Line height |
+|---|---|---|---|
+| Warning, up to 48 characters | 32 sp | 600 | 1.22 |
+| Warning, over 48 characters | 28 sp | 600 | 1.22 |
+| "Hizada" | 58 sp | 700 | 1.0 |
+| "Damlatabilirsin" | 33 sp | 600 | 1.22 |
+| "DAMLA" | 52 sp | 700 | 1.1 |
+| "Başla" | 64 sp | 700 | 1.2 |
+| "Yeniden başla" | 36 sp | 700 | 1.2 |
+| App name on the opening screen | 68 sp | 800 | 1.0 |
+| Opening sentence | 32 sp | 600 | 1.25 |
+| Countdown digit (Nunito) | 170 sp | 800 | 0.95 |
+| "saniye", "Ölçü alıyorum", "Sesimi dinle", "Tamamlandı" | 36 sp | 700 | 1.2 |
+| Result sentence | 32 sp | 600 | 1.36 |
+| "Damla göze girdi mi?" and the line under the answer | 27 sp | 600 | 1.25 |
+| Answer: Evet / Hayır / Emin değilim | 72 / 60 / 43 sp | 700 | 1.05 |
+| Doctor or pharmacist line | 25 sp | 700 | 1.25 |
+| Cloud status | 25 sp | 600 | 1.2 |
+
+**System font scale:** many older users set it high. On the camera and countdown screens, cap the scale at about 1.1 so warnings still fit. On the result screen respect the full scale and let the content scroll, with "Yeniden başla" pinned to the bottom.
+
+### 4. Layout
+
+Every guidance screen uses the same three blocks, so nothing moves around between steps:
+
+| Block | Height | Notes |
+|---|---|---|
+| Top padding | 44 dp | Replace with status bar inset + 12 dp if that is larger |
+| Message | 122 dp | Text left-aligned, vertically centered, 12 dp side padding |
+| Gap | 14 dp | |
+| Camera | 414 dp | Corner radius 36 dp. **This block flexes** (`weight(1f)`) |
+| Gap | 14 dp | |
+| Bottom block | 224 dp | Button or white panel, corner radius 48 dp |
+| Bottom and side padding | 12 dp | Add the navigation bar inset at the bottom |
+
+- On shorter screens the camera shrinks first. Below about 340 dp of camera height, reduce the bottom block to 184 dp.
+- The camera preview is center-cropped and **mirrored**. Map model coordinates through the same crop and mirror before drawing.
+- Keep the screen on for the whole session, and lock to portrait.
+- The message is on top because it sits next to the front camera, where the user is already looking.
+
+### 5. Screens
+
+#### 5.1 Opening
+Background `lavender`. Drop illustration 190 × 236 dp, "İsabet", then: "Damlanı birlikte damlatalım. Seni sesle yönlendireceğim." Filled navy button "Başla", 224 dp high, full width.
+
+#### 5.2 Preparation (measuring, about 10–20 s)
+- Message: "Başını dik tut ve kameraya düz bak."
+- Camera overlay: solid face oval, white 7 dp stroke over navy 13 dp stroke.
+- Bottom panel: five drops (46 × 58 dp, 14 dp gap) that fill one by one with real progress, and "Ölçü alıyorum" below.
+- If the face is not positioned well, replace the message with the warning, make the oval dashed (26 on, 26 off) and show the warning's icon in the panel. Return to the drops when it is fixed, keeping the progress if the measurement is still valid.
+
+#### 5.3 Head and bottle placement
+Message + camera + white panel with the matching icon at 160 dp. When the bottle is missing, also draw the dashed ring on the target eye.
+
+#### 5.4 Aiming (most important screen)
+The whole bottom block is the DAMLA button.
+
+| | Not aligned | Too close | Aligned |
+|---|---|---|---|
+| Background | `lavender` | `peach` | `mint` |
+| Message | Şişenin ucu gözünün tam üstünde değil. | Şişenin ucu gözüne çok yakın. Biraz uzaklaştır. | Hizada / Damlatabilirsin |
+| Ring on the eye | Dashed white (20 on, 16 off) | Thin solid `peachBright` | Thick solid `mintBright` with a check badge |
+| Arrow on camera | Toward the eye | Up | None |
+| Button | White, 5 dp navy border | White, 5 dp navy border | Navy fill, white text |
+| Dial in the button | Small drop outside the dashed ring + arrow | Very large drop covering the ring + up arrow | Drop centered in a solid ring, with a check |
+
+**Ring on the eye:** radius 46 dp in the design. Scale it with the detected eye width (about 1.6 × the half-width). Strokes: navy 13 dp under white 7 dp; too close, navy 11 under 5; aligned, navy 19 under 12. The navy underlay keeps it visible on any skin tone or light.
+
+**Dial:** view box 320 × 168, drawn at 267 × 140 dp. Ring center (160, 84), radius 66.
+- Compute `offset = tip − target` in mirrored preview coordinates, so the drop is on the same side as the bottle in the picture.
+- Move the drop along `offset`, clamped so it stays inside the view box. The arrow points from the drop to the center.
+- Round the arrow to 8 directions, so it does not shake with the hand.
+- Smooth the position and redraw the dial about 10 times per second at most, independent of the camera frame rate.
+- Change state only after the new state has held for a short moment (start with 300–400 ms and tune on a device). Without this, background color and text will flicker for a trembling hand.
+
+**DAMLA button:**
+- Always enabled in this step, in all three states. The user may already have released the drop.
+- Register on touch-down, not on release: a trembling finger often slides.
+- Ignore repeat touches for about 1 second, so one drop is not counted twice.
+- Give a short vibration on press.
+- If the face or eye is lost while aiming, **keep the button**: show that warning's icon in place of the dial, with DAMLA under it.
+
+#### 5.5 Eye closed, countdown
+- No camera image. Keep the camera running in the background if the models need it.
+- Message: "Gözünü yavaşça kapat. Süre bitince haber vereceğim."
+- Ring 366 dp: one arc per second. For 10 s: 10 arcs of 24° with 12° gaps, radius 158 dp, stroke 28 dp, round caps. Remaining seconds are solid navy; elapsed ones are white (18 dp) inside a navy outline. Redraw once per second, no sweep animation.
+- Panel: closed-eye icon 112 dp + "Sesimi dinle".
+- When squeezing is detected, swap the message and icon to "Gözünü sıkma, hafifçe kapalı tut."
+- Take the duration from configuration. With many seconds, keep 10 arcs and let each stand for a tenth of the time.
+
+#### 5.6 Time is up
+Background `mint`. Message "Süre doldu. Gözünü açabilirsin.", full ring in `mintRing`, large check mark, open-eye icon + "Tamamlandı". Move to the result after the voice clip ends.
+
+#### 5.7 Result
+From top to bottom: calm face (184 × 140 dp) with the treated eye circled, the sentence, the answer card (radius 36 dp), cloud status (44 dp), "Yeniden başla" (104 dp, filled navy, radius 44 dp).
+
+Sentence: "**Sağ** gözüne **1 damla** damlattın. Gözün **10 saniye** kapalı kaldı." Bold parts come from data, on a `highlight` background with 12 dp radius. Use "Sol" for the left eye and move the circle: the face is mirrored like the preview, so the **right eye is on the right side**.
+
+| Answer | Line below | Card | Icon |
+|---|---|---|---|
+| Evet | Göze girmiş görünüyor. | `mint` | Check |
+| Emin değilim | Kamera bu anı net göremedi. | `white` | Soft wave |
+| Hayır | Göze girmemiş görünüyor. + Ne yapacağını doktoruna ya da eczacına sor. | `peach` | Dash |
+
+- "Emin değilim" is a normal result. Do not use a warning icon, red, or an error sound.
+- Cloud: "Buluta kaydedildi" (cloud + check) or "Buluta kaydedilemedi" (cloud + dash). Do not show a success message before the upload is confirmed.
+
+#### 5.8 Face lost
+Message "Yüzün görünmüyor. Kameraya doğru bak.", dashed oval on the camera, face icon in the panel. Return to the previous step as soon as the face is back.
+
+### 6. Warnings
+
+| Key (suggested) | Text (exact) | Size | Background |
+|---|---|---|---|
+| `FACE_MISSING` | Yüzün görünmüyor. Kameraya doğru bak. | 32 sp | `lavender` |
+| `HEAD_STRAIGHT` | Başını dik tut ve kameraya düz bak. | 32 sp | `lavender` |
+| `EYE_HIDDEN` | Gözün görünmüyor. Elini ya da saçını gözünün önünden çek. | 28 sp | `lavender` |
+| `BOTTLE_MISSING` | Şişe görünmüyor. Şişeyi kameranın görebileceği yerde tut. | 28 sp | `lavender` |
+| `TOO_DARK` | Ortam karanlık. Işığı aç. | 32 sp | `lavender` |
+| `TOO_CLOSE_TO_CAMERA` | Kameraya biraz fazla yakınsın, biraz geri çekil. | 32 sp | `lavender` |
+| `TOO_FAR_FROM_CAMERA` | Kameraya biraz yaklaş. | 32 sp | `lavender` |
+| `TILT_BACK` | Başını biraz daha geriye yatır. | 32 sp | `lavender` |
+| `TILT_FORWARD` | Başını biraz öne getir. | 32 sp | `lavender` |
+| `HOLD_STEADY` | Telefonu sabit tut. | 32 sp | `lavender` |
+| `TIP_NOT_ALIGNED` | Şişenin ucu gözünün tam üstünde değil. | 32 sp | `lavender` |
+| `TIP_TOO_CLOSE` | Şişenin ucu gözüne çok yakın. Biraz uzaklaştır. | 32 sp | `peach` |
+| `CLOSE_EYE` | Gözünü yavaşça kapat. Süre bitince haber vereceğim. | 28 sp | `lavender` |
+| `DO_NOT_SQUEEZE` | Gözünü sıkma, hafifçe kapalı tut. | 32 sp | `lavender` |
+| `TIME_UP` | Süre doldu. Gözünü açabilirsin. | 32 sp | `mint` |
+
+Show one warning at a time. Use the app's existing logic to choose which one, and show the text at the moment its voice clip starts.
+
+**Texts added in this design that have no voice clip yet:** "Hizada", "Damlatabilirsin", "Ölçü alıyorum", "Sesimi dinle", "Tamamlandı", the opening sentence, and the result texts. "Hizada" matters most: the user needs to hear it.
+
+### 7. Accessibility
+
+- Give DAMLA the content description "Damla düğmesi. Damlatınca bas."
+- Mark dial, ring and icons as decorative: the message already says the same thing.
+- If TalkBack is on, do not announce the warning text while the recorded clip is playing.
+- Haptics help when the user cannot look: one short pulse on entering "aligned", one on the DAMLA press, a longer one when time is up.
+
+### 8. Icons
+
+View box 96 × 96. Stroke `#23295E`, width 6, round caps and joins. Path data can go straight into an `ImageVector` or a vector drawable; draw dashed paths with `PathEffect.dashPathEffect`, since vector drawables do not support dashes.
+
+**FACE_MISSING**
+
+```
+d="M20 44A28 30 0 0 1 76 44C76 66 64 78 48 78S20 66 20 44Z"  fill=#B9CFF7  dash=9,11
+d="M38 40V42M58 40V42M38 58Q48 65 58 58"  fill=none
+```
+
+**HEAD_STRAIGHT**
+
+```
+d="M20 44A28 30 0 0 1 76 44C76 66 64 78 48 78S20 66 20 44Z"  fill=#B9CFF7
+d="M38 40V42M58 40V42M38 58Q48 65 58 58M48 88V92M48 4V8"  fill=none
+```
+
+**EYE_HIDDEN**
+
+```
+d="M12 48Q48 6 84 48Q48 90 12 48Z"  fill=#B9CFF7
+d="M48 38A10 10 0 0 1 48 58A10 10 0 0 1 48 38ZM18 80L78 16"  fill=none
+```
+
+**BOTTLE_MISSING**
+
+```
+d="M37 16H59Q62 16 62 19V48L54 58L51 74H45L42 58L34 48V19Q34 16 37 16Z"  fill=#B9CFF7
+d="M34 30H62M8 26V8H24M72 8H88V26M88 70V88H72M24 88H8V70"  fill=none
+```
+
+**TOO_DARK**
+
+```
+d="M38 68V62C30 56 25 49 25 40A23 23 0 0 1 71 40C71 49 66 56 58 62V68Z"  fill=#B9CFF7
+d="M40 80H56M44 90H52"  fill=none
+```
+
+**TOO_CLOSE_TO_CAMERA**
+
+```
+d="M16 20H34Q40 20 40 26V70Q40 76 34 76H16Q10 76 10 70V26Q10 20 16 20Z"  fill=#B9CFF7
+d="M52 48H88M73 32L89 48L73 64"  fill=none
+```
+
+**TOO_FAR_FROM_CAMERA**
+
+```
+d="M16 20H34Q40 20 40 26V70Q40 76 34 76H16Q10 76 10 70V26Q10 20 16 20Z"  fill=#B9CFF7
+d="M88 48H54M69 32L53 48L69 64"  fill=none
+```
+
+**TILT_BACK**
+
+```
+d="M30 50L16 56L27 66A24 24 0 1 0 30 50Z"  fill=#B9CFF7
+d="M22 30Q46 2 74 24M77 8L76 27L57 27"  fill=none
+```
+
+**TILT_FORWARD**
+
+```
+d="M30 50L16 56L27 66A24 24 0 1 0 30 50Z"  fill=#B9CFF7
+d="M78 26Q50 2 24 22M20 6L21 25L40 25"  fill=none
+```
+
+**HOLD_STEADY**
+
+```
+d="M36 12H60Q68 12 68 20V76Q68 84 60 84H36Q28 84 28 76V20Q28 12 36 12Z"  fill=#B9CFF7
+d="M12 32V64M84 32V64"  fill=none
+```
+
+**TIP_NOT_ALIGNED**
+
+```
+d="M36 18A30 30 0 0 1 36 78A30 30 0 0 1 36 18Z"  fill=none  dash=9,11
+d="M78 30C78 30 90 44 90 52A12 11 0 0 1 66 52C66 44 78 30 78 30Z"  fill=#B9CFF7
+d="M58 48H34M44 38L34 48L44 58"  fill=none
+```
+
+**TIP_TOO_CLOSE**
+
+```
+d="M36 8C36 8 64 42 64 60A28 27 0 0 1 8 60C8 42 36 8 36 8Z"  fill=#FFDDBC
+d="M36 46A14 14 0 0 1 36 74A14 14 0 0 1 36 46Z"  fill=none  dash=9,11
+d="M82 72V26M70 38L82 25L94 38"  fill=none
+```
+
+**CLOSE_EYE**
+
+```
+d="M12 42Q48 82 84 42"  fill=none
+d="M20 60L14 70M37 69L34 81M59 69L62 81M76 60L82 70"  fill=none
+```
+
+**DO_NOT_SQUEEZE**
+
+```
+d="M12 42Q48 82 84 42"  fill=none
+d="M28 82Q38 72 48 82T68 82"  fill=none
+```
+
+**TIME_UP**
+
+```
+d="M12 48Q48 6 84 48Q48 90 12 48Z"  fill=#B9CFF7
+d="M48 38A10 10 0 0 1 48 58A10 10 0 0 1 48 38Z"  fill=#23295E
+```

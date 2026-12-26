@@ -908,8 +908,9 @@ record:
 live:
 > $(RUN) isabet run --source camera --show --audio speaker
 
+FLAVOR ?= classic
 install-phone:
-> adb install -r mobile/app/build/outputs/apk/debug/app-debug.apk
+> adb install -r mobile/app/build/outputs/apk/$(FLAVOR)/debug/app-$(FLAVOR)-debug.apk
 ```
 
 ### pre-commit

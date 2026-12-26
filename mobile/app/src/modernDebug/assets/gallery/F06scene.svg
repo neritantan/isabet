@@ -1,0 +1,7 @@
+<!-- Gallery only: the design's camera scene (an illustration), docs/android-ui.md. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 80 390 441">
+<rect width="390" height="620" fill="#D5DEE8"></rect>
+<rect x="-10" y="-10" width="112" height="330" fill="#EAF1F7"></rect>
+<path d="M46 -10V320M-10 150H102" stroke="#C3CFDB" stroke-width="7"></path>
+<rect x="318" y="-10" width="90" height="640" fill="#C9D4E0"></rect>
+</svg>

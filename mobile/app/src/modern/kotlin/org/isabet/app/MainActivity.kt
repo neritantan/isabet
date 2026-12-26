@@ -1,0 +1,174 @@
+package org.isabet.app
+
+import android.graphics.PointF
+import android.os.SystemClock
+import android.view.View
+import android.widget.FrameLayout
+import androidx.camera.core.Preview
+import androidx.camera.view.PreviewView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlinx.serialization.json.jsonPrimitive
+import org.isabet.app.ui.FrameGeometry
+import org.isabet.app.ui.GuidanceScreen
+import org.isabet.app.ui.OpeningView
+import org.isabet.app.ui.ResultView
+import org.isabet.app.ui.UiTexts
+import org.isabet.core.Box
+import org.isabet.core.GuidanceState
+import org.isabet.core.SessionResult
+import org.isabet.core.UploadStatus
+import org.isabet.core.ui.FrameFacts
+import org.isabet.core.ui.ResultText
+import org.isabet.core.ui.Screen
+import org.isabet.core.ui.ScreenBuilder
+import org.isabet.core.ui.ScreenModel
+import kotlin.math.hypot
+
+/**
+ * "İsabet" (flavor modern, org.isabet.app.modern): the new screen
+ * (docs/android-ui.md). Opening, then preparation, placement, aiming with the
+ * DAMLA button, the countdown, time up and the result. Every frame's
+ * [ScreenModel] comes from the state machine's own output ([ScreenBuilder]);
+ * the screen is redrawn at most [UI_PERIOD_MS] apart, at once when what it
+ * says changes. Nothing technical on screen: that is the classic app.
+ */
+class MainActivity : GuidanceActivity() {
+    private lateinit var preview: PreviewView
+    private lateinit var screen: GuidanceScreen
+    private lateinit var resultView: ResultView
+    private lateinit var opening: OpeningView
+    private lateinit var texts: UiTexts
+
+    /** Replaced at each start; read by the session thread. */
+    @Volatile private var builder = ScreenBuilder()
+    private var lastPostedNs = 0L
+    private var lastPosted: ScreenModel? = null
+
+    /** The last tip or bottle bottom the tip models saw (session px) and when: keeps the crop on it. */
+    @Volatile private var lastTipTop: Pair<Float, Long>? = null
+
+    private var result: SessionResult? = null
+    private var cloud: UploadStatus? = null
+    private var resultShown = false
+
+    override val previewSurface: Preview.SurfaceProvider get() = preview.surfaceProvider
+    override val autoStartSession: Boolean get() = false
+
+    override fun createUi(): View {
+        texts = UiTexts(this, rules.getValue("language").jsonPrimitive.content, alerts)
+        preview = PreviewView(this).apply {
+            // a TextureView: the only preview that the rounded, moved crop can clip
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+        screen = GuidanceScreen(this, preview, texts) { pressDrop() }
+        resultView = ResultView(this, texts) { begin() }.apply { visibility = View.GONE }
+        opening = OpeningView(this, texts) { begin() }
+        val root = FrameLayout(this).also {
+            it.addView(screen)
+            it.addView(resultView)
+            it.addView(opening)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            screen.setInsets(b.top, b.bottom, b.left, b.right)
+            resultView.setInsets(b.top, b.bottom, b.left, b.right)
+            opening.setInsets(b.top, b.bottom, b.left, b.right)
+            insets
+        }
+        return root
+    }
+
+    /** "Başla" and "Yeniden başla": a new session, from preparation. */
+    private fun begin() {
+        builder = ScreenBuilder()
+        lastPosted = null
+        result = null
+        cloud = null
+        resultShown = false
+        opening.visibility = View.GONE
+        resultView.visibility = View.GONE
+        screen.visibility = View.VISIBLE
+        startSession()
+    }
+
+    override fun onTipUi(safe: Box?, bottle: Box?, tNs: Long, w: Int, h: Int) {
+        val top = safe?.y1 ?: bottle?.y2 ?: return
+        lastTipTop = top.toFloat() to tNs
+    }
+
+    override fun onSessionFrame(f: FaceFrame, run: GuidanceRun, out: GuidanceRun.Out) {
+        val mc = run.machine
+        val t = out.m.tMs
+        val a = run.aim
+        val side = a?.side ?: mc.targetSide
+        val eye = when (side) { 'l' -> out.m.eyeL; 'r' -> out.m.eyeR; else -> null }
+        val facts = FrameFacts(
+            tMs = t, state = out.state, conditions = out.conditions, started = out.started?.id, voice = voiceAt(t),
+            face = out.m.face, calibration = mc.calibrationProgress(), eyeClosedMs = mc.eyeClosedElapsedMs(t),
+            closeEyeMs = mc.closeEyeMs, aim = a?.let { FrameFacts.Aim(it.side, it.dxMm, it.gapMm, it.cause) },
+            eyeAndScale = out.m.face && eye != null && mc.guidanceMmPerPx(out.m) != null,
+            aimSide = mc.targetSide, toleranceMm = mc.tipOverEyeToleranceMm,
+        )
+        val model = builder.update(facts)
+        val now = SystemClock.elapsedRealtimeNanos()
+        val prev = lastPosted
+        val changed = prev == null || prev.screen != model.screen || prev.look != model.look ||
+            prev.messageId != model.messageId || prev.secondsLeft != model.secondsLeft || prev.drops != model.drops ||
+            prev.icon != model.icon || out.state == GuidanceState.RESULT
+        if (!changed && now - lastPostedNs < UI_PERIOD_MS * 1_000_000) return
+        lastPosted = model
+        lastPostedNs = now
+        val g = geometry(f, eye, side, out.tip, now)
+        screen.post { if (!resultShown) screen.show(model, g) }
+    }
+
+    /** The ring's eye, its half width (eye corners) and the tip, in the session frame's px. */
+    private fun geometry(f: FaceFrame, eye: org.isabet.core.Point?, side: Char?, tip: Box?, now: Long): FrameGeometry {
+        val p = f.points
+        var half = 0f
+        if (p != null && side != null) {
+            val (i, j) = if (side == 'r') 33 to 133 else 362 to 263
+            if (p.size > 2 * maxOf(i, j) + 1) {
+                half = hypot((p[2 * i] - p[2 * j]) * f.width, (p[2 * i + 1] - p[2 * j + 1]) * f.height) / 2
+            }
+        }
+        val top = tip?.y1?.toFloat() ?: lastTipTop?.takeIf { now - it.second < CROP_TIP_KEEP_NS }?.first
+        return FrameGeometry(
+            f.width, f.height, mirror = true,
+            eye = eye?.let { PointF(it.x.toFloat(), it.y.toFloat()) }, eyeHalfW = half,
+            tipCentre = tip?.let { PointF(it.centre.x.toFloat(), it.centre.y.toFloat()) }, tipTop = top,
+        )
+    }
+
+    override fun onSessionResult(res: SessionResult, run: GuidanceRun) {
+        // "Süre doldu" stays while its clip plays, then the result
+        val wait = player.durationsMs["TIME_UP"] ?: 0L
+        screen.post {
+            result = res
+            screen.postDelayed({ showResult() }, wait + 300)
+        }
+    }
+
+    private fun showResult() {
+        val r = result ?: return
+        resultShown = true
+        resultView.show(r, ResultText.cloud(cloud))
+        screen.visibility = View.GONE
+        resultView.visibility = View.VISIBLE
+    }
+
+    override fun onUpload(status: UploadStatus) {
+        cloud = status
+        if (resultShown) resultView.showCloud(ResultText.cloud(status))
+    }
+
+    companion object {
+        /** The screen is redrawn at most this often when nothing it says changes (dial ~10 Hz). */
+        const val UI_PERIOD_MS = 100L
+
+        /** The crop follows the last bottle tip this long after it is gone. */
+        const val CROP_TIP_KEEP_NS = 1_000_000_000L
+    }
+}

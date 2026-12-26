@@ -296,7 +296,12 @@ class MainActivity : ComponentActivity() {
             return
         }
         val opts = TipPipeline.Options(
-            sise384 = intent.getStringExtra("sise") == "384",
+            // the 640 x 384 sise by default when the APK has it; --es sise 640: the frozen one
+            sise384 = when (intent.getStringExtra("sise")) {
+                "640" -> false
+                "384" -> true
+                else -> TipPipeline.Options().sise384 && TipPipeline.sise384Sha(this) != null
+            },
             siseThreads = intent.getIntExtra("sise_threads", TipPipeline.Options().siseThreads),
             ucThreads = intent.getIntExtra("uc_threads", 2),
             bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE,
@@ -330,7 +335,7 @@ class MainActivity : ComponentActivity() {
             }, opts)
             Log.i(TAG, "tip models loaded $opts spec=${tips!!.spec}")
             Log.i(TAG, "box age limit ${tips!!.maxBoxAgeMs} ms (app setting; FROZEN max_box_age_ms ${tips!!.spec.maxBoxAgeMs})")
-            Log.i(TAG, "sise model " + if (opts.sise384) "640x384 (switch)" else "640x640 (frozen)")
+            Log.i(TAG, "sise model " + if (opts.sise384) "640x384 (default; --es sise 640 for the frozen one)" else "640x640 (frozen)")
         } catch (e: Exception) {
             tips = null
             tipProblem = "tip models failed: ${e.message}"

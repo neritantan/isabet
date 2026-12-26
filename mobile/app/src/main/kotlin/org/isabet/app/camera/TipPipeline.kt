@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.PerformanceHintManager
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -60,9 +61,13 @@ class TipPipeline(
     data class Options(
         /**
          * The 640 x 384 sise (same weights, grey bands cut; portrait 9:16 frames
-         * only) instead of the frozen 640 x 640 one: `--es sise 384`.
+         * only) instead of the frozen 640 x 640 one. Default since 2026-12-26
+         * (after the final test): on the phone, with the camera, sise 68-75 vs
+         * 100-112 ms, box age 117 vs 150-167 ms, no missed bottle or wrong place
+         * in either, and no worse with the bottle close and tilted
+         * (docs/notes/android-real-tip.md). `--es sise 640`: the frozen one.
          */
-        val sise384: Boolean = false,
+        val sise384: Boolean = true,
         /** 4: sise alone 116 -> 64 ms, under full load ~165 -> ~137 ms (phone, 2026-12-26). */
         val siseThreads: Int = 4,
         val ucThreads: Int = 2,
@@ -146,7 +151,14 @@ class TipPipeline(
         }
     }
 
+    private var aspectWarned = false
+
     private fun runSise(f: CameraFrame) {
+        if (!aspectWarned && siseChain.siseW != siseChain.siseH && f.width * 16 != f.height * 9) {
+            // the 640 x 384 sise was checked on portrait 9:16 frames only; elsewhere the bottle is smaller
+            Log.w("IsabetTip", "sise ${siseChain.siseW}x${siseChain.siseH} on a ${f.width}x${f.height} frame (not portrait 9:16)")
+            aspectWarned = true
+        }
         val s = SystemClock.elapsedRealtimeNanos()
         val bottle = siseChain.bottle(RgbaImage(f.buffer, f.width, f.height))
         holder.onSise(f.tNs / 1_000_000, bottle)

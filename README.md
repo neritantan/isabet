@@ -139,13 +139,15 @@ This repository has no licence of its own yet. Third-party parts keep their own 
 
 | Part | Used for | Licence |
 | --- | --- | --- |
-| [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) | Training the bottle and tip detectors | [AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE), or a paid enterprise licence |
+| [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) | Base model (YOLO26n) and training of the bottle and tip detectors | [AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE), or a paid enterprise licence |
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its [Face Landmarker model](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) | Face tracking | [Apache-2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) |
 | [MindSpore Lite](https://github.com/mindspore-ai/mindspore-lite) | Running models on the phone (PR #56) | Apache-2.0 |
 | [CoTracker3](https://github.com/facebookresearch/co-tracker) (Meta) | Carrying hand-clicked tip labels across training frames | Mostly [CC BY-NC 4.0](https://github.com/facebookresearch/co-tracker/blob/main/LICENSE.md), non-commercial |
 | Turkish sounds in `shared/audio/tr/` | Voice alerts | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial |
-| [Eyedrop Bottle Project](https://universe.roboflow.com/eyedrop-identification-android-app-nz8zn/eyedrop-bottle-project), Roboflow Universe | Training the first bottle model | CC BY 4.0 in our training records; not yet confirmed at the source |
-| [Drip Infusion V2](https://universe.roboflow.com/andika-rizaldy/drip-infusion-v2) by Andika Rizaldy, Roboflow Universe | Training the first tip model | CC BY 4.0 in our training records; not yet confirmed at the source |
+| [Eyedrop Bottle Project](https://universe.roboflow.com/eyedrop-identification-android-app-nz8zn/eyedrop-bottle-project) by Eyedrop Identification Android App, Roboflow Universe | Training the bottle detector | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Drip Infusion V2](https://universe.roboflow.com/andika-rizaldy/drip-infusion-v2) by Andika Rizaldy, Roboflow Universe | Training the tip detector. **Changed by us:** we made the tip labels | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+Both detectors start from YOLO26n and were fine-tuned on our own videos.
 
 The Turkish sounds were made with Piper TTS from the voice `tr_TR-dfki-medium`, trained on
 DFKI OT Data, Copyright 2009 DFKI GmbH. Details: [`shared/audio/README.md`](shared/audio/README.md).

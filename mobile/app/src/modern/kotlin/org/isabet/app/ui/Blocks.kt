@@ -23,7 +23,7 @@ import kotlin.math.sin
 /** A centred one-paragraph text, capped font scale. */
 internal fun centred(t: String, p: TextPaint, w: Int): StaticLayout =
     StaticLayout.Builder.obtain(t, 0, t.length, p, w.coerceAtLeast(1)).setAlignment(Layout.Alignment.ALIGN_CENTER)
-        .setLineSpacing(0f, 1.15f).setIncludePad(false).build()
+        .setLineSpacing(Theme.lineAdd(p, 1.2f), 1f).setIncludePad(false).build()
 
 /**
  * The bottom block when it is not a button: a white panel (radius 48 dp) with
@@ -268,7 +268,8 @@ class CountdownView(ctx: Context) : View(ctx) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun show(secondsLeft: Int, arcsLeft: Int, done: Boolean, word: String) {
+    fun show(secondsLeft: Int, arcsLeft: Int, done: Boolean, word: String, background: Int) {
+        setBackgroundColor(background) // no camera picture under the countdown (the camera runs on)
         if (secondsLeft == this.secondsLeft && arcsLeft == this.arcsLeft && done == this.done && word == this.word) return
         this.secondsLeft = secondsLeft
         this.arcsLeft = arcsLeft

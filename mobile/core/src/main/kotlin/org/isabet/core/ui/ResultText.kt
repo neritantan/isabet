@@ -12,7 +12,7 @@ data class Segment(val text: String, val highlight: Boolean = false)
  * order of the words is the language's own. Filled values are highlighted.
  */
 object Template {
-    private val PLACEHOLDER = Regex("\\{(\\w+)}")
+    private val PLACEHOLDER = Regex("\\{(\\w+)\\}") // "}" escaped: Android's ICU regex needs it
 
     fun fill(template: String, values: Map<String, String>): List<Segment> {
         val out = ArrayList<Segment>()

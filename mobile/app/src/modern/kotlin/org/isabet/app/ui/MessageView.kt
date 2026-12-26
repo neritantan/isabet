@@ -47,7 +47,7 @@ class MessageView(ctx: Context) : View(ctx) {
 
     private fun layout(t: String, p: TextPaint, w: Int, spacing: Float): StaticLayout =
         StaticLayout.Builder.obtain(t, 0, t.length, p, w).setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setLineSpacing(0f, spacing).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED).build()
+            .setLineSpacing(Theme.lineAdd(p, spacing), 1f).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED).build()
 
     private fun relayout() {
         val w = width - paddingLeft - paddingRight

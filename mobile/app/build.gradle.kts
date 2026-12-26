@@ -62,6 +62,7 @@ android {
     sourceSets.maybeCreate("modernDevice").apply {
         kotlin.srcDir("src/modernDebug/kotlin")
         manifest.srcFile("src/modernDebug/AndroidManifest.xml")
+        assets.srcDir("src/modernDebug/assets")
     }
 
     // ONNX Runtime (debug only: the bench's stand-in crop model) ships for 4 ABIs,

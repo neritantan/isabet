@@ -49,8 +49,8 @@ class ResultView(ctx: Context, private val texts: UiTexts, onRestart: () -> Unit
         setTextColor(Theme.NAVY)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
         typeface = Theme.text(context, weight)
-        setLineSpacing(0f, lh)
         includeFontPadding = false
+        setLineHeight((sp * lh * resources.displayMetrics.scaledDensity).toInt())
     }
 
     init {
@@ -133,7 +133,9 @@ class ResultView(ctx: Context, private val texts: UiTexts, onRestart: () -> Unit
         }
         question.text = texts.s(R.string.result_question)
         answer.text = texts.answer(a)
-        answer.setTextSize(TypedValue.COMPLEX_UNIT_SP, when (a) { ResultText.Answer.YES -> 72f; ResultText.Answer.NO -> 60f; else -> 43f })
+        val asp = when (a) { ResultText.Answer.YES -> 72f; ResultText.Answer.NO -> 60f; else -> 43f }
+        answer.setTextSize(TypedValue.COMPLEX_UNIT_SP, asp)
+        answer.setLineHeight((asp * 1.05f * resources.displayMetrics.scaledDensity).toInt())
         answerIcon.drawing = when (a) { ResultText.Answer.YES -> Drawings.ANSWER_YES; ResultText.Answer.NO -> Drawings.ANSWER_NO; else -> Drawings.ANSWER_UNSURE }
         lines.removeAllViews()
         for (line in ResultText.answerLines(a, judged)) {
@@ -226,7 +228,7 @@ class OpeningView(ctx: Context, texts: UiTexts, onStart: () -> Unit) : LinearLay
             setTextColor(Theme.NAVY)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, Theme.sp(ctx, sp))
             typeface = Theme.text(ctx, w)
-            setLineSpacing(0f, lh)
+            setLineHeight((Theme.sp(ctx, sp) * lh).toInt())
             gravity = Gravity.CENTER
             includeFontPadding = false
         }

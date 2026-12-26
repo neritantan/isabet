@@ -48,6 +48,12 @@ object Theme {
         }
     }
 
+    /**
+     * StaticLayout spacing for a line height of [lh] x the text size (CSS
+     * line-height): the font's own line box is replaced, not multiplied.
+     */
+    fun lineAdd(p: Paint, lh: Float): Float = p.textSize * lh - (p.fontMetrics.descent - p.fontMetrics.ascent)
+
     fun dp(ctx: Context, v: Float): Float = v * ctx.resources.displayMetrics.density
 
     /** [sp] in px with the system font scale, capped at [max] (null: not capped). */

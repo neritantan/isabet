@@ -25,7 +25,10 @@ import kotlin.concurrent.thread
  * back to back. The reference folder (camera frames, so never in the repo) is
  * pushed to the app's files folder first:
  *
- *   adb push $ISABET_DATA/models/real_v2/android_ref /sdcard/Android/data/org.isabet.app/files/
+ *   adb push $ISABET_DATA/models/real_v2/android_ref /data/local/tmp/
+ *   adb shell chmod -R a+rX /data/local/tmp/android_ref
+ *   adb shell run-as org.isabet.app cp -r /data/local/tmp/android_ref files/
+ *   adb shell rm -rf /data/local/tmp/android_ref
  *   adb shell am start -n org.isabet.app/.TipRefActivity [--ei threads 2] [--es ms_bind none] [--ei runs 50]
  *
  * Results: logcat tag IsabetTipRef and files/tipref.txt.
@@ -72,8 +75,12 @@ class TipRefActivity : Activity() {
     }
 
     private fun run(threads: Int, bind: MsModel.Bind, runs: Int) {
-        val dir = File(getExternalFilesDir(null), "android_ref")
-        check(dir.resolve("cases.json").isFile) { "push android_ref to $dir first" }
+        // The app's external files folder, or its internal one: a folder adb pushed
+        // there belongs to the shell user and the app may not read it, so the usual
+        // way is /data/local/tmp + run-as cp into files/ (see the class comment).
+        val dir = listOf(File(getExternalFilesDir(null), "android_ref"), File(filesDir, "android_ref"))
+            .firstOrNull { it.resolve("cases.json").canRead() }
+            ?: error("copy android_ref to ${File(filesDir, "android_ref")} first")
         val r = RefCases(dir)
         val frozen = TipPipeline.frozen(this) ?: error("app built without the tip models")
         val spec = TipSpec.from(frozen)

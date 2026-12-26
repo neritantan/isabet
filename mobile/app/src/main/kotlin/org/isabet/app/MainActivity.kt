@@ -280,6 +280,13 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             tipProblem = "tip models failed: ${e.message}"
             Log.e(TAG, "tip models failed", e)
+        } catch (e: LinkageError) {
+            // A native library that does not load (UnsatisfiedLinkError) is an
+            // Error, not an Exception: show it instead of closing the app.
+            // A JNI abort inside MindSpore (SIGABRT) cannot be caught here.
+            tips = null
+            tipProblem = "tip models failed: ${e.javaClass.simpleName}: ${e.message}"
+            Log.e(TAG, "tip models failed", e)
         }
     }
 

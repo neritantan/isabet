@@ -255,7 +255,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val opts = TipPipeline.Options(
-            siseThreads = intent.getIntExtra("sise_threads", 2),
+            siseThreads = intent.getIntExtra("sise_threads", TipPipeline.Options().siseThreads),
             ucThreads = intent.getIntExtra("uc_threads", 2),
             bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE,
             fp16 = intent.getBooleanExtra("ms_fp16", false),

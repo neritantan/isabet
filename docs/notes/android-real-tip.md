@@ -171,6 +171,41 @@ stop() is already on the main thread, and only the camera and the sound stop
 there. The workers finish their current frame and free their models on a
 background thread. Both times are logged (`IsabetRun` "onDestroy").
 
+## Phone speed (2026-12-26, device build)
+
+The test phone is a Xiaomi 2506BPN68G (MT6991: four cores at 2.4 GHz, three
+at 3.3 GHz and one at 3.73 GHz, 4 KB pages, Android 17). All values are
+medians in ms. "Alone" means TipRefActivity with no camera; "load" means
+the app with the camera at 60 fps, MediaPipe at about 30 Hz and the bottle
+held in the drop pose, measured over 40 s.
+
+| setup | sise alone | sise load | uc load | uc runs/s | tips passed |
+|---|---|---|---|---|---|
+| FP32, 2 threads (old default) | 116 | 132-168 | 48-57 | 1-4 | 0 |
+| FP32, 4 threads (new default) | 64 | 135-138 | 68-70 | 3-4 | 0 |
+| FP32, 4 threads, big cores | 62 | 130-148 | 80-93 | 1-3 | 0 |
+| + MediaPipe on GPU | | 157 | 101 | 2 | 0 |
+| + camera at 30 fps | | 132 | 85 | 5 | 0 |
+| FP16, 4 threads (experiment) | 41 | 109 | 45 | 12 | 84 in 40 s |
+
+- Image prep is now 3-5 ms (it was 17-20 ms); `compile -m speed` changes nothing.
+- Under load every model runs about twice as slow as alone, even with
+  MediaPipe on the GPU. The cores are shared with MediaPipe, uc and the
+  camera, and a pool thread that gets interrupted makes the others wait.
+- Why no tip gets through: a box arrives prep + sise ≈ 140 ms after its
+  frame, and the 170 ms rule leaves uc about 30 ms per sise result. The
+  filter needs 3 tips over 100 ms with gaps ≤ 70 ms, so it never passes. A
+  steady tip needs prep + sise plus the sise period to stay under 170 ms,
+  i.e. about 70 ms at 10 Hz.
+- FP16 against the references (steps 7 and 8, worst case vs. limit):
+  - sise score 0.0021 / 0.01
+  - uc score 0.0018 / 0.01
+  - tip 0.13 px / 0.5
+  - step 8 tip 0.84 px / 1.0 (FP32: 0.0004)
+  - step 8 score 0.0066 / 0.05
+
+  FP16 is not the default.
+
 ## Still open (phone)
 
 - Steps 7 and 8, speed of sise / uc / MediaPipe together, delivered fps,

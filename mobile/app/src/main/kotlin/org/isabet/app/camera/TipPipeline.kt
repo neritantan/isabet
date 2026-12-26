@@ -55,7 +55,8 @@ class TipPipeline(
     opts: Options = Options(),
 ) {
     data class Options(
-        val siseThreads: Int = 2,
+        /** 4: sise alone 116 -> 64 ms, under full load ~165 -> ~137 ms (phone, 2026-12-26). */
+        val siseThreads: Int = 4,
         val ucThreads: Int = 2,
         val bind: MsModel.Bind = MsModel.Bind.NONE,
         val hint: Boolean = true,

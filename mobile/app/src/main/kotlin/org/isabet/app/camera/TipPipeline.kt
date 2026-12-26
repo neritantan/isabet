@@ -14,6 +14,7 @@ import org.isabet.core.tip.BoxHolder
 import org.isabet.core.tip.BoxState
 import org.isabet.core.tip.RateGate
 import org.isabet.core.tip.RgbaImage
+import org.isabet.core.tip.SiseInput
 import org.isabet.core.tip.Tip
 import org.isabet.core.tip.TipChain
 import org.isabet.core.tip.TipSpec
@@ -52,11 +53,11 @@ interface TipListener {
  * ([BoxHolder]). Everything uses capture timestamps, never arrival times.
  */
 class TipPipeline(
-    context: Context,
+    private val context: Context,
     /** FROZEN.json as shipped with the models (thresholds and sha256). */
-    frozen: JsonObject,
+    private val frozen: JsonObject,
     private val listener: TipListener,
-    opts: Options = Options(),
+    private val opts: Options = Options(),
 ) {
     data class Options(
         /**
@@ -151,19 +152,25 @@ class TipPipeline(
         }
     }
 
-    private var aspectWarned = false
-
     private fun runSise(f: CameraFrame) {
-        if (!aspectWarned && siseChain.siseW != siseChain.siseH && f.width * 16 != f.height * 9) {
-            // the 640 x 384 sise was checked on portrait 9:16 frames only; elsewhere the bottle is smaller
-            Log.w("IsabetTip", "sise ${siseChain.siseW}x${siseChain.siseH} on a ${f.width}x${f.height} frame (not portrait 9:16)")
-            aspectWarned = true
-        }
+        if (!SiseInput.fits(siseChain.siseW, siseChain.siseH, f.width, f.height)) useFrozenSise(f)
         val s = SystemClock.elapsedRealtimeNanos()
         val bottle = siseChain.bottle(RgbaImage(f.buffer, f.width, f.height))
         holder.onSise(f.tNs / 1_000_000, bottle)
         siseRunningMs = null
         listener.onSise(SiseRun(f.tNs, bottle, siseChain.prepMs, siseChain.runMs, s, SystemClock.elapsedRealtimeNanos()))
+    }
+
+    /**
+     * On the sise thread, once: the frame is not portrait 9:16, so the
+     * 640 x 384 sise is swapped for the frozen 640 x 640 one ([SiseInput]).
+     */
+    private fun useFrozenSise(f: CameraFrame) {
+        Log.w("IsabetTip", "${f.width}x${f.height} frame is not portrait 9:16: sise 640x384 -> 640x640 (frozen)")
+        val m = loadSise(context, false, frozen, opts.siseThreads, opts.bind, opts.siseFp16, opts.siseDevice, opts.siseCores)
+        siseModel?.close()
+        siseModel = m
+        siseChain = TipChain(spec, m, null, siseW = m.inputShape[3], siseH = m.inputShape[2])
     }
 
     private fun runUc(f: CameraFrame) {

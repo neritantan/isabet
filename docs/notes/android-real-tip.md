@@ -372,8 +372,9 @@ references. On the PC it was slightly worse on some close, tilted bottles
   35 ms younger), no worse in the close, tilted pose here. One person, one
   session: the PC's close, tilted failures (the box on the bottle's body
   only) did not show, which does not mean they cannot. `--es sise 640`
-  goes back to the frozen one. A frame that is not portrait 9:16 logs a
-  warning (IsabetTip).
+  goes back to the frozen one. On a frame that is not portrait 9:16 the app
+  swaps in the frozen 640 x 640 sise on the first frame and logs it
+  (IsabetTip; `SiseInput`).
 
 ## Still open (phone)
 

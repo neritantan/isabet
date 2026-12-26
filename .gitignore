@@ -8,6 +8,8 @@
 *.png
 !docs/img/**
 !mobile/app/src/main/res/**
+# clicked labels of recordings (tools/tip_eval.py)
+*.clicks.json
 # model files live in the data folder or in OBS
 *.task
 *.ms

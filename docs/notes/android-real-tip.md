@@ -51,6 +51,30 @@ MediaPipe period (33 ms) apart, else no tip -> :core guidance as before
   The app checks the sha256 again when it loads them.
 - Debug APK: 170 MB (was 133.5 MB): +7 MB runtime, +19.5 MB models.
 
+## MindSpore JNI bug and the "device" build
+
+MindSpore Lite 2.11.0's JNI layer (`model.cpp`, `CheckAndConvertSharedPtrToPtr`)
+reads the Java field `boolean Model.isModelSharePtr` with `GetIntField`. In a
+debuggable app ART runs CheckJNI, which aborts the process on that (SIGABRT in
+`Model.getInputs`, so the app closes as soon as the tip models load). The bug
+is still on MindSpore Lite master, so a newer release does not help. Without
+CheckJNI the call reads the field's 4 bytes; the low byte is the boolean, so
+the value is right on arm64 (little-endian).
+
+So every phone test and the demo use the `device` build type
+(`./gradlew :app:assembleDevice`, `app/build/outputs/apk/device/app-device.apk`):
+the debug build's code, test screens and key, but not debuggable, hence no
+CheckJNI. It is also closer to the shipped app's speed. Without debuggable,
+`adb shell run-as` does not work: copy `android_ref` in with a debug build
+installed first, or keep the copy already in the app's files folder.
+
+The proper fix, a small JNI bridge of our own over MindSpore's C++ API
+(no `libmindspore-lite-jni.so`), is not done yet.
+
+The MindSpore libraries are 4 KB-aligned (`LOAD` align `0x1000`). That is
+fine on 4 KB-page phones such as the test phone; a 16 KB-page phone or
+Google Play would need a 16 KB-aligned build (`-Wl,-z,max-page-size=16384`).
+
 ## Reference tests (ANDROID.md section 9)
 
 Steps 1 to 6 are JVM tests (`TipRefTest`). They read `android_ref/` from the

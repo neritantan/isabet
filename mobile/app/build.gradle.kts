@@ -20,6 +20,26 @@ android {
         versionName = "0.1.0"
     }
 
+    // "device": the build for every phone test and the demo. The debug build's
+    // code, test screens and signing key, but not debuggable: ART then runs
+    // without CheckJNI, which aborts on a MindSpore Lite 2.11.0 JNI bug
+    // (GetIntField on the boolean Model.isModelSharePtr, still on master; the
+    // low byte read is the boolean, right on arm64). Also closer to the shipped
+    // app's speed. docs/notes/android-real-tip.md, "MindSpore JNI bug".
+    buildTypes {
+        create("device") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isJniDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
+        }
+    }
+    sourceSets.getByName("device") {
+        kotlin.srcDir("src/debug/kotlin")
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+    }
+
     // ONNX Runtime (debug only: the bench's stand-in crop model) ships for 4 ABIs,
     // ~115 MB more; it is kept for arm64-v8a only, the phones the bench runs on.
     // MediaPipe keeps every ABI.
@@ -164,4 +184,5 @@ dependencies {
     // Stand-in runner for the small per-frame model (bench, docs/plan.md T5).
     // Only the bench's stand-in crop model (OnnxCropModel, debug source set) uses it.
     debugImplementation(libs.onnxruntime.android)
+    "deviceImplementation"(libs.onnxruntime.android)
 }

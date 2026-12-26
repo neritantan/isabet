@@ -1,0 +1,151 @@
+# Isabet
+
+**Isabet watches you put in eye drops through a phone's front camera and guides you by voice.**
+
+Putting in eye drops alone is awkward: your head is tilted back, you cannot see the bottle
+tip, and you cannot tell whether it is above your eye. Isabet is for people who use eye drops
+without a helper, including older users. It speaks one short instruction at a time (in
+Turkish), such as "Tilt your head back a little more" or "The bottle tip is not right above
+your eye". Camera frames are processed on the device.
+
+> Isabet is a competition prototype. It is **not a medical device**, makes no health claims,
+> and does not replace advice from a doctor or pharmacist.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Front camera] --> B[Face tracking<br/>eyes, head angle, distance]
+    A --> C[Find the bottle] --> D[Find its tip<br/>in a crop around the bottle]
+    B --> E[Guidance<br/>step-by-step rules]
+    D --> E --> F[Voice alerts]
+```
+
+1. **Camera:** the phone's front camera, on a stand facing the user.
+2. **Face tracking:** MediaPipe Face Landmarker finds the eyes. From them we compute head
+   tilt, distance to the camera and whether the eye is closed.
+3. **Bottle:** a small detector finds the eye drop bottle in the whole frame, about 10 times a second.
+4. **Tip:** a second detector looks only at a crop around the bottle and finds the tip.
+5. **Guidance and voice:** a state machine goes through calibration, setup, aiming, drop and
+   eye closed, and plays the matching recorded alert. A tip too close to the eye interrupts other alerts.
+
+The PC and Android versions read the same rules, alert texts and sounds from `shared/`, and
+both are tested against the same scenarios.
+
+### What works today
+
+| Part | Status |
+| --- | --- |
+| Face tracking, measurements, guidance and voice, on PC and Android | On `main` |
+| Results API on Huawei Cloud | On `main`, deployed. The app does not use it yet |
+| Real bottle and tip detection on the phone | In [PR #56](https://github.com/neritantan/isabet/pull/56), not merged yet |
+| Real bottle and tip detection on the PC | In [PR #58](https://github.com/neritantan/isabet/pull/58), not merged yet |
+| Detecting the drop itself | Not available: the user presses a button |
+
+Until those PRs are merged, `main` can only find a tip marked with a green ring. The ring is a
+development tool, not part of the product.
+
+## Huawei technologies
+
+- **MindSpore Lite 2.11.0, on the phone.** *Applies once PR #56 is merged.* It runs the bottle
+  and tip detectors on the phone's CPU, from models converted to MindSpore Lite's `.ms` format.
+- **Huawei Cloud Flexus L.** One small server hosts our HTTPS results API
+  ([`cloud/api`](cloud/api)).
+- **Huawei Cloud OBS.** A private bucket where the API stores session results and from which it
+  can offer model updates through short-lived links.
+
+The API accepts only a session summary (counts, times, flags) and a random device ID, never
+images or video. The app has no API client yet, so **it currently sends nothing to the cloud**.
+
+## Test result
+
+We ran the bottle and tip detectors on `test_02`, a recorded video kept aside as the final
+test, with 183 labelled frames of 1080x1920 pixels.
+
+| Measure | Result |
+| --- | --- |
+| Tip found in the right place | **160 / 183 (87.4%)** |
+| Tip shown in a wrong place | 6 / 183 |
+| Median error, the 160 correct frames | 2.3 px |
+| Median error, all 166 frames where a tip was shown | 2.4 px |
+
+**Read this with care:** one person, one bottle, one phone model; without the wrong-tip filter
+that was added later. It measures finding the tip in the image, not whether a drop lands in the eye.
+
+## Limits and next steps
+
+**Limits**
+
+- The test is small (see above). Other people, bottles, phones and lighting are not tested.
+- Accuracy and speed of the real detectors on the phone itself are not measured yet.
+- The tip can be missed when it points straight at the camera, and the bottle when it is very close.
+- Face tracking can be lost for a moment when the head is tilted far back.
+- Tip-to-eye distance is estimated from a flat image, so depth is not measured.
+- The Android build uses a 10-second demo timer for keeping the eye closed; the standard rules use 120 seconds.
+
+**Next steps**
+
+1. Merge the real detectors and measure them on the phone, with the wrong-tip filter.
+2. Test with more people, bottles and phones.
+3. Detect the drop automatically instead of using a button.
+4. Add the API client to the app.
+5. Replace the synthetic voice with human recordings.
+
+## Repository layout
+
+| Folder | Contents |
+| --- | --- |
+| [`app/`](app) | PC version and evaluation code (Python) |
+| [`mobile/`](mobile) | Android version (Kotlin): `core` is the guidance logic, `app` the camera and screens |
+| [`cloud/`](cloud) | Results API (`api`) and server setup (`deploy`) |
+| [`shared/`](shared) | Rules, alert texts, sounds, data formats and test scenarios used by all parts |
+| [`tools/`](tools) | Reports and helper scripts |
+| [`docs/`](docs) | [Plan](docs/plan.md), [demo checklist](docs/demo.md), [cloud guide](docs/cloud.md), notes |
+
+Recordings and trained models are not in this repository.
+
+## Quick setup
+
+**PC** (developed on Ubuntu 24.04; needs [uv](https://docs.astral.sh/uv/), `make`, `curl`, `ffmpeg` and `libportaudio2`)
+
+```bash
+export ISABET_DATA="$HOME/isabet-data"   # models and outputs go here
+make setup                               # packages and the face model
+make check                               # all checks and tests, no camera needed
+make run-file VIDEO=/path/to/video.mp4   # face tracking and guidance on a video, no tip model
+```
+
+**Android** (needs JDK 21, the Android SDK and a phone with Android 9 or later; run `make setup` first)
+
+```bash
+make android         # tests and debug APK
+make install-phone   # installs it over USB
+```
+
+After PR #56, the build also needs the bottle and tip model files, which are not public.
+Without them the app runs but cannot find the tip.
+
+**Cloud** (tests run locally, no cloud account needed)
+
+```bash
+uv run --project cloud/api --locked pytest cloud/api/tests
+```
+
+To deploy on a Flexus L server with an OBS bucket, follow [docs/cloud.md](docs/cloud.md).
+
+## Licences and credits
+
+This repository has no licence of its own yet. Third-party parts keep their own terms:
+
+| Part | Used for | Licence |
+| --- | --- | --- |
+| [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) | Training the bottle and tip detectors | [AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE), or a paid enterprise licence |
+| [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its [Face Landmarker model](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) | Face tracking | [Apache-2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) |
+| [MindSpore Lite](https://github.com/mindspore-ai/mindspore-lite) | Running models on the phone (PR #56) | Apache-2.0 |
+| [CoTracker3](https://github.com/facebookresearch/co-tracker) (Meta) | Carrying hand-clicked tip labels across training frames | Mostly [CC BY-NC 4.0](https://github.com/facebookresearch/co-tracker/blob/main/LICENSE.md), non-commercial |
+| Turkish sounds in `shared/audio/tr/` | Voice alerts | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial |
+| [Eyedrop Bottle Project](https://universe.roboflow.com/eyedrop-identification-android-app-nz8zn/eyedrop-bottle-project), Roboflow Universe | Training the first bottle model | CC BY 4.0 in our training records; not yet confirmed at the source |
+| [Drip Infusion V2](https://universe.roboflow.com/andika-rizaldy/drip-infusion-v2) by Andika Rizaldy, Roboflow Universe | Training the first tip model | CC BY 4.0 in our training records; not yet confirmed at the source |
+
+The Turkish sounds were made with Piper TTS from the voice `tr_TR-dfki-medium`, trained on
+DFKI OT Data, Copyright 2009 DFKI GmbH. Details: [`shared/audio/README.md`](shared/audio/README.md).

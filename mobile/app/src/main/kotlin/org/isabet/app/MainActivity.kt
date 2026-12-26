@@ -40,6 +40,8 @@ import org.isabet.core.Box
 import org.isabet.core.tip.TipFilter
 import org.isabet.core.tip.TipFilterSettings
 import org.isabet.core.tip.TipTrack
+import org.isabet.core.tip.BoxState
+import org.isabet.core.tip.FacePairQueue
 import org.isabet.core.GuidanceState
 import org.isabet.core.SessionResult
 import org.isabet.core.SharedFiles
@@ -85,9 +87,12 @@ class MainActivity : ComponentActivity() {
     @Volatile private var run: GuidanceRun? = null
     private var lastState: GuidanceState? = null
     private var speaking: Pair<String, Long>? = null // alert id, ends at t_ms
-    private val sessionExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val queued = java.util.concurrent.atomic.AtomicInteger()
-    @Volatile private var sessionSkipped = 0L
+    /** The session thread: pairing queue, state machine, alerts; never blocks. */
+    private val sessionExecutor: java.util.concurrent.ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+    /** Face frames waiting for their uc result (session thread only). */
+    private val pairQueue = FacePairQueue<FaceFrame>(PAIR_MAX_WAIT_NS)
+    /** The time a drain is scheduled for (session thread only). */
+    private var drainAtNs = Long.MIN_VALUE
     private var source: FrameSource? = null
     private var pipeline: FramePipeline? = null
     @Volatile private var cameraMode = "?"
@@ -96,7 +101,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var frameW = 720
     @Volatile private var frameH = 1280
     private val recent = ArrayDeque<Pair<Long, Double>>() // (result time ns, mp ms), last 1 s
-    private var tips: TipPipeline? = null
+    @Volatile private var tips: TipPipeline? = null
     private val tipTrack = TipTrack()
     private val tipFilterSettings: TipFilterSettings by lazy { filterSettings() }
     /** uc thread only. */
@@ -261,11 +266,11 @@ class MainActivity : ComponentActivity() {
             siseThreads = intent.getIntExtra("sise_threads", TipPipeline.Options().siseThreads),
             ucThreads = intent.getIntExtra("uc_threads", 2),
             bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE,
-            siseFp16 = intent.getBooleanExtra("sise_fp16", intent.getBooleanExtra("ms_fp16", false)),
-            ucFp16 = intent.getBooleanExtra("uc_fp16", intent.getBooleanExtra("ms_fp16", false)),
+            siseFp16 = intent.getBooleanExtra("sise_fp16", intent.getBooleanExtra("ms_fp16", true)),
+            ucFp16 = intent.getBooleanExtra("uc_fp16", intent.getBooleanExtra("ms_fp16", true)),
             siseDevice = device("sise_dev"),
             ucDevice = device("uc_dev"),
-            maxBoxAgeMs = if (intent.hasExtra("box_age_ms")) intent.getIntExtra("box_age_ms", 0).toLong() else null,
+            maxBoxAgeMs = if (intent.hasExtra("box_age_ms")) intent.getIntExtra("box_age_ms", 0).toLong() else TipPipeline.APP_MAX_BOX_AGE_MS,
         )
         val st = SESSION_STEP.toDouble()
         fun scaled(b: Box) = Box(b.x1 / st, b.y1 / st, b.x2 / st, b.y2 / st, b.score, b.cls)
@@ -273,11 +278,14 @@ class MainActivity : ComponentActivity() {
             tips = TipPipeline(this, frozen, object : TipListener {
                 override fun onSise(r: SiseRun) = stats.onSise(r)
 
+                override fun onBoxState(s: BoxState) = stats.onBoxState(s)
+
                 override fun onTip(r: TipRun) {
                     // The safety filter: a tip only once consistent for a short time.
                     val safe = tipFilter.offer(r.tNs, r.tip, r.bottle)
                     stats.onTip(r, safe != null, tipFilter.lastReason)
                     tipTrack.add(TipTrack.Entry(r.tNs, safe, r.bottle))
+                    post { pairQueue.onResult(r.tNs); drain() } // after the add: a released face finds it
                     // the frame size the session sees (FaceFrame), as the landmarks
                     overlay.showTip(safe?.box?.let(::scaled), r.bottle?.let(::scaled), r.tNs,
                         frameW / SESSION_STEP, frameH / SESSION_STEP)
@@ -285,10 +293,9 @@ class MainActivity : ComponentActivity() {
                 }
             }, opts)
             Log.i(TAG, "tip models loaded $opts spec=${tips!!.spec}")
-            if (tips!!.maxBoxAgeMs != tips!!.spec.maxBoxAgeMs) {
-                Log.w(TAG, "EXPERIMENT: box age limit ${tips!!.maxBoxAgeMs} ms instead of FROZEN's ${tips!!.spec.maxBoxAgeMs} ms")
-            }
+            Log.i(TAG, "box age limit ${tips!!.maxBoxAgeMs} ms (app setting; FROZEN max_box_age_ms ${tips!!.spec.maxBoxAgeMs})")
         } catch (e: Exception) {
+            tips = null
             tipProblem = "tip models failed: ${e.message}"
             Log.e(TAG, "tip models failed", e)
         } catch (e: LinkageError) {
@@ -359,25 +366,36 @@ class MainActivity : ComponentActivity() {
 
     /**
      * From MediaPipe's result thread: the session runs on its own thread, so
-     * MediaPipe can take the next camera frame meanwhile. If the session falls
-     * two frames behind, the newest is left out (never a growing backlog).
+     * MediaPipe can take the next camera frame meanwhile. There the frame waits
+     * in [pairQueue] until the uc result of its moment can be paired with it
+     * (or [PAIR_MAX_WAIT_NS] passed), then goes through the session in order.
      */
-    private fun onFrame(f: FaceFrame) {
-        if (queued.get() >= 2) {
-            sessionSkipped++
-            return
-        }
-        queued.incrementAndGet()
+    private fun onFrame(f: FaceFrame) = post {
+        pairQueue.add(f, f.tNs, SystemClock.elapsedRealtimeNanos())
+        drain()
+    }
+
+    /** Runs [block] on the session thread; nothing once closing. */
+    private fun post(block: () -> Unit) {
         try {
-            sessionExecutor.execute {
-                try {
-                    process(f)
-                } finally {
-                    queued.decrementAndGet()
-                }
-            }
+            sessionExecutor.execute(block)
         } catch (_: java.util.concurrent.RejectedExecutionException) {
-            queued.decrementAndGet() // closing: MediaPipe's last result has no session
+            // closing: a last MediaPipe or uc result has no session
+        }
+    }
+
+    /** Session thread: processes the frames that may go, and wakes up when the next one times out. */
+    private fun drain() {
+        pairQueue.waiting = tips != null // no models: nothing to wait for
+        val now = SystemClock.elapsedRealtimeNanos()
+        for (f in pairQueue.ready(now)) process(f)
+        stats.onPairQueue(pairQueue.timedOut, pairQueue.maxHeld)
+        val at = pairQueue.nextDeadlineNs() ?: return
+        if (at == drainAtNs) return
+        drainAtNs = at
+        try {
+            sessionExecutor.schedule({ drain() }, maxOf(0, at - SystemClock.elapsedRealtimeNanos()), java.util.concurrent.TimeUnit.NANOSECONDS)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
         }
     }
 
@@ -393,6 +411,7 @@ class MainActivity : ComponentActivity() {
         val modelTip = paired?.tip?.box?.let { b -> Box(b.x1 / st, b.y1 / st, b.x2 / st, b.y2 / st, b.score, b.cls) }
         val out = r.process(f, modelTip)
         if (r.tipFarFromEye) stats.onTipFarFromEye()
+        stats.onGuidance(f.tNs, modelTip != null, out.tip != null, r.tipEyeMm)
         out.started?.let {
             player.play(it)
             speaking = it.id to it.tMs + (player.durationsMs[it.id] ?: 0)
@@ -404,9 +423,9 @@ class MainActivity : ComponentActivity() {
         }
         Log.i(TAG, "run t=${out.m.tMs} state=${out.state} face=${out.m.face} tip=${out.tip != null} " +
             "prep_ms=%.2f session_ms=%.2f draw_ms=%.2f ".format(f.prepMs, sessionMs(t0), overlay.lastDrawMs) +
-            "tip_ms=%.2f mp_ms=%.2f pitch=%s dist=%s luma=%s skipped=%d session_skipped=%d box=%s".format(out.tipMs, f.mediapipeMs,
+            "tip_ms=%.2f mp_ms=%.2f pitch=%s dist=%s luma=%s pair_wait_ms=%.0f box=%s".format(out.tipMs, f.mediapipeMs,
                 out.m.pitchDeg?.let { "%.1f".format(it) }, out.m.distMm?.let { "%.0f".format(it) },
-                out.m.faceLuma?.let { "%.0f".format(it) }, 0, sessionSkipped,
+                out.m.faceLuma?.let { "%.0f".format(it) }, (SystemClock.elapsedRealtimeNanos() - f.tNs) / 1e6,
                 out.tip?.let { "%.0f,%.0f,%.0f,%.0f".format(it.x1, it.y1, it.x2, it.y2) }))
         val now = SystemClock.elapsedRealtimeNanos()
         val alertText = speaking?.takeIf { out.m.tMs < it.second }?.let { r.text(it.first) } ?: "-"
@@ -469,11 +488,19 @@ class MainActivity : ComponentActivity() {
         val PAIR_MAX_SKEW_NS = (1e9 / MEDIAPIPE_HZ).toLong()
 
         /**
+         * The longest a face frame waits for the uc result of its moment
+         * (uc's result comes ~40-100 ms after the frame under load); then it
+         * goes on without a tip.
+         */
+        const val PAIR_MAX_WAIT_NS = 100_000_000L
+
+        /**
          * Eyes and tip leave the screen, and "face not visible" shows, when
          * their frame is this much older than the newest camera frame: three
-         * MediaPipe periods, so one missed MediaPipe frame does not flash it.
+         * MediaPipe periods, so one missed MediaPipe frame does not flash it,
+         * plus the pairing wait the frame may have spent in the queue.
          */
-        val FACE_STALE_NS = 3 * PAIR_MAX_SKEW_NS
+        val FACE_STALE_NS = 3 * PAIR_MAX_SKEW_NS + PAIR_MAX_WAIT_NS
 
         /** shared/rules/<name>.json over rules.json, as make demo (DEMO_ARGS). */
         const val RULES_OVERRIDE = "demo"

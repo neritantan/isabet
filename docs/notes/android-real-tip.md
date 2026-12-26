@@ -235,6 +235,52 @@ held in the drop pose, measured over 40 s.
   thermal status stayed 0.
 - **Defaults are unchanged:** FP32, CPU, 170 ms.
 
+## Defaults changed after the final test (2026-12-26)
+
+These three app values were changed **after the final test (test_02)**, at
+the project owner's request. FROZEN.json is unchanged.
+
+1. **FP16 for sise and uc** (`TipPipeline.Options`). Reference steps 1-8
+   pass on the phone; the worst case is step 8 at 0.84 px vs 1.0.
+2. **A 300 ms box age limit**, an app setting
+   (`TipPipeline.APP_MAX_BOX_AGE_MS`; FROZEN's max_box_age_ms stays 170).
+   The rule that a newer "no bottle" result drops the box stays: on the PC
+   sise misses fewer than 1% of frames.
+3. **The eye rule at 100 mm instead of 60** (`TipFilterSettings.eyeMaxDistanceMm`,
+   still `--ef tf_eye_mm`). A tip this rule drops reaches the state machine
+   as "no tip", so at 60 mm the app could say BOTTLE_NOT_VISIBLE in SETUP
+   while the bottle approached. Correctly aimed tips on a PC video were at
+   35 mm median and 42 mm p95.
+
+## Pairing a face frame with its tip
+
+`MainActivity.process()` used to look the tip up as soon as the face frame
+came, before the uc result of that moment existed. Now each face frame
+waits in `FacePairQueue` (session thread, no thread blocks) until a uc
+result for its time or later has arrived. Results without a box come at
+once, at 60/s. After 100 ms (`PAIR_MAX_WAIT_NS`) the frame goes on without a
+tip. The pairing limit stays one MediaPipe period (33 ms). Frames keep their
+order and none is dropped; without the models nothing waits. The on-screen
+stale limit grew by the same 100 ms.
+
+## Logging (IsabetTip "sum", IsabetTipRaw "raw")
+
+- `guided`: the main number, tips that reach the guidance (paired with a
+  face frame and inside the eye rule). `paired` counts paired tips before the
+  eye rule. `guided_t` holds their times, for the gaps.
+- `eye_mm`: the tip-to-eye distance of every paired tip.
+- `box_time`: every camera frame counted by where the box stood, so these
+  are shares of time:
+  - `usable`
+  - `no_bottle`: sise's newest result found no bottle
+  - `none_yet`
+  - `old_sise_running`: the box is too old and sise is busy on a newer frame
+  - `old_sise_late`: the box is too old and no newer run is under way
+
+  The old "usable box share of uc offers" was biased, because tries
+  without a box return at once.
+- `pair_timeouts` / `pair_max_held`: from the pairing queue.
+
 ## Still open (phone)
 
 - Steps 7 and 8, speed of sise / uc / MediaPipe together, delivered fps,

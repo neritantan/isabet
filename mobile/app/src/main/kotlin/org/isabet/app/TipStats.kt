@@ -10,6 +10,7 @@ import android.util.Log
 import org.isabet.app.camera.SiseRun
 import org.isabet.app.camera.TipRun
 import org.isabet.core.tip.AcquireDelay
+import org.isabet.core.tip.BoxState
 import org.isabet.core.tip.TipPlaceCheck
 
 /**
@@ -45,6 +46,16 @@ class TipStats(private val context: Context, maxGapMs: Long) {
     /** Capture times of the passed tips in the window, ms since the first frame seen. */
     private val passT = ArrayList<Double>()
     private var t0Ns = Long.MIN_VALUE
+    /** Camera frames by where the box stood (a share of time: one per frame). */
+    private val boxTime = java.util.EnumMap<BoxState, Int>(BoxState::class.java)
+    /** Session frames with a filtered tip paired, and with a tip reaching guidance (after the eye rule). */
+    private var paired = 0
+    private var guided = 0
+    private val guidedT = ArrayList<Double>()
+    /** Tip to nearer eye, mm, for every paired (filtered) tip. */
+    private val eyeMm = ArrayList<Double>()
+    private var pairTimeouts = 0L
+    private var pairMaxHeld = 0
     /** Tip appeared -> first tip let through, ms, in the window. */
     private val acquireMs = ArrayList<Double>()
     private var faceFrames = 0
@@ -57,6 +68,27 @@ class TipStats(private val context: Context, maxGapMs: Long) {
     private val power = context.getSystemService(PowerManager::class.java)
 
     fun onFrame() = synchronized(lock) { frames++ }
+
+    fun onBoxState(s: BoxState) = synchronized(lock) { boxTime.merge(s, 1, Int::plus); Unit }
+
+    /** A session frame: a filtered tip was paired with it, it reached guidance, its distance to the eye. */
+    fun onGuidance(tNs: Long, paired: Boolean, guided: Boolean, eyeMm: Double?) = synchronized(lock) {
+        if (t0Ns == Long.MIN_VALUE) t0Ns = tNs
+        if (paired) {
+            this.paired++
+            eyeMm?.let(this.eyeMm::add)
+        }
+        if (guided) {
+            this.guided++
+            guidedT.add((tNs - t0Ns) / 1e6)
+        }
+    }
+
+    /** The pairing queue's totals so far (session thread). */
+    fun onPairQueue(timedOut: Long, maxHeld: Int) = synchronized(lock) {
+        pairTimeouts = timedOut
+        pairMaxHeld = maxHeld
+    }
 
     fun onSise(r: SiseRun) = synchronized(lock) {
         siseMs.add(r.runMs); sisePrep.add(r.prepMs)
@@ -115,15 +147,17 @@ class TipStats(private val context: Context, maxGapMs: Long) {
             if (dt < 1000) return
             val s = "sum dt_ms=$dt fps=%.1f mp=%d mp_ms=%s sise=%d sise_ms=%s sise_prep=%s bottle=%d uc=%d uc_ms=%s uc_prep=%s ".format(
                 frames * 1000.0 / dt, faceFrames, med(mpMs), siseMs.size, med(siseMs), med(sisePrep), bottles, ucRuns, med(ucMs), med(ucPrep),
-            ) + "uc_nobox=%d tips=%d passed=%d held=%s far_from_eye=%d place_ok=%d place_bad=%d acquire_ms=%s e2e_ms=%s e2e_p90=%s box_age_ms=%s face_missing=%d/%d losses_ms=%s".format(
-                ucNoBox, tips, passed, held.entries.joinToString(",") { "${it.key.replace(' ', '_')}:${it.value}" }, farFromEye, placeOk, placeBad, acquireMs.joinToString(",") { "%.0f".format(it) }, med(tipE2e), p90(tipE2e), med(boxAge), faceMissing, faceFrames, losses.joinToString(",") { "%.0f".format(it) },
+            ) + "uc_nobox=%d tips=%d passed=%d held=%s far_from_eye=%d paired=%d guided=%d pair_timeouts=%d pair_max_held=%d box_time=%s place_ok=%d place_bad=%d acquire_ms=%s e2e_ms=%s e2e_p90=%s box_age_ms=%s face_missing=%d/%d losses_ms=%s".format(
+                ucNoBox, tips, passed, held.entries.joinToString(",") { "${it.key.replace(' ', '_')}:${it.value}" }, farFromEye, paired, guided, pairTimeouts, pairMaxHeld,
+                boxTime.entries.joinToString(",") { "${it.key.name.lowercase()}:${it.value}" }, placeOk, placeBad, acquireMs.joinToString(",") { "%.0f".format(it) }, med(tipE2e), p90(tipE2e), med(boxAge), faceMissing, faceFrames, losses.joinToString(",") { "%.0f".format(it) },
             )
             // Every value of the window, for medians and p95s over a whole test (tag IsabetTipRaw).
             raw = "raw sise=${csv(siseMs)} sise_prep=${csv(sisePrep)} uc=${csv(ucMs)} uc_prep=${csv(ucPrep)} " +
-                "mp=${csv(mpMs)} box_age=${csv(boxAge)} e2e=${csv(tipE2e)} pass_t=${csv(passT)}"
+                "mp=${csv(mpMs)} box_age=${csv(boxAge)} e2e=${csv(tipE2e)} pass_t=${csv(passT)} guided_t=${csv(guidedT)} eye_mm=${csv(eyeMm)}"
             listOf(siseMs, sisePrep, ucMs, ucPrep, tipE2e, boxAge, mpMs, losses).forEach { it.clear() }
             frames = 0; bottles = 0; ucRuns = 0; ucNoBox = 0; tips = 0; faceFrames = 0; faceMissing = 0
             passed = 0; farFromEye = 0; held.clear(); acquireMs.clear(); passT.clear(); placeOk = 0; placeBad = 0
+            boxTime.clear(); paired = 0; guided = 0; guidedT.clear(); eyeMm.clear()
             windowStart = now
             s
         }

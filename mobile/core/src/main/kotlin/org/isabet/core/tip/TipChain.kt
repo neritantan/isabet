@@ -113,6 +113,10 @@ class BoxHolder(private val maxAgeMs: Long) {
     @Synchronized
     fun get(nowCaptureMs: Long): Box? = box?.takeIf { nowCaptureMs - frameMs in 0..maxAgeMs }
 
+    /** sise's newest result: its frame (ms) and whether it found a bottle; null before the first. */
+    @Synchronized
+    fun newest(): Pair<Long, Boolean>? = if (frameMs == Long.MIN_VALUE) null else frameMs to (box != null)
+
     /** [get] with the capture time of the box's frame, ms. */
     @Synchronized
     fun getWithFrame(nowCaptureMs: Long): Pair<Box, Long>? = get(nowCaptureMs)?.let { it to frameMs }

@@ -40,6 +40,10 @@ class GuidanceRun(
     var tipFarFromEye = false
         private set
 
+    /** The last frame's model tip to the nearer eye, mm (null: no tip, eyes or scale). */
+    var tipEyeMm: Double? = null
+        private set
+
     data class Out(
         val m: FrameMeasures,
         val tip: Box?,
@@ -65,7 +69,8 @@ class GuidanceRun(
         val m = Measures.frame(t, i++, pts, f.blendshapes, f.matrix, session.irisMm, fPx, luma)
         val c0 = System.nanoTime()
         // No aiming guidance from a tip far from this frame's eyes (or without them).
-        val tip = modelTip?.takeIf { EyeGate.allows(it.centre, listOfNotNull(m.eyeL, m.eyeR), m.mmPerPx, eyeMaxDistanceMm) }
+        tipEyeMm = modelTip?.let { EyeGate.distanceMm(it.centre, listOfNotNull(m.eyeL, m.eyeR), m.mmPerPx) }
+        val tip = modelTip?.takeIf { tipEyeMm?.let { d -> d <= eyeMaxDistanceMm } ?: false }
         tipFarFromEye = modelTip != null && tip == null
         val tipMs = (System.nanoTime() - c0) / 1e6
         val events = if (dropPending) {

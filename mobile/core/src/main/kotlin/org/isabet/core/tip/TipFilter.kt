@@ -32,8 +32,14 @@ data class TipFilterSettings(
     val jitterSides: Double = 0.1,
     /** The tip must lie inside the bottle box grown by this on each side, in bottle sides. */
     val bottleMarginSides: Double = 0.1,
-    /** No aiming guidance from a tip farther than this from the nearest eye centre, mm. */
-    val eyeMaxDistanceMm: Double = 60.0,
+    /**
+     * No aiming guidance from a tip farther than this from the nearest eye
+     * centre, mm. 100 (was 60, changed after the final test): a tip this rule
+     * drops reaches the state machine as "no tip", so with 60 the app said
+     * BOTTLE_NOT_VISIBLE while the bottle approached. Correctly aimed tips on a
+     * PC video were at 35 mm median, 42 mm p95.
+     */
+    val eyeMaxDistanceMm: Double = 100.0,
 )
 
 /**
@@ -105,9 +111,13 @@ class TipFilter(val s: TipFilterSettings = TipFilterSettings()) {
  * frame's scale. Without a face or a scale there is no tip (never a guess).
  */
 object EyeGate {
-    fun allows(tip: Point, eyes: List<Point>, mmPerPx: Double?, maxMm: Double): Boolean {
-        if (eyes.isEmpty() || mmPerPx == null || !mmPerPx.isFinite() || mmPerPx <= 0) return false
-        return eyes.minOf { hypot(tip.x - it.x, tip.y - it.y) } * mmPerPx <= maxMm
+    fun allows(tip: Point, eyes: List<Point>, mmPerPx: Double?, maxMm: Double): Boolean =
+        distanceMm(tip, eyes, mmPerPx)?.let { it <= maxMm } ?: false
+
+    /** The tip's distance to the nearer eye, mm; null without eyes or scale. */
+    fun distanceMm(tip: Point, eyes: List<Point>, mmPerPx: Double?): Double? {
+        if (eyes.isEmpty() || mmPerPx == null || !mmPerPx.isFinite() || mmPerPx <= 0) return null
+        return eyes.minOf { hypot(tip.x - it.x, tip.y - it.y) } * mmPerPx
     }
 }
 

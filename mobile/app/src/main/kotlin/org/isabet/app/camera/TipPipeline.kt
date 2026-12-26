@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.core.Box
 import org.isabet.core.tip.BoxHolder
+import org.isabet.core.tip.BoxState
 import org.isabet.core.tip.RateGate
 import org.isabet.core.tip.RgbaImage
 import org.isabet.core.tip.Tip
@@ -38,6 +39,8 @@ class TipRun(
 interface TipListener {
     fun onSise(r: SiseRun) {}
     fun onTip(r: TipRun)
+    /** Where the box stood when a camera frame came in (camera thread, every frame). */
+    fun onBoxState(s: BoxState) {}
 }
 
 /**
@@ -60,31 +63,38 @@ class TipPipeline(
         val ucThreads: Int = 2,
         val bind: MsModel.Bind = MsModel.Bind.NONE,
         val hint: Boolean = true,
-        /** FP16 per model: experiments, off unless asked for (`--ez sise_fp16 true`, `--ez uc_fp16 true`). */
-        val siseFp16: Boolean = false,
-        val ucFp16: Boolean = false,
+        /**
+         * FP16 per model (default since 2026-12-26, after the final test): steps
+         * 1-8 pass (worst: step 8 tip 0.84 px of 1.0), sise ~135 -> ~100 ms under
+         * load. `--ez sise_fp16 false` for FP32.
+         */
+        val siseFp16: Boolean = true,
+        val ucFp16: Boolean = true,
         /** Where each model runs: experiments, CPU unless asked for (`--es sise_dev gpu`). */
         val siseDevice: MsModel.Device = MsModel.Device.CPU,
         val ucDevice: MsModel.Device = MsModel.Device.CPU,
         /**
-         * EXPERIMENT ONLY (`--ei box_age_ms 200`): a longer box age limit than
-         * FROZEN's max_box_age_ms. Null (the default) keeps FROZEN's.
+         * The box age limit, an app setting ([APP_MAX_BOX_AGE_MS]; FROZEN.json's
+         * max_box_age_ms is left as it is). `--ei box_age_ms N` for others.
          */
-        val maxBoxAgeMs: Long? = null,
+        val maxBoxAgeMs: Long = APP_MAX_BOX_AGE_MS,
         /** ADPF target per run, ns. */
         val siseTargetNs: Long = 60_000_000,
         val ucTargetNs: Long = 12_000_000,
     )
 
     val spec: TipSpec = TipSpec.from(frozen)
-    /** The box age limit in use: FROZEN's unless the experiment switch is set. */
-    val maxBoxAgeMs: Long = opts.maxBoxAgeMs ?: spec.maxBoxAgeMs
+    /** The box age limit in use (the app setting, not FROZEN's). */
+    val maxBoxAgeMs: Long = opts.maxBoxAgeMs
     private val holder = BoxHolder(maxBoxAgeMs)
     private val gate = RateGate(spec.siseHz)
     private lateinit var siseChain: TipChain
     private lateinit var ucChain: TipChain
     private var siseModel: MsModel? = null
     private var ucModel: MsModel? = null
+
+    /** The frame sise is running on (ms), or null. */
+    @Volatile private var siseRunningMs: Long? = null
 
     private val siseWorker = FrameWorker("tip-sise", Process.THREAD_PRIORITY_DISPLAY, mailbox = false, ::runSise)
     private val ucWorker = FrameWorker("tip-uc", Process.THREAD_PRIORITY_DISPLAY, mailbox = true, ::runUc)
@@ -111,7 +121,13 @@ class TipPipeline(
     /** From the camera source's thread, frames in time order; takes over the caller's reference. */
     fun submit(f: CameraFrame) {
         try {
-            if (gate.due(f.tNs) && siseWorker.free && siseWorker.offer(f)) gate.take(f.tNs)
+            val nowMs = f.tNs / 1_000_000
+            val newest = holder.newest()
+            listener.onBoxState(BoxState.of(nowMs, newest?.first, newest?.second ?: false, maxBoxAgeMs, siseRunningMs))
+            if (gate.due(f.tNs) && siseWorker.free) {
+                siseRunningMs = nowMs
+                if (siseWorker.offer(f)) gate.take(f.tNs) else siseRunningMs = null
+            }
             ucWorker.offer(f)
         } finally {
             f.release()
@@ -122,6 +138,7 @@ class TipPipeline(
         val s = SystemClock.elapsedRealtimeNanos()
         val bottle = siseChain.bottle(RgbaImage(f.buffer, f.width, f.height))
         holder.onSise(f.tNs / 1_000_000, bottle)
+        siseRunningMs = null
         listener.onSise(SiseRun(f.tNs, bottle, siseChain.prepMs, siseChain.runMs, s, SystemClock.elapsedRealtimeNanos()))
     }
 
@@ -145,6 +162,13 @@ class TipPipeline(
     companion object {
         /** Assets staged by the app build's stageTipModels task (checked against FROZEN.json there and here). */
         const val DIR = "tip"
+
+        /**
+         * The app's box age limit, ms (since 2026-12-26, after the final test;
+         * FROZEN's max_box_age_ms is 170). With sise at ~100 ms under load, 170
+         * left uc a ~30 ms window per sise result and no tip got through.
+         */
+        const val APP_MAX_BOX_AGE_MS = 300L
         const val SISE_ASSET = "$DIR/sise.ms"
         const val UC_ASSET = "$DIR/uc.ms"
         const val FROZEN_ASSET = "$DIR/FROZEN.json"

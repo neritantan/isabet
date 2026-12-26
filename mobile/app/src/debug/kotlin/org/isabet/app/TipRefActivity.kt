@@ -44,7 +44,7 @@ class TipRefActivity : Activity() {
         val threads = intent.getIntExtra("threads", 2)
         val bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE
         val runs = intent.getIntExtra("runs", 50)
-        val fp16 = intent.getBooleanExtra("fp16", false)
+        val fp16 = intent.getBooleanExtra("fp16", TipPipeline.Options().siseFp16) // the app default
         fun dev(k: String) = intent.getStringExtra(k)?.let { MsModel.Device.valueOf(it.uppercase()) } ?: MsModel.Device.CPU
         val opt = Opt(
             intent.getBooleanExtra("sise_fp16", fp16), intent.getBooleanExtra("uc_fp16", fp16),

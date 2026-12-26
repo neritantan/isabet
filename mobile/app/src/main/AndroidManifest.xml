@@ -3,6 +3,8 @@
 
     <uses-feature android:name="android.hardware.camera.front" android:required="true" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Session results to the cloud API (ResultUploader); never images or video. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"

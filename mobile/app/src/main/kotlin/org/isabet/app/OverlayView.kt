@@ -23,7 +23,6 @@ class OverlayView(context: Context, private val staleNs: Long) : View(context) {
     private class TipShown(val tip: Box?, val bottle: Box?, val tNs: Long)
 
     @Volatile private var frame: FaceFrame? = null
-    @Volatile private var marker: Box? = null
     @Volatile private var tip: TipShown? = null
     @Volatile private var size: Pair<Int, Int>? = null
     @Volatile private var newestNs = Long.MIN_VALUE
@@ -45,10 +44,9 @@ class OverlayView(context: Context, private val staleNs: Long) : View(context) {
     }
     private val lostBack = Paint().apply { color = 0xCCB00020.toInt() }
 
-    /** A MediaPipe frame; [marker]: the fake-marker tip box (fake-marker mode only). */
-    fun show(frame: FaceFrame, marker: Box? = null) {
+    /** A MediaPipe frame. */
+    fun show(frame: FaceFrame) {
         this.frame = frame
-        this.marker = marker
         size = frame.width to frame.height
         if (frame.points != null) lastFaceNs = maxOf(lastFaceNs, frame.tNs)
         tick(frame.tNs)
@@ -100,9 +98,6 @@ class OverlayView(context: Context, private val staleNs: Long) : View(context) {
                 canvas.drawPath(path, line)
             }
             if (pts.size >= 2 * 478) for (i in IRIS_CENTRES) canvas.drawCircle(x(i), y(i), 7f, dot)
-        }
-        if (f != null && fresh(f.tNs)) marker?.let { b ->
-            canvas.drawRect(sx(b.x2), sy(b.y1), sx(b.x1), sy(b.y2), tipPaint)
         }
         tip?.takeIf { fresh(it.tNs) }?.let { t ->
             t.bottle?.let { b -> canvas.drawRect(sx(b.x2), sy(b.y1), sx(b.x1), sy(b.y2), bottlePaint) }

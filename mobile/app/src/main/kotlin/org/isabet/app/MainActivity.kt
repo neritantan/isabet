@@ -41,7 +41,6 @@ import org.isabet.core.tip.TipFilter
 import org.isabet.core.tip.TipFilterSettings
 import org.isabet.core.tip.TipTrack
 import org.isabet.core.GuidanceState
-import org.isabet.core.MarkerSettings
 import org.isabet.core.SessionResult
 import org.isabet.core.SharedFiles
 import java.util.ArrayDeque
@@ -69,8 +68,8 @@ import java.util.concurrent.Executors
  * `adb shell am start -n org.isabet.app/.MainActivity --es delegate CPU`.
  * Camera rates to try, in order: `--es fps 60,30` (default [DEFAULT_FPS]);
  * `--es fps 30` is the 30 fps mode, same code.
- * Tip: `--es tip model` (default; the models must have been staged by the
- * build) or `--es tip marker` (the old fake-marker green ring);
+ * Tip: the real-bottle models only (staged by the build; without them the
+ * screen says so and there is no tip). No green ring, not even as a fallback.
  * `--ei sise_threads 2 --ei uc_threads 2 --es ms_bind none|high|mid` for MindSpore.
  */
 class MainActivity : ComponentActivity() {
@@ -105,7 +104,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var stats: TipStats
     /** Why there is no model tip ("" when the models run). */
     @Volatile private var tipProblem = ""
-    private val useMarker: Boolean get() = intent.getStringExtra("tip") == "marker"
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCamera() else finish()
@@ -193,7 +191,7 @@ class MainActivity : ComponentActivity() {
             tuning = FramePipeline.Tuning(hint = true),
         )
         pipeline = p
-        if (!useMarker) startTips()
+        startTips()
         val src = AdaptiveSource(
             rates.map { CameraRequest(CameraRequest.Backend.CAMERAX, it) },
             // 8 buffers: MediaPipe, sise, uc and uc's waiting frame may each hold one
@@ -289,7 +287,7 @@ class MainActivity : ComponentActivity() {
      * MediaPipe's result as the session's [FaceFrame] (on the MediaPipe thread,
      * while the frame's pixels are still held): landmarks, blendshapes, the
      * transformation matrix (MediaPipe gives it column-major) and the pixels as
-     * ARGB ints for the fake marker and face luma.
+     * ARGB ints for the face luma.
      */
     private fun faceFrame(r: FaceResult): FaceFrame {
         val t0 = SystemClock.elapsedRealtimeNanos()
@@ -301,9 +299,9 @@ class MainActivity : ComponentActivity() {
         val shapes = res.faceBlendshapes().orElse(null)?.firstOrNull()?.associate { it.categoryName() to it.score().toDouble() }
         val matrix = res.facialTransformationMatrixes().orElse(null)?.firstOrNull()
             ?.let { m -> Array(4) { row -> DoubleArray(4) { c -> m[c * 4 + row].toDouble() } } }
-        // The session sees every SESSION_STEP-th pixel: the fake marker's cost grows
-        // with the pixel count (54 ms at 720x1280, Android bench). Landmarks are
-        // 0..1, so measures follow the smaller size. RGBA bytes read as
+        // The session sees every SESSION_STEP-th pixel (only the face luma reads
+        // them; the tip models get the full frame). Landmarks are 0..1, so measures
+        // follow the smaller size. RGBA bytes read as
         // little-endian ints are ABGR; R and B are swapped for ARGB.
         val st = SESSION_STEP
         val w = f.width / st
@@ -328,8 +326,7 @@ class MainActivity : ComponentActivity() {
     /** A new session: the camera screen, a fresh state machine and alert timing. */
     private fun startSession() {
         val next = GuidanceRun(
-            rules, alerts, player.durationsMs, if (useMarker) MarkerSettings.preset(MARKER_PRESET) else null,
-            tipFilterSettings.eyeMaxDistanceMm,
+            rules, alerts, player.durationsMs, tipFilterSettings.eyeMaxDistanceMm,
         )
         sessionExecutor.execute { // on the session thread, between frames
             player.stop()
@@ -339,7 +336,7 @@ class MainActivity : ComponentActivity() {
         }
         resultScreen.visibility = View.GONE
         camera.visibility = View.VISIBLE
-        Log.i(TAG, "session start rules_override=$RULES_OVERRIDE tip=${if (useMarker) "marker:$MARKER_PRESET" else "model"}")
+        Log.i(TAG, "session start rules_override=$RULES_OVERRIDE tip=model")
     }
 
     /**
@@ -353,12 +350,16 @@ class MainActivity : ComponentActivity() {
             return
         }
         queued.incrementAndGet()
-        sessionExecutor.execute {
-            try {
-                process(f)
-            } finally {
-                queued.decrementAndGet()
+        try {
+            sessionExecutor.execute {
+                try {
+                    process(f)
+                } finally {
+                    queued.decrementAndGet()
+                }
             }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            queued.decrementAndGet() // closing: MediaPipe's last result has no session
         }
     }
 
@@ -369,7 +370,7 @@ class MainActivity : ComponentActivity() {
         val t0 = SystemClock.elapsedRealtimeNanos()
         // The model tip of the same moment: the uc result whose frame is nearest
         // this MediaPipe frame, at most one MediaPipe period apart; none -> no tip.
-        val paired = if (useMarker) null else tipTrack.nearest(f.tNs, PAIR_MAX_SKEW_NS)
+        val paired = tipTrack.nearest(f.tNs, PAIR_MAX_SKEW_NS)
         val st = SESSION_STEP.toDouble()
         val modelTip = paired?.tip?.box?.let { b -> Box(b.x1 / st, b.y1 / st, b.x2 / st, b.y2 / st, b.score, b.cls) }
         val out = r.process(f, modelTip)
@@ -401,7 +402,7 @@ class MainActivity : ComponentActivity() {
                     if (tipProblem.isEmpty()) "" else "\n$tipProblem",
                 )
         }
-        overlay.show(f, if (useMarker) out.tip else null)
+        overlay.show(f)
         if (out.state == GuidanceState.RESULT) {
             run = null
             val res = r.result()
@@ -459,18 +460,36 @@ class MainActivity : ComponentActivity() {
         /** shared/rules/<name>.json over rules.json, as make demo (DEMO_ARGS). */
         const val RULES_OVERRIDE = "demo"
 
-        /** app/src/isabet/infer/presets/<name>.json, as fake-marker:green. */
-        const val MARKER_PRESET = "green"
         const val TAG = "IsabetRun"
     }
 
+    /**
+     * On the main thread only what must be: no more sessions, no sound, the
+     * camera unbound (no new frames). The workers finish their current frame
+     * and free their models on a background thread (each may wait up to a few
+     * seconds), so closing the app never blocks the UI.
+     */
     override fun onDestroy() {
         super.onDestroy()
+        val t0 = SystemClock.elapsedRealtime()
         run = null
+        player.stop()
         source?.stop()
-        pipeline?.close()
-        tips?.close()
-        player.release()
-        sessionExecutor.shutdown()
+        source = null
+        val p = pipeline
+        val t = tips
+        val pl = player
+        pipeline = null
+        tips = null
+        Log.i(TAG, "onDestroy: camera stopped in ${SystemClock.elapsedRealtime() - t0} ms on the main thread")
+        Thread({
+            val c0 = SystemClock.elapsedRealtime()
+            p?.close() // MediaPipe: its last result may still go to the session thread
+            t?.close()
+            sessionExecutor.shutdown()
+            sessionExecutor.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS)
+            pl.release() // after the session thread, which plays the alerts
+            Log.i(TAG, "onDestroy: models and threads closed in ${SystemClock.elapsedRealtime() - c0} ms")
+        }, "isabet-close").start()
     }
 }

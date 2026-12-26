@@ -104,6 +104,11 @@ thresholds are unchanged; these checks sit on top of them.
   window is time, not frames). After that the newest tip goes through as is,
   with no smoothing and no lag. After a jump, a tip outside the box or a gap
   over 70 ms, the next tip again waits 100 ms.
+- The filter is applied once, on the uc results, so the guidance and the
+  on-screen tip marker always show the same tip: what the filter holds back
+  is neither used nor drawn.
+- There is no green ring (fake marker) in the app any more, not even as a
+  fallback: without the models there is simply no tip, and the screen says so.
 - The `IsabetTip` "sum" lines count the tips let through (`passed`), held back
   by reason (`held`: settling, jump, outside bottle, spread, too few) and
   dropped as far from the eyes (`far_from_eye`).
@@ -121,6 +126,16 @@ When the head tilts far back, FaceLandmarker can lose the face for up to about
 - On screen, the eyes and the tip vanish when their frame is more than three
   MediaPipe periods (100 ms) older than the newest camera frame, and "YÜZ
   GÖRÜNMÜYOR" (face not visible) shows.
+
+## Closing the app
+
+`onDestroy` used to freeze the app for seconds. `CameraXSource.stop()` posted
+the camera unbind to the main thread and waited for it on the main thread,
+which always timed out after 2 s. MediaPipe and the tip workers then waited
+up to 3 s each, also on the main thread. Now the camera unbinds directly when
+stop() is already on the main thread, and only the camera and the sound stop
+there. The workers finish their current frame and free their models on a
+background thread. Both times are logged (`IsabetRun` "onDestroy").
 
 ## Still open (phone)
 

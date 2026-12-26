@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Log
 import org.isabet.app.camera.SiseRun
 import org.isabet.app.camera.TipRun
+import org.isabet.core.tip.AcquireDelay
 
 /**
  * Once a second, one log line (tag IsabetTip, "sum ...") with what the tip
@@ -18,7 +19,7 @@ import org.isabet.app.camera.TipRun
  * status, headroom, battery temperature). For the phone measurements
  * (docs/notes/android-real-tip.md); called from several threads.
  */
-class TipStats(private val context: Context) {
+class TipStats(private val context: Context, maxGapMs: Long) {
     private val lock = Any()
     private val siseMs = ArrayList<Double>()
     private val sisePrep = ArrayList<Double>()
@@ -35,6 +36,9 @@ class TipStats(private val context: Context) {
     private var passed = 0
     private var farFromEye = 0
     private val held = HashMap<String, Int>()
+    private val acquire = AcquireDelay(maxGapMs)
+    /** Tip appeared -> first tip let through, ms, in the window. */
+    private val acquireMs = ArrayList<Double>()
     private var faceFrames = 0
     private var faceMissing = 0
     private var windowStart = 0L
@@ -54,6 +58,7 @@ class TipStats(private val context: Context) {
     /** [passed]: the safety filter let the tip through; else [reason] why not. */
     fun onTip(r: TipRun, passed: Boolean, reason: String) = synchronized(lock) {
         if (passed) this.passed++ else if (r.tip != null && reason.isNotEmpty()) held.merge(reason, 1, Int::plus)
+        acquire.offer(r.tNs, r.tip != null, passed)?.let(acquireMs::add)
         if (r.bottle == null) {
             ucNoBox++
             return@synchronized
@@ -93,12 +98,12 @@ class TipStats(private val context: Context) {
             if (dt < 1000) return
             val s = "sum dt_ms=$dt fps=%.1f mp=%d mp_ms=%s sise=%d sise_ms=%s sise_prep=%s bottle=%d uc=%d uc_ms=%s uc_prep=%s ".format(
                 frames * 1000.0 / dt, faceFrames, med(mpMs), siseMs.size, med(siseMs), med(sisePrep), bottles, ucRuns, med(ucMs), med(ucPrep),
-            ) + "uc_nobox=%d tips=%d passed=%d held=%s far_from_eye=%d e2e_ms=%s e2e_p90=%s box_age_ms=%s face_missing=%d/%d losses_ms=%s".format(
-                ucNoBox, tips, passed, held.entries.joinToString(",") { "${it.key.replace(' ', '_')}:${it.value}" }, farFromEye, med(tipE2e), p90(tipE2e), med(boxAge), faceMissing, faceFrames, losses.joinToString(",") { "%.0f".format(it) },
+            ) + "uc_nobox=%d tips=%d passed=%d held=%s far_from_eye=%d acquire_ms=%s e2e_ms=%s e2e_p90=%s box_age_ms=%s face_missing=%d/%d losses_ms=%s".format(
+                ucNoBox, tips, passed, held.entries.joinToString(",") { "${it.key.replace(' ', '_')}:${it.value}" }, farFromEye, acquireMs.joinToString(",") { "%.0f".format(it) }, med(tipE2e), p90(tipE2e), med(boxAge), faceMissing, faceFrames, losses.joinToString(",") { "%.0f".format(it) },
             )
             listOf(siseMs, sisePrep, ucMs, ucPrep, tipE2e, boxAge, mpMs, losses).forEach { it.clear() }
             frames = 0; bottles = 0; ucRuns = 0; ucNoBox = 0; tips = 0; faceFrames = 0; faceMissing = 0
-            passed = 0; farFromEye = 0; held.clear()
+            passed = 0; farFromEye = 0; held.clear(); acquireMs.clear()
             windowStart = now
             s
         }

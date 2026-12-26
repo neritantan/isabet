@@ -100,6 +100,39 @@ class TipFilterTest {
     }
 
     @Test
+    fun `at least 3 tips must cover the window`() {
+        // 30 fps with one frame missed: 3 tips span 100 ms and go through
+        val f = TipFilter()
+        assertNull(f.offer(ns(0.0), tip(), bottle))
+        assertNull(f.offer(ns(66.7), tip(), bottle)) // 33.3 missed
+        assertNotNull(f.offer(ns(100.0), tip(), bottle))
+        // with a longer gap allowed, 2 tips can span the window: too few
+        val g = TipFilter(TipFilterSettings(maxGapMs = 120))
+        assertNull(g.offer(ns(0.0), tip(), bottle))
+        assertNull(g.offer(ns(110.0), tip(), bottle))
+        assertEquals("too few", g.lastReason)
+        assertNotNull(g.offer(ns(140.0), tip(), bottle))
+    }
+
+    @Test
+    fun `the acquire delay is from the tip appearing to the first tip let through`() {
+        val f = TipFilter()
+        val a = AcquireDelay(f.s.maxGapMs)
+        val delays = ArrayList<Double>()
+        val dt = 1000.0 / 30
+        fun feed(t: Double, tp: Tip?) {
+            val out = f.offer(ns(t), tp, bottle)
+            a.offer(ns(t), tp != null, out != null)?.let(delays::add)
+        }
+        for (i in 0 until 5) feed(i * dt, null) // nothing yet
+        for (i in 5 until 30) feed(i * dt, tip()) // appears at 166.7
+        for (i in 30 until 40) feed(i * dt, null) // gone for 333 ms
+        for (i in 40 until 60) feed(i * dt, tip()) // appears again
+        assertEquals(2, delays.size, "$delays")
+        delays.forEach { assertEquals(100.0, it, 0.01) } // 3 frame steps at 30 fps
+    }
+
+    @Test
     fun `no bottle box, no tip`() {
         val f = TipFilter()
         val t0 = firstAccepted(f, 60)!!

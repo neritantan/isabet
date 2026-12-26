@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
         overlay = OverlayView(this, FACE_STALE_NS)
-        stats = TipStats(this)
+        stats = TipStats(this, tipFilterSettings.maxGapMs)
         status = TextView(this).apply {
             setTextColor(Color.WHITE)
             setBackgroundColor(0xB3000000.toInt()) // 70% black: readable on light and dark

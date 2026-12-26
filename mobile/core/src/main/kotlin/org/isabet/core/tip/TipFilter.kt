@@ -15,7 +15,12 @@ import kotlin.math.max
 data class TipFilterSettings(
     /** A tip is used only after this long of consistent tips, by capture times, ms. */
     val windowMs: Long = 100,
-    /** ...and at least this many tips covering that time (4 frames at 30 fps). */
+    /**
+     * ...and at least this many tips covering that time, the oldest at or before
+     * its start. A steady tip gives 4 at 30 fps and 7 at 60 fps; 3 still lets one
+     * missed frame at 30 fps through. With the default window and gap, 3 always
+     * holds; it binds only when [windowMs] or [maxGapMs] are changed.
+     */
     val minSamples: Int = 3,
     /** Longer than this without a tip breaks the run (one missed frame at 30 fps does not), ms. */
     val maxGapMs: Long = 70,
@@ -103,5 +108,33 @@ object EyeGate {
     fun allows(tip: Point, eyes: List<Point>, mmPerPx: Double?, maxMm: Double): Boolean {
         if (eyes.isEmpty() || mmPerPx == null || !mmPerPx.isFinite() || mmPerPx <= 0) return false
         return eyes.minOf { hypot(tip.x - it.x, tip.y - it.y) } * mmPerPx <= maxMm
+    }
+}
+
+/**
+ * For the phone measurements: how long after the tip appears the filter first
+ * lets it through. A tip "appears" at the first raw tip after more than
+ * [maxGapMs] without one (the filter's own gap); the delay is that tip's
+ * capture time to the first tip let through. Results in capture order.
+ */
+class AcquireDelay(private val maxGapMs: Long) {
+    private var startNs = Long.MIN_VALUE
+    private var lastRawNs = Long.MIN_VALUE
+    private var showing = false
+
+    /** One uc result: a raw tip or not, and whether the filter let it through. Returns a finished delay, ms. */
+    fun offer(tNs: Long, raw: Boolean, passed: Boolean): Double? {
+        if (raw) {
+            if (!showing && (startNs == Long.MIN_VALUE || tNs - lastRawNs > maxGapMs * 1_000_000)) startNs = tNs
+            lastRawNs = tNs
+        }
+        if (!passed) {
+            if (showing && !raw) startNs = Long.MIN_VALUE
+            showing = false
+            return null
+        }
+        if (showing) return null
+        showing = true
+        return if (startNs == Long.MIN_VALUE) null else (tNs - startNs) / 1e6
     }
 }

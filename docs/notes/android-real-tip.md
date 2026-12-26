@@ -85,7 +85,8 @@ thresholds are unchanged; these checks sit on top of them.
 
 - **Consistent for a short time:** tips come one after another (a gap of at
   most 70 ms, which is one missed frame at 30 fps) for at least 100 ms of
-  capture time, with at least 4 tips covering it. Every tip in that time is
+  capture time, with at least 3 tips covering it (a steady tip gives 4 at
+  30 fps and 7 at 60 fps; 3 lets one missed 30 fps frame through). Every tip in that time is
   within 0.25 bottle sides of the newest.
 - **No implausible jumps:** a step faster than 3 bottle sides per second (steps
   under 0.1 side are jitter) starts the run again. So does a tip outside its
@@ -104,6 +105,14 @@ thresholds are unchanged; these checks sit on top of them.
   window is time, not frames). After that the newest tip goes through as is,
   with no smoothing and no lag. After a jump, a tip outside the box or a gap
   over 70 ms, the next tip again waits 100 ms.
+- **How the values were chosen:** by reasoning, not by fitting to data. No
+  video was used to tune them, neither test_02 (the final test, which must
+  not be tuned on) nor test_01. The window is the shortest that still needs 3
+  frames at 30 fps. The gap lets one missed 30 fps frame through. The speed,
+  spread, jitter and margin are rough bottle-size fractions for a hand that
+  moves slowly near the eye. The 60 mm eye distance is a little more than
+  half a face width. They are starting values to check on the phone (passed
+  and held tips with the bottle held in the drop pose), not measured ones.
 - The filter is applied once, on the uc results, so the guidance and the
   on-screen tip marker always show the same tip: what the filter holds back
   is neither used nor drawn.
@@ -111,7 +120,8 @@ thresholds are unchanged; these checks sit on top of them.
   fallback: without the models there is simply no tip, and the screen says so.
 - The `IsabetTip` "sum" lines count the tips let through (`passed`), held back
   by reason (`held`: settling, jump, outside bottle, spread, too few) and
-  dropped as far from the eyes (`far_from_eye`).
+  dropped as far from the eyes (`far_from_eye`), and the delay from a tip
+  appearing to its first tip let through (`acquire_ms`, `AcquireDelay`).
 
 ## Face lost
 

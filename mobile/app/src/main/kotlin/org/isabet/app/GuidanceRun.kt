@@ -14,6 +14,8 @@ import org.isabet.core.Scale
 import org.isabet.core.Session
 import org.isabet.core.SessionResult
 import org.isabet.core.Started
+import org.isabet.core.tip.EyeGate
+import org.isabet.core.tip.TipFilterSettings
 
 /**
  * One guidance session over the analysed frames, as the PC Session.process:
@@ -28,6 +30,8 @@ class GuidanceRun(
     private val alerts: List<JsonObject>,
     private val durationsMs: Map<String, Long>,
     marker: MarkerSettings?,
+    /** The model tip's eye-region rule ([EyeGate]); ignored with the fake marker. */
+    private val eyeMaxDistanceMm: Double = TipFilterSettings().eyeMaxDistanceMm,
 ) {
     private val session = Session(rules, alerts, durationsMs, mirrored = false)
     private val markerSettings = marker
@@ -36,6 +40,10 @@ class GuidanceRun(
     private var t0: Long? = null
     private var i = 0
     @Volatile private var dropPending = false
+
+    /** The last frame's model tip was dropped by the eye-region rule. */
+    var tipFarFromEye = false
+        private set
 
     data class Out(
         val m: FrameMeasures,
@@ -62,7 +70,9 @@ class GuidanceRun(
         val m = Measures.frame(t, i++, pts, f.blendshapes, f.matrix, session.irisMm, fPx, luma)
         val c0 = System.nanoTime()
         val tip = if (markerSettings == null) {
-            modelTip
+            // No aiming guidance from a tip far from this frame's eyes (or without them).
+            modelTip?.takeIf { EyeGate.allows(it.centre, listOfNotNull(m.eyeL, m.eyeR), m.mmPerPx, eyeMaxDistanceMm) }
+                .also { tipFarFromEye = modelTip != null && it == null }
         } else {
             if (detectorSize != (f.width to f.height)) {
                 detector = FakeMarker(markerSettings.forFrame(f.width, f.height))

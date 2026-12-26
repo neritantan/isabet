@@ -37,6 +37,8 @@ import org.isabet.app.camera.TipPipeline
 import org.isabet.app.camera.TipRun
 import org.isabet.app.camera.MsModel
 import org.isabet.core.Box
+import org.isabet.core.tip.TipFilter
+import org.isabet.core.tip.TipFilterSettings
 import org.isabet.core.tip.TipTrack
 import org.isabet.core.GuidanceState
 import org.isabet.core.MarkerSettings
@@ -97,6 +99,9 @@ class MainActivity : ComponentActivity() {
     private val recent = ArrayDeque<Pair<Long, Double>>() // (result time ns, mp ms), last 1 s
     private var tips: TipPipeline? = null
     private val tipTrack = TipTrack()
+    private val tipFilterSettings: TipFilterSettings by lazy { filterSettings() }
+    /** uc thread only. */
+    private val tipFilter by lazy { TipFilter(tipFilterSettings) }
     private lateinit var stats: TipStats
     /** Why there is no model tip ("" when the models run). */
     @Volatile private var tipProblem = ""
@@ -220,6 +225,29 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    /**
+     * The tip safety filter's settings: [TipFilterSettings] defaults, each
+     * replaceable for measurements by an intent extra, e.g. `--ei tf_window_ms 150
+     * --ef tf_eye_mm 50` (tf_window_ms, tf_min_samples, tf_max_gap_ms, tf_spread,
+     * tf_speed, tf_jitter, tf_margin, tf_eye_mm).
+     */
+    private fun filterSettings(): TipFilterSettings {
+        val d = TipFilterSettings()
+        val x = intent
+        fun l(k: String, v: Long) = if (x.hasExtra(k)) x.getIntExtra(k, v.toInt()).toLong() else v
+        fun dbl(k: String, v: Double) = if (x.hasExtra(k)) x.getFloatExtra(k, v.toFloat()).toDouble() else v
+        return TipFilterSettings(
+            windowMs = l("tf_window_ms", d.windowMs),
+            minSamples = l("tf_min_samples", d.minSamples.toLong()).toInt(),
+            maxGapMs = l("tf_max_gap_ms", d.maxGapMs),
+            maxSpreadSides = dbl("tf_spread", d.maxSpreadSides),
+            maxSpeedSidesPerS = dbl("tf_speed", d.maxSpeedSidesPerS),
+            jitterSides = dbl("tf_jitter", d.jitterSides),
+            bottleMarginSides = dbl("tf_margin", d.bottleMarginSides),
+            eyeMaxDistanceMm = dbl("tf_eye_mm", d.eyeMaxDistanceMm),
+        ).also { Log.i(TAG, "tip filter $it") }
+    }
+
     /** The tip models, if the build staged them; otherwise the reason goes on screen. */
     private fun startTips() {
         val frozen = TipPipeline.frozen(this)
@@ -240,10 +268,12 @@ class MainActivity : ComponentActivity() {
                 override fun onSise(r: SiseRun) = stats.onSise(r)
 
                 override fun onTip(r: TipRun) {
-                    stats.onTip(r)
-                    tipTrack.add(TipTrack.Entry(r.tNs, r.tip, r.bottle))
+                    // The safety filter: a tip only once consistent for a short time.
+                    val safe = tipFilter.offer(r.tNs, r.tip, r.bottle)
+                    stats.onTip(r, safe != null, tipFilter.lastReason)
+                    tipTrack.add(TipTrack.Entry(r.tNs, safe, r.bottle))
                     // the frame size the session sees (FaceFrame), as the landmarks
-                    overlay.showTip(r.tip?.box?.let(::scaled), r.bottle?.let(::scaled), r.tNs,
+                    overlay.showTip(safe?.box?.let(::scaled), r.bottle?.let(::scaled), r.tNs,
                         frameW / SESSION_STEP, frameH / SESSION_STEP)
                     stats.maybeLog()
                 }
@@ -297,7 +327,10 @@ class MainActivity : ComponentActivity() {
 
     /** A new session: the camera screen, a fresh state machine and alert timing. */
     private fun startSession() {
-        val next = GuidanceRun(rules, alerts, player.durationsMs, if (useMarker) MarkerSettings.preset(MARKER_PRESET) else null)
+        val next = GuidanceRun(
+            rules, alerts, player.durationsMs, if (useMarker) MarkerSettings.preset(MARKER_PRESET) else null,
+            tipFilterSettings.eyeMaxDistanceMm,
+        )
         sessionExecutor.execute { // on the session thread, between frames
             player.stop()
             lastState = null
@@ -340,6 +373,7 @@ class MainActivity : ComponentActivity() {
         val st = SESSION_STEP.toDouble()
         val modelTip = paired?.tip?.box?.let { b -> Box(b.x1 / st, b.y1 / st, b.x2 / st, b.y2 / st, b.score, b.cls) }
         val out = r.process(f, modelTip)
+        if (r.tipFarFromEye) stats.onTipFarFromEye()
         out.started?.let {
             player.play(it)
             speaking = it.id to it.tMs + (player.durationsMs[it.id] ?: 0)

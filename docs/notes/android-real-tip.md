@@ -76,6 +76,38 @@ adb shell am start -n org.isabet.app/.TipRefActivity --ei threads 2
 adb logcat -s IsabetTipRef      # also files/tipref.txt
 ```
 
+## Tip safety filter
+
+On the final test some attempts showed the tip in a wrong place, and a wrong
+tip is worse than no tip. So the app now uses a model tip only after these
+checks (`TipFilter`, `EyeGate` in `:core`). The frozen models, crop and
+thresholds are unchanged; these checks sit on top of them.
+
+- **Consistent for a short time:** tips come one after another (a gap of at
+  most 70 ms, which is one missed frame at 30 fps) for at least 100 ms of
+  capture time, with at least 4 tips covering it. Every tip in that time is
+  within 0.25 bottle sides of the newest.
+- **No implausible jumps:** a step faster than 3 bottle sides per second (steps
+  under 0.1 side are jitter) starts the run again. So does a tip outside its
+  bottle box (grown by 0.1 side).
+- **Near the eyes only:** the session gets no tip, and so gives no aiming
+  advice, when the tip is more than 60 mm from the nearest eye centre by this
+  frame's scale, or when there is no face or no scale.
+- Lengths are in bottle-box sides, so they hold at any distance from the
+  camera. All values are `TipFilterSettings` defaults and can be changed for
+  measurements with intent extras (`tf_window_ms`, `tf_min_samples`,
+  `tf_max_gap_ms`, `tf_spread`, `tf_speed`, `tf_jitter`, `tf_margin`,
+  `tf_eye_mm`). They are not in `rules.json`: moving them there is a
+  [CONTRACT] change, best made once phone measurements have settled them.
+- **Added delay:** the first tip of a run comes 100 ms after the tip appears
+  (measured in `TipFilterTest` at 30, 60 and 120 fps: 100.0 ms each, since the
+  window is time, not frames). After that the newest tip goes through as is,
+  with no smoothing and no lag. After a jump, a tip outside the box or a gap
+  over 70 ms, the next tip again waits 100 ms.
+- The `IsabetTip` "sum" lines count the tips let through (`passed`), held back
+  by reason (`held`: settling, jump, outside bottle, spread, too few) and
+  dropped as far from the eyes (`far_from_eye`).
+
 ## Face lost
 
 When the head tilts far back, FaceLandmarker can lose the face for up to about

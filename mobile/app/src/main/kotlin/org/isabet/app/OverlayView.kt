@@ -32,7 +32,17 @@ class OverlayView(context: Context) : View(context) {
         postInvalidate()
     }
 
+    /** Time of the last onDraw, ms (UI thread; the canvas work only). */
+    @Volatile var lastDrawMs = 0.0
+        private set
+
     override fun onDraw(canvas: Canvas) {
+        val t0 = System.nanoTime()
+        drawOverlay(canvas)
+        lastDrawMs = (System.nanoTime() - t0) / 1e6
+    }
+
+    private fun drawOverlay(canvas: Canvas) {
         val f = frame ?: return
         // The preview is FIT_CENTER with the same aspect ratio as the analysis image.
         val scale = minOf(width / f.width.toFloat(), height / f.height.toFloat())

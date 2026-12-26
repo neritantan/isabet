@@ -18,6 +18,17 @@ android {
         versionName = "0.1.0"
     }
 
+    // ONNX Runtime (debug only: the bench's stand-in crop model) ships for 4 ABIs,
+    // ~115 MB more; it is kept for arm64-v8a only, the phones the bench runs on.
+    // MediaPipe keeps every ABI.
+    packaging {
+        jniLibs {
+            excludes += listOf("armeabi-v7a", "x86", "x86_64").flatMap { abi ->
+                listOf("lib/$abi/libonnxruntime.so", "lib/$abi/libonnxruntime4j_jni.so")
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
@@ -49,4 +60,7 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.mediapipe.tasks.vision)
+    // Stand-in runner for the small per-frame model (bench, docs/plan.md T5).
+    // Only the bench's stand-in crop model (OnnxCropModel, debug source set) uses it.
+    debugImplementation(libs.onnxruntime.android)
 }

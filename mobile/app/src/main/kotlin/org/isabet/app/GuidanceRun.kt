@@ -5,19 +5,22 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.core.Box
 import org.isabet.core.Event
-import org.isabet.core.FakeMarker
 import org.isabet.core.FrameMeasures
 import org.isabet.core.GuidanceState
-import org.isabet.core.MarkerSettings
 import org.isabet.core.Measures
 import org.isabet.core.Scale
 import org.isabet.core.Session
 import org.isabet.core.SessionResult
 import org.isabet.core.Started
+import org.isabet.core.tip.EyeGate
+import org.isabet.core.tip.TipFilterSettings
 
 /**
  * One guidance session over the analysed frames, as the PC Session.process:
- * measures -> fake-marker tip (calibrated scale) -> state machine -> alert manager.
+ * measures -> tip -> state machine -> alert manager. The tip is the real-bottle
+ * model's (given to [process], paired with this frame and filtered by the
+ * caller), used only near this frame's eyes ([EyeGate]). There is no
+ * fake-marker (green ring) tip in the app.
  * Frames come in order on MediaPipe's result thread; [drop] may be called from
  * the UI thread and is sent with the next frame, as space on PC.
  */
@@ -25,15 +28,17 @@ class GuidanceRun(
     private val rules: JsonObject,
     private val alerts: List<JsonObject>,
     private val durationsMs: Map<String, Long>,
-    marker: MarkerSettings,
+    /** The model tip's eye-region rule ([EyeGate]). */
+    private val eyeMaxDistanceMm: Double = TipFilterSettings().eyeMaxDistanceMm,
 ) {
     private val session = Session(rules, alerts, durationsMs, mirrored = false)
-    private val markerSettings = marker
-    private var detector: FakeMarker? = null
-    private var detectorSize = 0 to 0
     private var t0: Long? = null
     private var i = 0
     @Volatile private var dropPending = false
+
+    /** The last frame's model tip was dropped by the eye-region rule. */
+    var tipFarFromEye = false
+        private set
 
     data class Out(
         val m: FrameMeasures,
@@ -48,22 +53,20 @@ class GuidanceRun(
         dropPending = true
     }
 
-    fun process(f: FaceFrame): Out {
+    /**
+     * [modelTip]: the model's tip box for this frame, in [f]'s pixels, or null
+     * (no tip, or none from the same moment).
+     */
+    fun process(f: FaceFrame, modelTip: Box? = null): Out {
         val t = f.tMs - (t0 ?: f.tMs.also { t0 = it })
         val pts = f.points?.let { p -> DoubleArray(p.size) { k -> p[k].toDouble() * if (k % 2 == 0) f.width else f.height } }
         val fPx = Scale.focalForFrame(PHONE_FRONT_F_PX, PHONE_FRONT_F_LONG_EDGE_PX, f.width, f.height)
         val luma = if (pts != null && f.argb != null) Measures.faceLuma(f.argb, f.width, f.height, pts) else null
         val m = Measures.frame(t, i++, pts, f.blendshapes, f.matrix, session.irisMm, fPx, luma)
-        if (detectorSize != (f.width to f.height)) {
-            detector = FakeMarker(markerSettings.forFrame(f.width, f.height))
-            detectorSize = f.width to f.height
-        }
         val c0 = System.nanoTime()
-        val tip = if (f.argb != null) {
-            detector!!.detect(f.argb, f.width, f.height, pts, session.machine.calibratedMmPerPx(m))
-        } else {
-            null
-        }
+        // No aiming guidance from a tip far from this frame's eyes (or without them).
+        val tip = modelTip?.takeIf { EyeGate.allows(it.centre, listOfNotNull(m.eyeL, m.eyeR), m.mmPerPx, eyeMaxDistanceMm) }
+        tipFarFromEye = modelTip != null && tip == null
         val tipMs = (System.nanoTime() - c0) / 1e6
         val events = if (dropPending) {
             dropPending = false

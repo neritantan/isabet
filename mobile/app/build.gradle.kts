@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 // :app: camera, MediaPipe and screens (docs/plan.md WP7). AGP 9 compiles the
 // Kotlin sources itself (built-in Kotlin), no separate Kotlin plugin.
 plugins {
@@ -18,6 +20,26 @@ android {
         versionName = "0.1.0"
     }
 
+    // "device": the build for every phone test and the demo. The debug build's
+    // code, test screens and signing key, but not debuggable: ART then runs
+    // without CheckJNI, which aborts on a MindSpore Lite 2.11.0 JNI bug
+    // (GetIntField on the boolean Model.isModelSharePtr, still on master; the
+    // low byte read is the boolean, right on arm64). Also closer to the shipped
+    // app's speed. docs/notes/android-real-tip.md, "MindSpore JNI bug".
+    buildTypes {
+        create("device") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isJniDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
+        }
+    }
+    sourceSets.getByName("device") {
+        kotlin.srcDir("src/debug/kotlin")
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+    }
+
     // ONNX Runtime (debug only: the bench's stand-in crop model) ships for 4 ABIs,
     // ~115 MB more; it is kept for arm64-v8a only, the phones the bench runs on.
     // MediaPipe keeps every ABI.
@@ -26,6 +48,10 @@ android {
             excludes += listOf("armeabi-v7a", "x86", "x86_64").flatMap { abi ->
                 listOf("lib/$abi/libonnxruntime.so", "lib/$abi/libonnxruntime4j_jni.so")
             }
+            // MindSpore Lite: inference only (no on-device training libraries),
+            // arm64-v8a only (the AAR also carries armeabi-v7a).
+            excludes += listOf("lib/*/libmindspore-lite-train.so", "lib/*/libmindspore-lite-train-jni.so")
+            excludes += listOf("lib/armeabi-v7a/libmindspore-lite.so", "lib/armeabi-v7a/libmindspore-lite-jni.so")
         }
     }
 
@@ -44,6 +70,92 @@ android {
     // copy): assets tr/<alert>.wav. Kept uncompressed for SoundPool's openFd.
     sourceSets.getByName("main").assets.srcDir(rootProject.projectDir.resolve("../shared/audio"))
     androidResources.noCompress += "wav"
+    // The tip models are memory-mapped from the APK (MindSpore Model.build(MappedByteBuffer)).
+    androidResources.noCompress += "ms"
+}
+
+// The real-bottle tip models (sise -> crop -> uc), frozen: not in git. Staged as
+// assets tip/ from $ISABET_DATA/models/real_v2 after checking each file's
+// sha256 against FROZEN.json there (the build fails on a mismatch). Without the
+// folder (CI) the app builds without them and says so on screen.
+abstract class StageTipModels : DefaultTask() {
+    @get:Internal
+    abstract val sourceDir: DirectoryProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val inputs: FileCollection
+        get() = sourceDir.asFileTree.matching { FILES.values.forEach { include(it) }; include("FROZEN.json") }
+
+    @get:OutputDirectory
+    abstract val outDir: DirectoryProperty
+
+    @TaskAction
+    fun stage() {
+        val src = sourceDir.get().asFile
+        val out = outDir.get().asFile.resolve("tip")
+        out.deleteRecursively()
+        val frozen = src.resolve("FROZEN.json")
+        if (!frozen.isFile) {
+            logger.warn("tip models: no $frozen, the app is built without them")
+            return
+        }
+        @Suppress("UNCHECKED_CAST")
+        val sums = (groovy.json.JsonSlurper().parse(frozen) as Map<String, Any>)["sha256"] as Map<String, String>
+        out.mkdirs()
+        for ((asset, rel) in FILES) {
+            val f = src.resolve(rel)
+            val want = sums[rel] ?: throw GradleException("FROZEN.json has no sha256 for $rel")
+            val got = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+            if (got != want) throw GradleException("$rel: sha256 $got, FROZEN.json says $want")
+            f.copyTo(out.resolve(asset))
+        }
+        frozen.copyTo(out.resolve("FROZEN.json"))
+    }
+
+    companion object {
+        /** Asset name -> path under real_v2 (ANDROID.md section 2: the raw.ms files, never nmsfree.ms). */
+        val FILES = mapOf(
+            "sise.ms" to "sise/sise_real640/mindspore/sise_real640_640_raw.ms",
+            "uc.ms" to "uc/mindspore/uc_box25_nomos_320_raw.ms",
+        )
+    }
+}
+
+val tipModelDir = file(System.getenv("ISABET_DATA") ?: "/srv/isabet-data").resolve("models/real_v2")
+
+val stageTipModels = tasks.register<StageTipModels>("stageTipModels") {
+    sourceDir.set(tipModelDir)
+    outDir.set(layout.buildDirectory.dir("generated/tipAssets"))
+}
+
+// The MindSpore Lite AAR out of the official android-aarch64 release tarball,
+// checked against the AAR's sha256 (docs/notes/android-real-tip.md).
+val mindSporeTarball = tipModelDir.resolve("mindspore-lite-2.11.0-android-aarch64.tar.gz")
+val mindSporeDir = layout.buildDirectory.dir("mindspore")
+val mindSporeAar = mindSporeDir.map { it.file("mindspore-lite-2.11.0.aar") }
+val mindSporeSha256 = "72918c79b07dcd83da63455d67466eac21a62a783a9e7d970fe040f0e8fa34ca"
+val extractMindSpore = tasks.register<Copy>("extractMindSpore") {
+    from(tarTree(mindSporeTarball)) {
+        include("*/mindspore-lite-2.11.0.aar")
+        eachFile { path = name }
+    }
+    includeEmptyDirs = false
+    into(mindSporeDir)
+    val aar = mindSporeAar
+    val want = mindSporeSha256
+    doLast {
+        val f = aar.get().asFile
+        val got = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+        if (got != want) {
+            f.delete()
+            throw GradleException("mindspore-lite-2.11.0.aar: sha256 $got, expected $want")
+        }
+    }
+}
+
+androidComponents {
+    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(stageTipModels, StageTipModels::outDir) }
 }
 
 kotlin {
@@ -60,7 +172,17 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.mediapipe.tasks.vision)
+    // MindSpore Lite 2.11.0 (arm64), the runtime the tip models were converted for:
+    // not on Maven, and over the repo's file size limit, so taken from the release
+    // tarball next to the models (extractMindSpore). Without it (CI) the code compiles
+    // against :mindspore-stub and the APK has no tip models nor runtime.
+    if (mindSporeTarball.isFile) {
+        implementation(files(mindSporeAar).builtBy(extractMindSpore))
+    } else {
+        compileOnly(project(":mindspore-stub"))
+    }
     // Stand-in runner for the small per-frame model (bench, docs/plan.md T5).
     // Only the bench's stand-in crop model (OnnxCropModel, debug source set) uses it.
     debugImplementation(libs.onnxruntime.android)
+    "deviceImplementation"(libs.onnxruntime.android)
 }

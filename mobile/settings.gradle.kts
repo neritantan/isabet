@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "isabet"
-include(":core", ":app")
+include(":core", ":app", ":mindspore-stub")

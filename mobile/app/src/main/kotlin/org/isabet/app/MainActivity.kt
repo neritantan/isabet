@@ -30,9 +30,17 @@ import org.isabet.app.camera.FramePipeline
 import org.isabet.app.camera.FrameSink
 import org.isabet.app.camera.FrameSource
 import org.isabet.app.camera.PipelineListener
+import org.isabet.app.camera.SiseRun
 import org.isabet.app.camera.SourceInfo
+import org.isabet.app.camera.TipListener
+import org.isabet.app.camera.TipPipeline
+import org.isabet.app.camera.TipRun
+import org.isabet.app.camera.MsModel
+import org.isabet.core.Box
+import org.isabet.core.tip.TipFilter
+import org.isabet.core.tip.TipFilterSettings
+import org.isabet.core.tip.TipTrack
 import org.isabet.core.GuidanceState
-import org.isabet.core.MarkerSettings
 import org.isabet.core.SessionResult
 import org.isabet.core.SharedFiles
 import java.util.ArrayDeque
@@ -43,9 +51,14 @@ import java.util.concurrent.Executors
  * The bare-minimum guidance app. Camera screen: the front camera in portrait at
  * the highest rate that really delivers (60 fps, else 30; measured from frame
  * timestamps, [AdaptiveSource]), FaceLandmarker at ~30 Hz whatever the camera
- * rate ([FramePipeline]), eye outlines, iris centres and the tip box on top; each
- * MediaPipe frame goes through measures, the fake-marker tip (green preset)
- * and the :core session, whose alert sounds play from shared/audio. A bottom bar,
+ * rate ([FramePipeline]) and the real-bottle tip models ([TipPipeline]: sise at
+ * ~10 Hz, uc on every frame it keeps up with); eye outlines, iris centres, the
+ * bottle box and the tip on top. Each MediaPipe frame goes through measures,
+ * the tip of the same moment ([TipTrack], at most one MediaPipe period apart;
+ * else no tip) and the :core session, whose alert sounds play from shared/audio.
+ * When the face is lost, the eyes vanish from the screen and "face not visible"
+ * shows after [FACE_STALE_NS]; the session never aims with an old eye position
+ * (it only has this frame's) and says so after rules' face_lost tolerance. A bottom bar,
  * clear of the system bars and the camera cutout, shows the state, the alert text
  * being spoken, fps and MediaPipe time; the DAMLA button sends DROP (space on PC).
  * At RESULT a plain text screen shows the result and "Yeniden başla" starts over.
@@ -55,6 +68,9 @@ import java.util.concurrent.Executors
  * `adb shell am start -n org.isabet.app/.MainActivity --es delegate CPU`.
  * Camera rates to try, in order: `--es fps 60,30` (default [DEFAULT_FPS]);
  * `--es fps 30` is the 30 fps mode, same code.
+ * Tip: the real-bottle models only (staged by the build; without them the
+ * screen says so and there is no tip). No green ring, not even as a fallback.
+ * `--ei sise_threads 2 --ei uc_threads 2 --es ms_bind none|high|mid` for MindSpore.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
@@ -76,7 +92,18 @@ class MainActivity : ComponentActivity() {
     private var pipeline: FramePipeline? = null
     @Volatile private var cameraMode = "?"
     private var rowScratch: IntArray? = null // MediaPipe thread only
+    /** Camera frame size (upright), from the frames. */
+    @Volatile private var frameW = 720
+    @Volatile private var frameH = 1280
     private val recent = ArrayDeque<Pair<Long, Double>>() // (result time ns, mp ms), last 1 s
+    private var tips: TipPipeline? = null
+    private val tipTrack = TipTrack()
+    private val tipFilterSettings: TipFilterSettings by lazy { filterSettings() }
+    /** uc thread only. */
+    private val tipFilter by lazy { TipFilter(tipFilterSettings) }
+    private lateinit var stats: TipStats
+    /** Why there is no model tip ("" when the models run). */
+    @Volatile private var tipProblem = ""
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCamera() else finish()
@@ -86,7 +113,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
-        overlay = OverlayView(this)
+        overlay = OverlayView(this, FACE_STALE_NS)
+        stats = TipStats(this, tipFilterSettings.maxGapMs)
         status = TextView(this).apply {
             setTextColor(Color.WHITE)
             setBackgroundColor(0xB3000000.toInt()) // 70% black: readable on light and dark
@@ -163,9 +191,12 @@ class MainActivity : ComponentActivity() {
             tuning = FramePipeline.Tuning(hint = true),
         )
         pipeline = p
+        startTips()
         val src = AdaptiveSource(
             rates.map { CameraRequest(CameraRequest.Backend.CAMERAX, it) },
-            make = { req -> CameraXSource(this, this, req, preview.surfaceProvider) },
+            // 8 buffers: MediaPipe, sise, uc and uc's waiting frame may each hold one
+            // while the camera fills the next (6 was enough without the tip models).
+            make = { req -> CameraXSource(this, this, req, preview.surfaceProvider, poolSize = 8) },
             onChosen = { req, fps ->
                 cameraMode = "${req.label} (%s fps)".format(if (fps.isNaN()) "last" else "%.1f".format(fps))
                 Log.i(TAG, "camera $cameraMode")
@@ -177,7 +208,14 @@ class MainActivity : ComponentActivity() {
                 Log.i(TAG, "camera started $info")
             }
 
-            override fun onFrame(frame: CameraFrame) = p.submit(frame)
+            override fun onFrame(frame: CameraFrame) {
+                stats.onFrame()
+                frameW = frame.width
+                frameH = frame.height
+                overlay.tick(frame.tNs)
+                tips?.submit(frame.retain())
+                p.submit(frame)
+            }
 
             override fun onError(message: String, e: Throwable?) {
                 Log.e(TAG, message, e)
@@ -186,10 +224,78 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * The tip safety filter's settings: [TipFilterSettings] defaults, each
+     * replaceable for measurements by an intent extra, e.g. `--ei tf_window_ms 150
+     * --ef tf_eye_mm 50` (tf_window_ms, tf_min_samples, tf_max_gap_ms, tf_spread,
+     * tf_speed, tf_jitter, tf_margin, tf_eye_mm).
+     */
+    private fun filterSettings(): TipFilterSettings {
+        val d = TipFilterSettings()
+        val x = intent
+        fun l(k: String, v: Long) = if (x.hasExtra(k)) x.getIntExtra(k, v.toInt()).toLong() else v
+        fun dbl(k: String, v: Double) = if (x.hasExtra(k)) x.getFloatExtra(k, v.toFloat()).toDouble() else v
+        return TipFilterSettings(
+            windowMs = l("tf_window_ms", d.windowMs),
+            minSamples = l("tf_min_samples", d.minSamples.toLong()).toInt(),
+            maxGapMs = l("tf_max_gap_ms", d.maxGapMs),
+            maxSpreadSides = dbl("tf_spread", d.maxSpreadSides),
+            maxSpeedSidesPerS = dbl("tf_speed", d.maxSpeedSidesPerS),
+            jitterSides = dbl("tf_jitter", d.jitterSides),
+            bottleMarginSides = dbl("tf_margin", d.bottleMarginSides),
+            eyeMaxDistanceMm = dbl("tf_eye_mm", d.eyeMaxDistanceMm),
+        ).also { Log.i(TAG, "tip filter $it") }
+    }
+
+    /** The tip models, if the build staged them; otherwise the reason goes on screen. */
+    private fun startTips() {
+        val frozen = TipPipeline.frozen(this)
+        if (frozen == null) {
+            tipProblem = "tip models missing"
+            Log.e(TAG, "tip models missing: build with \$ISABET_DATA/models/real_v2 present")
+            return
+        }
+        val opts = TipPipeline.Options(
+            siseThreads = intent.getIntExtra("sise_threads", 2),
+            ucThreads = intent.getIntExtra("uc_threads", 2),
+            bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE,
+            fp16 = intent.getBooleanExtra("ms_fp16", false),
+        )
+        val st = SESSION_STEP.toDouble()
+        fun scaled(b: Box) = Box(b.x1 / st, b.y1 / st, b.x2 / st, b.y2 / st, b.score, b.cls)
+        try {
+            tips = TipPipeline(this, frozen, object : TipListener {
+                override fun onSise(r: SiseRun) = stats.onSise(r)
+
+                override fun onTip(r: TipRun) {
+                    // The safety filter: a tip only once consistent for a short time.
+                    val safe = tipFilter.offer(r.tNs, r.tip, r.bottle)
+                    stats.onTip(r, safe != null, tipFilter.lastReason)
+                    tipTrack.add(TipTrack.Entry(r.tNs, safe, r.bottle))
+                    // the frame size the session sees (FaceFrame), as the landmarks
+                    overlay.showTip(safe?.box?.let(::scaled), r.bottle?.let(::scaled), r.tNs,
+                        frameW / SESSION_STEP, frameH / SESSION_STEP)
+                    stats.maybeLog()
+                }
+            }, opts)
+            Log.i(TAG, "tip models loaded $opts spec=${tips!!.spec}")
+        } catch (e: Exception) {
+            tipProblem = "tip models failed: ${e.message}"
+            Log.e(TAG, "tip models failed", e)
+        } catch (e: LinkageError) {
+            // A native library that does not load (UnsatisfiedLinkError) is an
+            // Error, not an Exception: show it instead of closing the app.
+            // A JNI abort inside MindSpore (SIGABRT) cannot be caught here.
+            tips = null
+            tipProblem = "tip models failed: ${e.javaClass.simpleName}: ${e.message}"
+            Log.e(TAG, "tip models failed", e)
+        }
+    }
+
+    /**
      * MediaPipe's result as the session's [FaceFrame] (on the MediaPipe thread,
      * while the frame's pixels are still held): landmarks, blendshapes, the
      * transformation matrix (MediaPipe gives it column-major) and the pixels as
-     * ARGB ints for the fake marker and face luma.
+     * ARGB ints for the face luma.
      */
     private fun faceFrame(r: FaceResult): FaceFrame {
         val t0 = SystemClock.elapsedRealtimeNanos()
@@ -201,9 +307,9 @@ class MainActivity : ComponentActivity() {
         val shapes = res.faceBlendshapes().orElse(null)?.firstOrNull()?.associate { it.categoryName() to it.score().toDouble() }
         val matrix = res.facialTransformationMatrixes().orElse(null)?.firstOrNull()
             ?.let { m -> Array(4) { row -> DoubleArray(4) { c -> m[c * 4 + row].toDouble() } } }
-        // The session sees every SESSION_STEP-th pixel: the fake marker's cost grows
-        // with the pixel count (54 ms at 720x1280, Android bench). Landmarks are
-        // 0..1, so measures follow the smaller size. RGBA bytes read as
+        // The session sees every SESSION_STEP-th pixel (only the face luma reads
+        // them; the tip models get the full frame). Landmarks are 0..1, so measures
+        // follow the smaller size. RGBA bytes read as
         // little-endian ints are ABGR; R and B are swapped for ARGB.
         val st = SESSION_STEP
         val w = f.width / st
@@ -221,12 +327,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         val prepMs = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
-        return FaceFrame(w, h, points, prepMs, r.mpMs, f.tNs / 1_000_000, shapes, matrix, argb)
+        stats.onFace(f.tNs, points != null, r.mpMs)
+        return FaceFrame(w, h, points, prepMs, r.mpMs, f.tNs / 1_000_000, shapes, matrix, argb, tNs = f.tNs)
     }
 
     /** A new session: the camera screen, a fresh state machine and alert timing. */
     private fun startSession() {
-        val next = GuidanceRun(rules, alerts, player.durationsMs, MarkerSettings.preset(MARKER_PRESET))
+        val next = GuidanceRun(
+            rules, alerts, player.durationsMs, tipFilterSettings.eyeMaxDistanceMm,
+        )
         sessionExecutor.execute { // on the session thread, between frames
             player.stop()
             lastState = null
@@ -235,7 +344,7 @@ class MainActivity : ComponentActivity() {
         }
         resultScreen.visibility = View.GONE
         camera.visibility = View.VISIBLE
-        Log.i(TAG, "session start rules_override=$RULES_OVERRIDE marker=$MARKER_PRESET")
+        Log.i(TAG, "session start rules_override=$RULES_OVERRIDE tip=model")
     }
 
     /**
@@ -249,12 +358,16 @@ class MainActivity : ComponentActivity() {
             return
         }
         queued.incrementAndGet()
-        sessionExecutor.execute {
-            try {
-                process(f)
-            } finally {
-                queued.decrementAndGet()
+        try {
+            sessionExecutor.execute {
+                try {
+                    process(f)
+                } finally {
+                    queued.decrementAndGet()
+                }
             }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            queued.decrementAndGet() // closing: MediaPipe's last result has no session
         }
     }
 
@@ -263,7 +376,13 @@ class MainActivity : ComponentActivity() {
     private fun process(f: FaceFrame) {
         val r = run ?: return
         val t0 = SystemClock.elapsedRealtimeNanos()
-        val out = r.process(f)
+        // The model tip of the same moment: the uc result whose frame is nearest
+        // this MediaPipe frame, at most one MediaPipe period apart; none -> no tip.
+        val paired = tipTrack.nearest(f.tNs, PAIR_MAX_SKEW_NS)
+        val st = SESSION_STEP.toDouble()
+        val modelTip = paired?.tip?.box?.let { b -> Box(b.x1 / st, b.y1 / st, b.x2 / st, b.y2 / st, b.score, b.cls) }
+        val out = r.process(f, modelTip)
+        if (r.tipFarFromEye) stats.onTipFarFromEye()
         out.started?.let {
             player.play(it)
             speaking = it.id to it.tMs + (player.durationsMs[it.id] ?: 0)
@@ -286,11 +405,12 @@ class MainActivity : ComponentActivity() {
             while (now - recent.first().first > 1_000_000_000L) recent.removeFirst()
             val ms = recent.map { it.second }.sorted()
             "${out.state}\n$alertText\n" +
-                "%s  %s  MP %d Hz %.1f ms  tip %s".format(
+                "%s  %s  MP %d Hz %.1f ms  tip %s%s".format(
                     pipeline?.delegate ?: "?", cameraMode, recent.size, ms[ms.size / 2], if (out.tip != null) "yes" else "no",
+                    if (tipProblem.isEmpty()) "" else "\n$tipProblem",
                 )
         }
-        overlay.show(f, out.tip)
+        overlay.show(f)
         if (out.state == GuidanceState.RESULT) {
             run = null
             val res = r.result()
@@ -335,20 +455,49 @@ class MainActivity : ComponentActivity() {
         /** MediaPipe rate, whatever the camera rate. */
         const val MEDIAPIPE_HZ = 30.0
 
+        /** One MediaPipe period: a tip and a face are paired only if their frames are this close. */
+        val PAIR_MAX_SKEW_NS = (1e9 / MEDIAPIPE_HZ).toLong()
+
+        /**
+         * Eyes and tip leave the screen, and "face not visible" shows, when
+         * their frame is this much older than the newest camera frame: three
+         * MediaPipe periods, so one missed MediaPipe frame does not flash it.
+         */
+        val FACE_STALE_NS = 3 * PAIR_MAX_SKEW_NS
+
         /** shared/rules/<name>.json over rules.json, as make demo (DEMO_ARGS). */
         const val RULES_OVERRIDE = "demo"
 
-        /** app/src/isabet/infer/presets/<name>.json, as fake-marker:green. */
-        const val MARKER_PRESET = "green"
         const val TAG = "IsabetRun"
     }
 
+    /**
+     * On the main thread only what must be: no more sessions, no sound, the
+     * camera unbound (no new frames). The workers finish their current frame
+     * and free their models on a background thread (each may wait up to a few
+     * seconds), so closing the app never blocks the UI.
+     */
     override fun onDestroy() {
         super.onDestroy()
+        val t0 = SystemClock.elapsedRealtime()
         run = null
+        player.stop()
         source?.stop()
-        pipeline?.close()
-        player.release()
-        sessionExecutor.shutdown()
+        source = null
+        val p = pipeline
+        val t = tips
+        val pl = player
+        pipeline = null
+        tips = null
+        Log.i(TAG, "onDestroy: camera stopped in ${SystemClock.elapsedRealtime() - t0} ms on the main thread")
+        Thread({
+            val c0 = SystemClock.elapsedRealtime()
+            p?.close() // MediaPipe: its last result may still go to the session thread
+            t?.close()
+            sessionExecutor.shutdown()
+            sessionExecutor.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS)
+            pl.release() // after the session thread, which plays the alerts
+            Log.i(TAG, "onDestroy: models and threads closed in ${SystemClock.elapsedRealtime() - c0} ms")
+        }, "isabet-close").start()
     }
 }

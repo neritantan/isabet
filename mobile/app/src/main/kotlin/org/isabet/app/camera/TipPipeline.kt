@@ -1,0 +1,150 @@
+package org.isabet.app.camera
+
+import android.content.Context
+import android.os.PerformanceHintManager
+import android.os.Process
+import android.os.SystemClock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.isabet.core.Box
+import org.isabet.core.tip.BoxHolder
+import org.isabet.core.tip.RateGate
+import org.isabet.core.tip.RgbaImage
+import org.isabet.core.tip.Tip
+import org.isabet.core.tip.TipChain
+import org.isabet.core.tip.TipSpec
+
+/** One sise run: the bottle box (frame pixels) found in the frame at [tNs], or null. */
+class SiseRun(val tNs: Long, val bottle: Box?, val prepMs: Double, val runMs: Double, val startNs: Long, val doneNs: Long)
+
+/**
+ * One uc step for the frame at [tNs]: the bottle box it used ([boxFrameNs] its
+ * frame) and the tip, both frame pixels; no box (none, or older than the
+ * limit) means no uc run and no tip.
+ */
+class TipRun(
+    val tNs: Long,
+    val bottle: Box?,
+    val boxFrameNs: Long?,
+    val tip: Tip?,
+    val prepMs: Double,
+    val runMs: Double,
+    val startNs: Long,
+    val doneNs: Long,
+)
+
+interface TipListener {
+    fun onSise(r: SiseRun) {}
+    fun onTip(r: TipRun)
+}
+
+/**
+ * The real-bottle tip on the phone (ANDROID.md section 1): sise on its own
+ * thread at about the frozen sise rate, chosen by frame timestamps; uc on its
+ * own thread on every frame it can keep up with (one-frame mailbox), with the
+ * last bottle box if that box's frame is at most the frozen age older
+ * ([BoxHolder]). Everything uses capture timestamps, never arrival times.
+ */
+class TipPipeline(
+    context: Context,
+    /** FROZEN.json as shipped with the models (thresholds and sha256). */
+    frozen: JsonObject,
+    private val listener: TipListener,
+    opts: Options = Options(),
+) {
+    data class Options(
+        val siseThreads: Int = 2,
+        val ucThreads: Int = 2,
+        val bind: MsModel.Bind = MsModel.Bind.NONE,
+        val hint: Boolean = true,
+        /** FP16 on the CPU: an experiment, off unless asked for (`--ez ms_fp16 true`). */
+        val fp16: Boolean = false,
+        /** ADPF target per run, ns. */
+        val siseTargetNs: Long = 60_000_000,
+        val ucTargetNs: Long = 12_000_000,
+    )
+
+    val spec: TipSpec = TipSpec.from(frozen)
+    private val holder = BoxHolder(spec.maxBoxAgeMs)
+    private val gate = RateGate(spec.siseHz)
+    private lateinit var siseChain: TipChain
+    private lateinit var ucChain: TipChain
+    private var siseModel: MsModel? = null
+    private var ucModel: MsModel? = null
+
+    private val siseWorker = FrameWorker("tip-sise", Process.THREAD_PRIORITY_DISPLAY, mailbox = false, ::runSise)
+    private val ucWorker = FrameWorker("tip-uc", Process.THREAD_PRIORITY_DISPLAY, mailbox = true, ::runUc)
+
+    val siseSkipped get() = siseWorker.skipped.get()
+    val ucSkipped get() = ucWorker.skipped.get()
+
+    init {
+        val sums = frozen.getValue("sha256").jsonObject
+        fun sum(k: String) = sums.getValue(k).jsonPrimitive.content
+        val hints = if (opts.hint) context.getSystemService(PerformanceHintManager::class.java) else null
+        siseWorker.init(hints, opts.siseTargetNs) {
+            val m = MsModel.fromAsset(context, SISE_ASSET, sum(SISE_FILE), TipSpec.SISE_SIZE, opts.siseThreads, opts.bind, opts.fp16)
+            siseModel = m
+            siseChain = TipChain(spec, m, null)
+        }
+        ucWorker.init(hints, opts.ucTargetNs) {
+            val m = MsModel.fromAsset(context, UC_ASSET, sum(UC_FILE), spec.cropSize, opts.ucThreads, opts.bind, opts.fp16)
+            ucModel = m
+            ucChain = TipChain(spec, null, m)
+        }
+    }
+
+    /** From the camera source's thread, frames in time order; takes over the caller's reference. */
+    fun submit(f: CameraFrame) {
+        try {
+            if (gate.due(f.tNs) && siseWorker.free && siseWorker.offer(f)) gate.take(f.tNs)
+            ucWorker.offer(f)
+        } finally {
+            f.release()
+        }
+    }
+
+    private fun runSise(f: CameraFrame) {
+        val s = SystemClock.elapsedRealtimeNanos()
+        val bottle = siseChain.bottle(RgbaImage(f.buffer, f.width, f.height))
+        holder.onSise(f.tNs / 1_000_000, bottle)
+        listener.onSise(SiseRun(f.tNs, bottle, siseChain.prepMs, siseChain.runMs, s, SystemClock.elapsedRealtimeNanos()))
+    }
+
+    private fun runUc(f: CameraFrame) {
+        val s = SystemClock.elapsedRealtimeNanos()
+        val held = holder.getWithFrame(f.tNs / 1_000_000)
+        if (held == null) {
+            listener.onTip(TipRun(f.tNs, null, null, null, 0.0, 0.0, s, SystemClock.elapsedRealtimeNanos()))
+            return
+        }
+        val (bottle, boxMs) = held
+        val tip = ucChain.tip(RgbaImage(f.buffer, f.width, f.height), bottle)
+        listener.onTip(TipRun(f.tNs, bottle, boxMs * 1_000_000, tip, ucChain.prepMs, ucChain.runMs, s, SystemClock.elapsedRealtimeNanos()))
+    }
+
+    fun close() {
+        siseWorker.close { siseModel?.close() }
+        ucWorker.close { ucModel?.close() }
+    }
+
+    companion object {
+        /** Assets staged by the app build's stageTipModels task (checked against FROZEN.json there and here). */
+        const val DIR = "tip"
+        const val SISE_ASSET = "$DIR/sise.ms"
+        const val UC_ASSET = "$DIR/uc.ms"
+        const val FROZEN_ASSET = "$DIR/FROZEN.json"
+        /** Their names in FROZEN.json's sha256 list (ANDROID.md section 2: raw.ms, never nmsfree.ms). */
+        const val SISE_FILE = "sise/sise_real640/mindspore/sise_real640_640_raw.ms"
+        const val UC_FILE = "uc/mindspore/uc_box25_nomos_320_raw.ms"
+
+        /** FROZEN.json from the assets, or null when the app was built without the models. */
+        fun frozen(context: Context): JsonObject? = try {
+            context.assets.open(FROZEN_ASSET).use { Json.parseToJsonElement(it.readBytes().decodeToString()).jsonObject }
+        } catch (_: java.io.IOException) {
+            null
+        }
+    }
+}

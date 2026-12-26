@@ -6,29 +6,63 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import org.isabet.core.Box
 
 /**
- * Draws the eye outlines and iris centres of the last [FaceFrame] over the preview
- * (the speed numbers are in MainActivity's status bar). Landmarks come from the NOT mirrored image; the front
- * camera preview is shown mirrored, so x is flipped here, for display only.
+ * Draws over the preview: the eye outlines and iris centres of the last
+ * [FaceFrame], the bottle box and the tip, and "face not visible" when the face
+ * is lost (the speed numbers are in MainActivity's status bar). Everything is
+ * in the NOT mirrored session frame's pixels; the front camera preview is shown
+ * mirrored, so x is flipped here, for display only.
+ *
+ * Nothing stale is drawn: the eyes and the tip only while their frame is at
+ * most [staleNs] older than the newest camera frame ([tick]); a newer "no tip"
+ * clears the tip at once (ANDROID.md section 7: never keep an old tip on screen).
  */
-class OverlayView(context: Context) : View(context) {
-    private var frame: FaceFrame? = null
-    private var tip: org.isabet.core.Box? = null
+class OverlayView(context: Context, private val staleNs: Long) : View(context) {
+    private class TipShown(val tip: Box?, val bottle: Box?, val tNs: Long)
+
+    @Volatile private var frame: FaceFrame? = null
+    @Volatile private var tip: TipShown? = null
+    @Volatile private var size: Pair<Int, Int>? = null
+    @Volatile private var newestNs = Long.MIN_VALUE
+    @Volatile private var lastFaceNs = Long.MIN_VALUE
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.GREEN; style = Paint.Style.STROKE; strokeWidth = 3f
     }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.RED }
-
     private val tipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.MAGENTA; style = Paint.Style.STROKE; strokeWidth = 5f
     }
+    private val tipDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.MAGENTA }
+    private val bottlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.YELLOW; style = Paint.Style.STROKE; strokeWidth = 2f
+    }
+    private val lostPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; textSize = 64f; textAlign = Paint.Align.CENTER; isFakeBoldText = true
+    }
+    private val lostBack = Paint().apply { color = 0xCCB00020.toInt() }
 
-    /** `tip` in pixels of the frame (not mirrored), or null. */
-    fun show(frame: FaceFrame, tip: org.isabet.core.Box? = null) {
+    /** A MediaPipe frame. */
+    fun show(frame: FaceFrame) {
         this.frame = frame
-        this.tip = tip
+        size = frame.width to frame.height
+        if (frame.points != null) lastFaceNs = maxOf(lastFaceNs, frame.tNs)
+        tick(frame.tNs)
+    }
+
+    /** The model's result for the frame at [tNs] (session frame pixels, [w] x [h]); null tip = nothing to draw. */
+    fun showTip(tip: Box?, bottle: Box?, tNs: Long, w: Int, h: Int) {
+        val cur = this.tip
+        if (cur == null || tNs >= cur.tNs) this.tip = TipShown(tip, bottle, tNs)
+        size = w to h
+        tick(tNs)
+    }
+
+    /** The newest camera frame time; redraws so stale things disappear even when no result comes. */
+    fun tick(tNs: Long) {
+        if (tNs > newestNs) newestNs = tNs
         postInvalidate()
     }
 
@@ -42,16 +76,21 @@ class OverlayView(context: Context) : View(context) {
         lastDrawMs = (System.nanoTime() - t0) / 1e6
     }
 
+    private fun fresh(tNs: Long) = newestNs - tNs <= staleNs
+
     private fun drawOverlay(canvas: Canvas) {
-        val f = frame ?: return
+        val (fw, fh) = size ?: return
         // The preview is FIT_CENTER with the same aspect ratio as the analysis image.
-        val scale = minOf(width / f.width.toFloat(), height / f.height.toFloat())
-        val ox = (width - f.width * scale) / 2
-        val oy = (height - f.height * scale) / 2
-        val pts = f.points
-        if (pts != null) {
-            fun x(i: Int) = ox + (1f - pts[2 * i]) * f.width * scale // mirrored for display
-            fun y(i: Int) = oy + pts[2 * i + 1] * f.height * scale
+        val scale = minOf(width / fw.toFloat(), height / fh.toFloat())
+        val ox = (width - fw * scale) / 2
+        val oy = (height - fh * scale) / 2
+        fun sx(x: Double) = ox + (fw - x.toFloat()) * scale // mirrored for display
+        fun sy(y: Double) = oy + y.toFloat() * scale
+        val f = frame
+        val pts = f?.points
+        if (f != null && pts != null && fresh(f.tNs)) {
+            fun x(i: Int) = ox + (1f - pts[2 * i]) * fw * scale
+            fun y(i: Int) = oy + pts[2 * i + 1] * fh * scale
             for (eye in EYES) {
                 val path = Path()
                 eye.forEachIndexed { k, i -> if (k == 0) path.moveTo(x(i), y(i)) else path.lineTo(x(i), y(i)) }
@@ -60,9 +99,18 @@ class OverlayView(context: Context) : View(context) {
             }
             if (pts.size >= 2 * 478) for (i in IRIS_CENTRES) canvas.drawCircle(x(i), y(i), 7f, dot)
         }
-        tip?.let { b -> // mirrored for display, as the landmarks
-            canvas.drawRect(ox + (f.width - b.x2.toFloat()) * scale, oy + b.y1.toFloat() * scale,
-                ox + (f.width - b.x1.toFloat()) * scale, oy + b.y2.toFloat() * scale, tipPaint)
+        tip?.takeIf { fresh(it.tNs) }?.let { t ->
+            t.bottle?.let { b -> canvas.drawRect(sx(b.x2), sy(b.y1), sx(b.x1), sy(b.y2), bottlePaint) }
+            t.tip?.let { b ->
+                val c = b.centre
+                canvas.drawRect(sx(b.x2), sy(b.y1), sx(b.x1), sy(b.y2), tipPaint)
+                canvas.drawCircle(sx(c.x), sy(c.y), 9f, tipDot)
+            }
+        }
+        if (newestNs != Long.MIN_VALUE && newestNs - lastFaceNs > staleNs) {
+            val y = oy + 160f
+            canvas.drawRect(0f, y - 80f, width.toFloat(), y + 30f, lostBack)
+            canvas.drawText(FACE_LOST_TEXT, width / 2f, y, lostPaint)
         }
     }
 
@@ -75,5 +123,8 @@ class OverlayView(context: Context) : View(context) {
 
         /** measures/landmarks.py RIGHT_IRIS_CENTER, LEFT_IRIS_CENTER. */
         val IRIS_CENTRES = intArrayOf(468, 473)
+
+        /** On-screen text (the app's UI language, as the other screen texts). */
+        const val FACE_LOST_TEXT = "YÜZ GÖRÜNMÜYOR"
     }
 }

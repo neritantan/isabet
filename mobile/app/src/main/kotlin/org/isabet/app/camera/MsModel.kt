@@ -1,0 +1,84 @@
+package org.isabet.app.camera
+
+import android.content.Context
+import com.mindspore.MSTensor
+import com.mindspore.Model
+import com.mindspore.config.CpuBindMode
+import com.mindspore.config.DeviceType
+import com.mindspore.config.MSContext
+import com.mindspore.config.ModelType
+import org.isabet.core.tip.ModelRun
+import java.io.FileInputStream
+import java.nio.channels.FileChannel
+import java.security.MessageDigest
+
+/**
+ * A MindSpore Lite model (.ms) from the APK's assets, float32 on the CPU
+ * (ANDROID.md section 8: FP16, GPU and NPU may change the results and are not
+ * used until the same reference tests pass with them). Not thread-safe: create
+ * and run it on one thread.
+ */
+class MsModel private constructor(
+    val name: String,
+    private val model: Model,
+    private val context: MSContext,
+    val inputShape: IntArray,
+) : ModelRun, AutoCloseable {
+    private val input: MSTensor = model.inputs[0]
+    private val output: MSTensor = model.outputs[0]
+
+    override fun run(input: FloatArray): FloatArray {
+        check(this.input.setData(input)) { "$name: setData failed" }
+        check(model.predict()) { "$name: predict failed" }
+        return output.floatData
+    }
+
+    override fun close() {
+        model.free()
+        context.free()
+    }
+
+    /** How the CPU threads are bound (MindSpore CpuBindMode). */
+    enum class Bind(val mode: Int) { NONE(CpuBindMode.NO_BIND), HIGH(CpuBindMode.HIGHER_CPU), MID(CpuBindMode.MID_CPU) }
+
+    companion object {
+        /**
+         * Loads [asset] (memory-mapped; the APK keeps .ms uncompressed) after
+         * checking its sha256 against [sha256], and checks the input is
+         * [1, 3, [side], [side]].
+         */
+        fun fromAsset(
+            ctx: Context, asset: String, sha256: String, side: Int, threads: Int, bind: Bind,
+            /** FP16 arithmetic on the CPU (experiment, off by default: not checked against the references). */
+            fp16: Boolean = false,
+        ): MsModel {
+            val got = ctx.assets.open(asset).use { s ->
+                val md = MessageDigest.getInstance("SHA-256")
+                val buf = ByteArray(1 shl 16)
+                while (true) {
+                    val n = s.read(buf)
+                    if (n < 0) break
+                    md.update(buf, 0, n)
+                }
+                md.digest().joinToString("") { "%02x".format(it) }
+            }
+            check(got == sha256) { "$asset: sha256 $got, FROZEN.json says $sha256" }
+            val fd = ctx.assets.openFd(asset)
+            val map = FileInputStream(fd.fileDescriptor).channel.use {
+                it.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
+            }
+            fd.close()
+            val c = MSContext()
+            check(c.init(threads, bind.mode)) { "$asset: MSContext.init failed" }
+            check(c.addDeviceInfo(DeviceType.DT_CPU, fp16, 0)) { "$asset: CPU device failed" }
+            val m = Model()
+            if (!m.build(map, ModelType.MT_MINDIR, c)) {
+                c.free()
+                error("$asset: the model did not build")
+            }
+            val shape = m.inputs[0].shape
+            check(shape.contentEquals(intArrayOf(1, 3, side, side))) { "$asset: input ${shape.contentToString()}, want [1, 3, $side, $side]" }
+            return MsModel(asset, m, c, shape)
+        }
+    }
+}

@@ -40,11 +40,11 @@ both are tested against the same scenarios.
 | Results API on Huawei Cloud | On `main`, deployed |
 | Sending results from the app to that API | Client on `main`, not connected to the app yet |
 | Real bottle and tip detection on the phone | In [PR #56](https://github.com/neritantan/isabet/pull/56), not merged yet |
-| Real bottle and tip detection on the PC | In [PR #58](https://github.com/neritantan/isabet/pull/58), not merged yet |
+| Real bottle and tip detection on the PC | On `main` (the model files are not public) |
 | Detecting the drop itself | Not available: the user presses a button |
 
-Until those PRs are merged, `main` can only find a tip marked with a green ring. The ring is a
-development tool, not part of the product.
+Until PR #56 is merged, the phone app on `main` can only find a tip marked with a green ring. The
+ring is a development tool, not part of the product.
 
 ## Huawei technologies
 

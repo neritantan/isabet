@@ -37,6 +37,7 @@ from isabet.contracts import (
 from isabet.guidance.alerts import AlertManager, Started
 from isabet.guidance.rules import GuidanceRules
 from isabet.guidance.state import GuidanceMachine, Step
+from isabet.infer.two_stage import save_timing
 from isabet.io.video_file import VideoFileSource, VideoInfo
 from isabet.io.video_writer import MjpgWriter, to_h264
 from isabet.measures import landmarks as lm
@@ -596,5 +597,6 @@ def run_file(
     (out_dir / "result.json").write_text(
         json.dumps(result, indent=2) + "\n", encoding="utf-8"
     )
+    save_timing(tip_detector, out_dir, log)
     log(f"done: {processed} frames, {faces} with a face -> {out_dir}")
     return run

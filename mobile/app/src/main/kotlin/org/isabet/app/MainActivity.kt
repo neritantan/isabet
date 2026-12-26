@@ -258,6 +258,7 @@ class MainActivity : ComponentActivity() {
             siseThreads = intent.getIntExtra("sise_threads", 2),
             ucThreads = intent.getIntExtra("uc_threads", 2),
             bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE,
+            fp16 = intent.getBooleanExtra("ms_fp16", false),
         )
         val st = SESSION_STEP.toDouble()
         fun scaled(b: Box) = Box(b.x1 / st, b.y1 / st, b.x2 / st, b.y2 / st, b.score, b.cls)

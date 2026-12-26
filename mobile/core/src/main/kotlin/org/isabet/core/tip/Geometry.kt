@@ -42,34 +42,53 @@ class Letterbox(val frameW: Int, val frameH: Int, val size: Int = TipSpec.SISE_S
         return Taps(i0, f)
     }
 
-    /** Fills [out] (NCHW, RGB, value / 255, [3 * size * size]) from [img] (frameW x frameH). */
+    // Byte offsets of each output column's two source pixels in a row.
+    private val xa = IntArray(newW) { xs.i0[it] * 4 }
+    private val xb = IntArray(newW) { min(xs.i0[it] + 1, frameW - 1) * 4 }
+    private val row0 = ByteArray(frameW * 4)
+    private val row1 = ByteArray(frameW * 4)
+
+    /**
+     * Fills [out] (NCHW, RGB, value / 255, [3 * size * size]) from [img] (frameW x frameH).
+     * The two source rows of each output row are copied out in bulk first; the
+     * arithmetic is the plain per-pixel one (TipPrepTest checks it is bit-identical).
+     * Not thread-safe: one instance per thread.
+     */
     fun fill(img: RgbaImage, out: FloatArray, pad: Int) {
         require(img.width == frameW && img.height == frameH) { "frame ${img.width}x${img.height}, letterbox for ${frameW}x$frameH" }
         val plane = size * size
         require(out.size == 3 * plane)
         val g = pad / 255f
         java.util.Arrays.fill(out, g)
-        val buf = img.buf
+        val buf = img.buf.duplicate()
         val rowBytes = frameW * 4
+        val r0 = row0
+        val r1 = row1
+        var loaded0 = -1
+        var loaded1 = -1
         for (y in 0 until newH) {
             val sy = ys.i0[y]
             val fy = ys.f[y]
             val sy1 = min(sy + 1, frameH - 1)
-            val r0 = sy * rowBytes
-            val r1 = sy1 * rowBytes
+            if (loaded0 != sy) {
+                if (loaded1 == sy) System.arraycopy(r1, 0, r0, 0, rowBytes) else buf.position(sy * rowBytes).let { buf.get(r0, 0, rowBytes) }
+                loaded0 = sy
+            }
+            if (loaded1 != sy1) {
+                buf.position(sy1 * rowBytes)
+                buf.get(r1, 0, rowBytes)
+                loaded1 = sy1
+            }
             val o = (top + y) * size + left
             for (x in 0 until newW) {
-                val sx = xs.i0[x]
                 val fx = xs.f[x]
-                val a = r0 + sx * 4
-                val b = r0 + min(sx + 1, frameW - 1) * 4
-                val c = r1 + sx * 4
-                val d = r1 + min(sx + 1, frameW - 1) * 4
+                val a = xa[x]
+                val b = xb[x]
                 for (ch in 0 until 3) {
-                    val p00 = buf.get(a + ch).toInt() and 0xFF
-                    val p01 = buf.get(b + ch).toInt() and 0xFF
-                    val p10 = buf.get(c + ch).toInt() and 0xFF
-                    val p11 = buf.get(d + ch).toInt() and 0xFF
+                    val p00 = r0[a + ch].toInt() and 0xFF
+                    val p01 = r0[b + ch].toInt() and 0xFF
+                    val p10 = r1[a + ch].toInt() and 0xFF
+                    val p11 = r1[b + ch].toInt() and 0xFF
                     val top = p00 + (p01 - p00) * fx
                     val bot = p10 + (p11 - p10) * fx
                     val v = floor(top + (bot - top) * fy + 0.5f).toInt() // a uint8 image, as OpenCV's
@@ -130,7 +149,14 @@ class CropGeom(val k: Double, val tx: Double, val ty: Double, val size: Int) {
 class Cropper(private val pad: Int) {
     private var small = IntArray(0)
 
-    /** Fills [out] (NCHW, RGB, value / 255, [3 * size * size]). */
+    private var row = ByteArray(0)
+
+    /**
+     * Fills [out] (NCHW, RGB, value / 255, [3 * size * size]). Source rows are
+     * read in bulk, and the averaged pixels sit in a grid with a one-pixel pad
+     * border, so sampling is plain array lookups; the arithmetic is unchanged
+     * (TipPrepTest checks it is bit-identical).
+     */
     fun fill(img: RgbaImage, g: CropGeom, out: FloatArray) {
         val s = g.size
         val plane = s * s
@@ -156,58 +182,89 @@ class Cropper(private val pad: Int) {
         }
         val rw = x1 - x0 + 1
         val rh = y1 - y0 + 1
-        if (small.size < rw * rh * 3) small = IntArray(rw * rh * 3)
-        val buf = img.buf
+        // Grid (rw + 2) x (rh + 2): the averaged pixels, framed by pad.
+        val gw = rw + 2
+        val need = gw * (rh + 2) * 3
+        if (small.size < need) small = IntArray(need)
+        java.util.Arrays.fill(small, 0, need, pad)
+        val buf = img.buf.duplicate()
         val rowBytes = img.width * 4
+        val span = rw * n * 4
+        if (row.size < span) row = ByteArray(span)
+        val rb = row
         val area = n * n
         for (y in 0 until rh) {
-            for (x in 0 until rw) {
-                val o = (y * rw + x) * 3
-                if (n == 1) {
-                    val p = (y0 + y) * rowBytes + (x0 + x) * 4
-                    small[o] = buf.get(p).toInt() and 0xFF
-                    small[o + 1] = buf.get(p + 1).toInt() and 0xFF
-                    small[o + 2] = buf.get(p + 2).toInt() and 0xFF
-                } else {
-                    var r = 0
-                    var gg = 0
-                    var b = 0
-                    val bx = (x0 + x) * n
-                    val by = (y0 + y) * n
-                    for (dy in 0 until n) {
-                        var p = (by + dy) * rowBytes + bx * 4
+            val o0 = ((y + 1) * gw + 1) * 3
+            if (n == 1) {
+                buf.position((y0 + y) * rowBytes + x0 * 4)
+                buf.get(rb, 0, span)
+                for (x in 0 until rw) {
+                    val o = o0 + x * 3
+                    val p = x * 4
+                    small[o] = rb[p].toInt() and 0xFF
+                    small[o + 1] = rb[p + 1].toInt() and 0xFF
+                    small[o + 2] = rb[p + 2].toInt() and 0xFF
+                }
+            } else {
+                // Sums per averaged pixel over the n source rows, then rounded.
+                for (x in 0 until rw * 3) small[o0 + x] = 0
+                val by = (y0 + y) * n
+                for (dy in 0 until n) {
+                    buf.position((by + dy) * rowBytes + x0 * n * 4)
+                    buf.get(rb, 0, span)
+                    var p = 0
+                    for (x in 0 until rw) {
+                        val o = o0 + x * 3
+                        var r = 0
+                        var gg = 0
+                        var b = 0
                         for (dx in 0 until n) {
-                            r += buf.get(p).toInt() and 0xFF
-                            gg += buf.get(p + 1).toInt() and 0xFF
-                            b += buf.get(p + 2).toInt() and 0xFF
+                            r += rb[p].toInt() and 0xFF
+                            gg += rb[p + 1].toInt() and 0xFF
+                            b += rb[p + 2].toInt() and 0xFF
                             p += 4
                         }
+                        small[o] += r
+                        small[o + 1] += gg
+                        small[o + 2] += b
                     }
-                    // rounded to the nearest, as a uint8 image
-                    small[o] = (r + area / 2) / area
-                    small[o + 1] = (gg + area / 2) / area
-                    small[o + 2] = (b + area / 2) / area
                 }
+                for (x in 0 until rw * 3) small[o0 + x] = (small[o0 + x] + area / 2) / area // rounded to the nearest, as a uint8 image
             }
         }
-        fun px(x: Int, y: Int, c: Int): Int =
-            if (x < x0 || x > x1 || y < y0 || y > y1) pad else small[((y - y0) * rw + (x - x0)) * 3 + c]
+        // Grid column / row of an averaged-image index: 0 or the last for pad.
+        fun col(x: Int) = if (x < x0 || x > x1) 0 else x - x0 + 1
+        fun rowOf(y: Int) = if (y < y0 || y > y1) 0 else y - y0 + 1
+        val c0 = IntArray(s)
+        val c1 = IntArray(s)
+        val fxs = DoubleArray(s)
+        for (u in 0 until s) {
+            val ix = floor(xs[u]).toInt()
+            fxs[u] = xs[u] - ix
+            c0[u] = col(ix) * 3
+            c1[u] = col(ix + 1) * 3
+        }
         for (v in 0 until s) {
             val yy = ys[v]
             val iy = floor(yy).toInt()
             val fy = yy - iy
+            val g0 = rowOf(iy) * gw * 3
+            val g1 = rowOf(iy + 1) * gw * 3
+            val ob = v * s
             for (u in 0 until s) {
-                val xx = xs[u]
-                val ix = floor(xx).toInt()
-                val fx = xx - ix
+                val fx = fxs[u]
+                val a0 = g0 + c0[u]
+                val a1 = g0 + c1[u]
+                val b0 = g1 + c0[u]
+                val b1 = g1 + c1[u]
                 for (c in 0 until 3) {
-                    val p00 = px(ix, iy, c)
-                    val p01 = px(ix + 1, iy, c)
-                    val p10 = px(ix, iy + 1, c)
-                    val p11 = px(ix + 1, iy + 1, c)
+                    val p00 = small[a0 + c]
+                    val p01 = small[a1 + c]
+                    val p10 = small[b0 + c]
+                    val p11 = small[b1 + c]
                     val top = p00 + (p01 - p00) * fx
                     val bot = p10 + (p11 - p10) * fx
-                    out[c * plane + v * s + u] = floor(top + (bot - top) * fy + 0.5).toInt() / 255f
+                    out[c * plane + ob + u] = floor(top + (bot - top) * fy + 0.5).toInt() / 255f
                 }
             }
         }

@@ -59,6 +59,8 @@ class TipPipeline(
         val ucThreads: Int = 2,
         val bind: MsModel.Bind = MsModel.Bind.NONE,
         val hint: Boolean = true,
+        /** FP16 on the CPU: an experiment, off unless asked for (`--ez ms_fp16 true`). */
+        val fp16: Boolean = false,
         /** ADPF target per run, ns. */
         val siseTargetNs: Long = 60_000_000,
         val ucTargetNs: Long = 12_000_000,
@@ -83,12 +85,12 @@ class TipPipeline(
         fun sum(k: String) = sums.getValue(k).jsonPrimitive.content
         val hints = if (opts.hint) context.getSystemService(PerformanceHintManager::class.java) else null
         siseWorker.init(hints, opts.siseTargetNs) {
-            val m = MsModel.fromAsset(context, SISE_ASSET, sum(SISE_FILE), TipSpec.SISE_SIZE, opts.siseThreads, opts.bind)
+            val m = MsModel.fromAsset(context, SISE_ASSET, sum(SISE_FILE), TipSpec.SISE_SIZE, opts.siseThreads, opts.bind, opts.fp16)
             siseModel = m
             siseChain = TipChain(spec, m, null)
         }
         ucWorker.init(hints, opts.ucTargetNs) {
-            val m = MsModel.fromAsset(context, UC_ASSET, sum(UC_FILE), spec.cropSize, opts.ucThreads, opts.bind)
+            val m = MsModel.fromAsset(context, UC_ASSET, sum(UC_FILE), spec.cropSize, opts.ucThreads, opts.bind, opts.fp16)
             ucModel = m
             ucChain = TipChain(spec, null, m)
         }

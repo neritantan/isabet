@@ -101,6 +101,9 @@ class TipStats(private val context: Context, maxGapMs: Long) {
             ) + "uc_nobox=%d tips=%d passed=%d held=%s far_from_eye=%d acquire_ms=%s e2e_ms=%s e2e_p90=%s box_age_ms=%s face_missing=%d/%d losses_ms=%s".format(
                 ucNoBox, tips, passed, held.entries.joinToString(",") { "${it.key.replace(' ', '_')}:${it.value}" }, farFromEye, acquireMs.joinToString(",") { "%.0f".format(it) }, med(tipE2e), p90(tipE2e), med(boxAge), faceMissing, faceFrames, losses.joinToString(",") { "%.0f".format(it) },
             )
+            // Every value of the window, for medians and p95s over a whole test (tag IsabetTipRaw).
+            raw = "raw sise=${csv(siseMs)} sise_prep=${csv(sisePrep)} uc=${csv(ucMs)} uc_prep=${csv(ucPrep)} " +
+                "mp=${csv(mpMs)} box_age=${csv(boxAge)} e2e=${csv(tipE2e)}"
             listOf(siseMs, sisePrep, ucMs, ucPrep, tipE2e, boxAge, mpMs, losses).forEach { it.clear() }
             frames = 0; bottles = 0; ucRuns = 0; ucNoBox = 0; tips = 0; faceFrames = 0; faceMissing = 0
             passed = 0; farFromEye = 0; held.clear(); acquireMs.clear()
@@ -108,7 +111,12 @@ class TipStats(private val context: Context, maxGapMs: Long) {
             s
         }
         Log.i(TAG, "$line ${heat()}")
+        Log.i(RAW_TAG, raw)
     }
+
+    private var raw = ""
+
+    private fun csv(v: List<Double>) = v.joinToString(",") { "%.1f".format(it) }
 
     private fun heat(): String {
         val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -123,5 +131,6 @@ class TipStats(private val context: Context, maxGapMs: Long) {
 
     companion object {
         const val TAG = "IsabetTip"
+        const val RAW_TAG = "IsabetTipRaw"
     }
 }

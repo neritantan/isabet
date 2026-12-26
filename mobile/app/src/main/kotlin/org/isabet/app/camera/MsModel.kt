@@ -47,7 +47,11 @@ class MsModel private constructor(
          * checking its sha256 against [sha256], and checks the input is
          * [1, 3, [side], [side]].
          */
-        fun fromAsset(ctx: Context, asset: String, sha256: String, side: Int, threads: Int, bind: Bind): MsModel {
+        fun fromAsset(
+            ctx: Context, asset: String, sha256: String, side: Int, threads: Int, bind: Bind,
+            /** FP16 arithmetic on the CPU (experiment, off by default: not checked against the references). */
+            fp16: Boolean = false,
+        ): MsModel {
             val got = ctx.assets.open(asset).use { s ->
                 val md = MessageDigest.getInstance("SHA-256")
                 val buf = ByteArray(1 shl 16)
@@ -66,7 +70,7 @@ class MsModel private constructor(
             fd.close()
             val c = MSContext()
             check(c.init(threads, bind.mode)) { "$asset: MSContext.init failed" }
-            check(c.addDeviceInfo(DeviceType.DT_CPU, false, 0)) { "$asset: CPU device failed" }
+            check(c.addDeviceInfo(DeviceType.DT_CPU, fp16, 0)) { "$asset: CPU device failed" }
             val m = Model()
             if (!m.build(map, ModelType.MT_MINDIR, c)) {
                 c.free()

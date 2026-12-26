@@ -44,9 +44,10 @@ class TipRefActivity : Activity() {
         val threads = intent.getIntExtra("threads", 2)
         val bind = intent.getStringExtra("ms_bind")?.let { MsModel.Bind.valueOf(it.uppercase()) } ?: MsModel.Bind.NONE
         val runs = intent.getIntExtra("runs", 50)
+        val fp16 = intent.getBooleanExtra("fp16", false)
         thread(name = "tipref") {
             try {
-                run(threads, bind, runs)
+                run(threads, bind, runs, fp16)
             } catch (e: Throwable) {
                 say("FAILED: $e")
                 Log.e(TAG, "failed", e)
@@ -74,7 +75,7 @@ class TipRefActivity : Activity() {
         return RgbaImage(buf, b.width, b.height).also { b.recycle() }
     }
 
-    private fun run(threads: Int, bind: MsModel.Bind, runs: Int) {
+    private fun run(threads: Int, bind: MsModel.Bind, runs: Int, fp16: Boolean) {
         // The app's external files folder, or its internal one: a folder adb pushed
         // there belongs to the shell user and the app may not read it, so the usual
         // way is /data/local/tmp + run-as cp into files/ (see the class comment).
@@ -84,13 +85,13 @@ class TipRefActivity : Activity() {
         val r = RefCases(dir)
         val frozen = TipPipeline.frozen(this) ?: error("app built without the tip models")
         val spec = TipSpec.from(frozen)
-        say("threads=$threads bind=$bind runs=$runs spec=$spec")
+        say("threads=$threads bind=$bind fp16=$fp16 runs=$runs spec=$spec")
         say("spec equals cases.json thresholds: ${spec == r.spec}")
         val sums = frozen.getValue("sha256") as kotlinx.serialization.json.JsonObject
         fun sum(k: String) = (sums.getValue(k) as kotlinx.serialization.json.JsonPrimitive).content
         val t0 = SystemClock.elapsedRealtime()
-        val sise = MsModel.fromAsset(this, TipPipeline.SISE_ASSET, sum(TipPipeline.SISE_FILE), TipSpec.SISE_SIZE, threads, bind)
-        val uc = MsModel.fromAsset(this, TipPipeline.UC_ASSET, sum(TipPipeline.UC_FILE), spec.cropSize, threads, bind)
+        val sise = MsModel.fromAsset(this, TipPipeline.SISE_ASSET, sum(TipPipeline.SISE_FILE), TipSpec.SISE_SIZE, threads, bind, fp16)
+        val uc = MsModel.fromAsset(this, TipPipeline.UC_ASSET, sum(TipPipeline.UC_FILE), spec.cropSize, threads, bind, fp16)
         say("models loaded in ${SystemClock.elapsedRealtime() - t0} ms (incl. sha256)")
         val chain = TipChain(spec, sise, uc)
 

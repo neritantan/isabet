@@ -87,7 +87,8 @@ with the same person and phone model as in training.
 **Read this with care:** one person, one bottle, one phone model; without the wrong-tip filter
 that was added later. It measures finding the tip in the image, not whether a drop lands in the eye.
 
-The app (PR #56) adds a wrong-tip filter on top of the detectors. It uses a tip only after it has
+The app (PR #56) adds a wrong-tip filter on top of the detectors. It was added after the
+final test showed some wrong tips. It uses a tip only after it has
 been consistent for 100 ms, rejects sudden jumps and tips outside the bottle box, and gives no
 aiming guidance when the tip is more than 60 mm from the eye. Its values were chosen by reasoning,
 not tuned on any recording, including test_02. Its effect has not been measured on the phone yet.

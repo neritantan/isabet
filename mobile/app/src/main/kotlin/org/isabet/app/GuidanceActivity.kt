@@ -268,7 +268,7 @@ abstract class GuidanceActivity : ComponentActivity() {
                 if (finderOn && dropWorker.working && aiming && tip != null) { // copies, so before the frame is handed on
                     val strip = GreyStrip.cut(RgbaImage(frame.buffer, frame.width, frame.height), tip, frame.tNs)
                     finder.onStrip(strip)
-                    stripRecorder?.strip(strip)
+                    stripRecorder?.strip(strip, gravity)
                 }
                 tips?.submit(frame.retain())
                 p.submit(frame)

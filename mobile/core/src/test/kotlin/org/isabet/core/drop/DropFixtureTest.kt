@@ -14,6 +14,7 @@ import org.isabet.core.Box
 import org.isabet.core.Point
 import org.isabet.core.tip.RgbaImage
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -29,8 +30,41 @@ import java.util.zip.CRC32
 class DropFixtureTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
-    fun `same as Python`(c: JsonObject) {
-        val finder = DropFinder(FinderParams(minFps = c.getValue("min_fps").jsonPrimitive.double))
+    fun `same as Python`(c: JsonObject) = replay(c, ::KotlinBackground)
+
+    /** What a [Background] promises is enough: nothing outside the area is used, and one is made for all frames. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cases")
+    fun `same with rubbish outside the area`(c: JsonObject) {
+        var made = 0
+        replay(c) {
+            made++
+            object : Background {
+                private val real = KotlinBackground()
+                private lateinit var area: Area
+                override var times: DropTimes? by real::times
+
+                private fun spoil(out: Grey) {
+                    for (i in 0 until area.w * area.h) if (i % area.w !in area.x0 until area.x1 || i / area.w !in area.y0 until area.y1) out.v[i] = i * 7919 and 0xFF
+                }
+
+                override fun frame(strip: GreyStrip, x: Int, y: Int, area: Area, out: Grey) {
+                    this.area = area
+                    real.frame(strip, x, y, area, out)
+                    spoil(out)
+                }
+
+                override fun neighbour(strip: GreyStrip, x: Int, y: Int, dx: Int, dy: Int, out: Grey) {
+                    real.neighbour(strip, x, y, dx, dy, out)
+                    spoil(out)
+                }
+            }
+        }
+        assertTrue(made <= 1, "made $made times")
+    }
+
+    private fun replay(c: JsonObject, background: () -> Background) {
+        val finder = DropFinder(FinderParams(minFps = c.getValue("min_fps").jsonPrimitive.double), background)
         val spots = HashMap<Long, List<Spot>>()
         for (call in c.getValue("calls").jsonArray.map { it.jsonObject }) {
             call["strip"]?.let { s ->

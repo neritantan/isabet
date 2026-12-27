@@ -35,6 +35,7 @@ import org.isabet.core.drop.DropFinder
 import org.isabet.core.drop.DropGate
 import org.isabet.core.drop.DropMode
 import org.isabet.core.drop.DropTrial
+import org.isabet.core.drop.DropWorker
 import org.isabet.core.drop.GreyStrip
 import org.isabet.core.tip.RgbaImage
 import org.isabet.core.tip.Tip
@@ -50,9 +51,6 @@ import org.isabet.core.ResultUpload
 import org.isabet.core.SharedFiles
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 
 /**
  * The guidance session, shared by both apps (flavors "classic" and "modern";
@@ -145,10 +143,18 @@ abstract class GuidanceActivity : ComponentActivity() {
     private lateinit var stats: TipStats
 
     // ---- the falling drop (:core drop), the same for both flavors ----
-    private val finder = DropFinder()
-    /** One thread for finder.onTip and finder.reset; work after shutdown is dropped. */
-    private val dropExecutor = ThreadPoolExecutor(
-        1, 1, 0, TimeUnit.MILLISECONDS, LinkedBlockingQueue(), ThreadPoolExecutor.DiscardPolicy(),
+    /** Its image step runs on OpenCV, or in Kotlin when the library does not load. */
+    private val finder = DropFinder(background = OpenCvBackground::orKotlin)
+    /** A filtered tip on its way to the finder; [tNs] is the tip's own frame. */
+    private class DropTip(val tNs: Long, val tip: Point, val bottle: Box)
+
+    /** The one thread for the finder. An error there turns automatic detection off for the session; the button stays. */
+    private val dropWorker = DropWorker<DropTip>(
+        DROP_MAX_WAITING,
+        work = ::lookForDrop,
+        reset = { finder.reset() },
+        skipped = { stripRecorder?.skipped(it.tNs, it.tip, it.bottle) },
+        failed = { Log.e(DROP_TAG, "drop finder failed: automatic detection is off for this session", it) },
     )
     /** Camera and button share it, so one drop counts once (session thread only). */
     private val dropGate = DropGate(rules.getValue("drop").jsonObject.getValue("window_ms").jsonPrimitive.long)
@@ -214,6 +220,8 @@ abstract class GuidanceActivity : ComponentActivity() {
             } ?: Log.w(TAG, "no gravity sensor: roll_deg will be NaN")
         }
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC // volume keys set the alert level
+        // loads OpenCV on the drop thread, before the first drop
+        if (dropTrial != null || AUTOMATIC_DROP) dropWorker.run { finder.prepare() }
         if (autoStartSession) startSession()
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
@@ -257,7 +265,7 @@ abstract class GuidanceActivity : ComponentActivity() {
                 frameH = frame.height
                 onCameraFrameUi(frame.tNs)
                 val tip = rawTip
-                if (finderOn && aiming && tip != null) { // copies, so before the frame is handed on
+                if (finderOn && dropWorker.working && aiming && tip != null) { // copies, so before the frame is handed on
                     val strip = GreyStrip.cut(RgbaImage(frame.buffer, frame.width, frame.height), tip, frame.tNs)
                     finder.onStrip(strip)
                     stripRecorder?.strip(strip)
@@ -421,6 +429,7 @@ abstract class GuidanceActivity : ComponentActivity() {
             speaking = null
             dropGate.reset()
             setAiming(false)
+            dropWorker.newSession()
             sessionStartedAt = java.time.Instant.now()
             run = next
         }
@@ -524,7 +533,7 @@ abstract class GuidanceActivity : ComponentActivity() {
     private fun setAiming(on: Boolean) {
         if (on == aiming) return
         aiming = on
-        dropExecutor.execute { finder.reset() }
+        dropWorker.reset()
     }
 
     /** uc thread: hands a filtered tip to the drop thread. */
@@ -533,30 +542,28 @@ abstract class GuidanceActivity : ComponentActivity() {
         // The finder runs only in trial mode for now (Enes decides when it may send DROP).
         if (!finderOn) return
         if (!aiming || safe == null || bottle == null) return
-        if (dropExecutor.queue.size >= DROP_MAX_WAITING) {
-            // The phone does not keep up: start afresh rather than decide late.
-            dropExecutor.queue.clear()
-            dropExecutor.execute { finder.reset() }
+        if (!dropWorker.offer(DropTip(r.tNs, Point(safe.x, safe.y), bottle))) {
             Log.w(DROP_TAG, "drop thread behind, queue emptied")
-            return
         }
-        dropExecutor.execute {
-            val t0 = System.nanoTime()
-            stripRecorder?.tip(r.tNs, Point(safe.x, safe.y), bottle)
-            val fall = finder.onTip(r.tNs, Point(safe.x, safe.y), bottle) // r.tNs: the tip's own frame
-            val now = SystemClock.elapsedRealtimeNanos()
-            val trial = dropTrial
-            trial?.timing(now, finder.fps, finder.framesLooked, (System.nanoTime() - t0) / 1e6)
-            when {
-                fall == null -> {}
-                trial != null -> trial.found(now, fall, eyes)
-                AUTOMATIC_DROP -> post {
-                    val s = run
-                    val state = lastState
-                    if (s != null && state != null && dropGate.automatic(now / 1_000_000, state) != null) s.drop()
-                }
-                else -> {}
+    }
+
+    /** Drop thread. */
+    private fun lookForDrop(t: DropTip) {
+        val t0 = System.nanoTime()
+        stripRecorder?.tip(t.tNs, t.tip, t.bottle)
+        val fall = finder.onTip(t.tNs, t.tip, t.bottle)
+        val now = SystemClock.elapsedRealtimeNanos()
+        val trial = dropTrial
+        trial?.timing(now, finder.fps, finder.framesLooked, (System.nanoTime() - t0) / 1e6)
+        when {
+            fall == null -> {}
+            trial != null -> trial.found(now, fall, eyes)
+            AUTOMATIC_DROP -> post {
+                val s = run
+                val state = lastState
+                if (s != null && state != null && dropGate.automatic(now / 1_000_000, state) != null) s.drop()
             }
+            else -> {}
         }
     }
 
@@ -663,7 +670,7 @@ abstract class GuidanceActivity : ComponentActivity() {
             t?.close()
             sessionExecutor.shutdown()
             sessionExecutor.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS)
-            dropExecutor.shutdownNow() // after uc and the session, which give it work
+            dropWorker.close() // after uc and the session, which give it work
             if (dropTrial != null) stripRecorder?.close()
             pl.release() // after the session thread, which plays the alerts
             Log.i(TAG, "onDestroy: models and threads closed in ${SystemClock.elapsedRealtime() - c0} ms")

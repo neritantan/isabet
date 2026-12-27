@@ -18,7 +18,9 @@ import kotlin.concurrent.thread
  * in the order it gets it, to [file] (uncompressed; gzip it on the PC). The
  * format is the one DropRealStripsTest reads from $ISABET_DATA/drop_strips:
  * little endian, 'S' tNs i64, frame number, x0, y0, width, height i32, grey
- * bytes; 'T' tNs i64, tip x, y, bottle x1, y1, x2, y2 f64. The strips show a
+ * bytes; 'T' tNs i64, tip x, y, bottle x1, y1, x2, y2 f64; 'X' the same for a tip
+ * the finder did not get, because the drop thread was behind (the finder was reset
+ * after such a run of tips). Older recordings have no 'X'. The strips show a
  * face: the file stays on the phone and in $ISABET_DATA, never in the repo.
  *
  * Flushed about once a second, since a force-stop skips [close]; the reader
@@ -46,7 +48,7 @@ class StripRecorder(val file: File) {
                         out.write(r.s.grey)
                     }
                     is T -> {
-                        head.put('T'.code.toByte()).putLong(r.tNs).putDouble(r.tip.x).putDouble(r.tip.y)
+                        head.put((if (r.given) 'T' else 'X').code.toByte()).putLong(r.tNs).putDouble(r.tip.x).putDouble(r.tip.y)
                             .putDouble(r.bottle.x1).putDouble(r.bottle.y1).putDouble(r.bottle.x2).putDouble(r.bottle.y2)
                         out.write(head.array(), 0, head.position())
                     }
@@ -57,7 +59,7 @@ class StripRecorder(val file: File) {
     }
 
     private class S(val s: GreyStrip, val n: Int)
-    private class T(val tNs: Long, val tip: Point, val bottle: Box)
+    private class T(val tNs: Long, val tip: Point, val bottle: Box, val given: Boolean)
 
     /** Camera thread: the strip just given to the finder (not copied: strips are not changed after cut). */
     fun strip(s: GreyStrip) {
@@ -66,7 +68,12 @@ class StripRecorder(val file: File) {
 
     /** Drop thread: the tip just given to the finder. */
     fun tip(tNs: Long, tip: Point, bottle: Box) {
-        if (!queue.offer(T(tNs, tip, bottle))) lost.incrementAndGet()
+        if (!queue.offer(T(tNs, tip, bottle, given = true))) lost.incrementAndGet()
+    }
+
+    /** uc thread: a tip the finder will not get, the drop thread being behind. */
+    fun skipped(tNs: Long, tip: Point, bottle: Box) {
+        if (!queue.offer(T(tNs, tip, bottle, given = false))) lost.incrementAndGet()
     }
 
     fun close() {

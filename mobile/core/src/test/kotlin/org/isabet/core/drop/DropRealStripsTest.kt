@@ -30,7 +30,7 @@ import kotlin.math.abs
  * A recording NAME.bin.gz (little endian) is the calls in order: 'S' tNs i64,
  * frame number, x0, y0, width, height i32, grey bytes; 'T' tNs i64, tip x, y and
  * bottle x1, y1, x2, y2 f64; 'X' the same for a tip the phone skipped (here it is
- * not); 'D' (36 bytes) is skipped. NAME.F.json is the
+ * not); 'G' (gravity, 32 bytes) and 'D' (36 bytes) are skipped. NAME.F.json is the
  * reference's answer with min_fps F.
  */
 class DropRealStripsTest {
@@ -94,6 +94,7 @@ class DropRealStripsTest {
                         finder.spotsByFrame().let(spots::putAll)
                         if (d != null) found.add(t to d)
                     }
+                    'G'.code -> buf(32)
                     'D'.code -> buf(36)
                     else -> error("bad record $kind in $bin")
                 }

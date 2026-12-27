@@ -33,6 +33,7 @@ import org.isabet.core.Box
 import org.isabet.core.Point
 import org.isabet.core.drop.DropFinder
 import org.isabet.core.drop.DropGate
+import org.isabet.core.drop.DropMode
 import org.isabet.core.drop.DropTrial
 import org.isabet.core.drop.GreyStrip
 import org.isabet.core.tip.RgbaImage
@@ -162,6 +163,8 @@ abstract class GuidanceActivity : ComponentActivity() {
     private val dropTrial: DropTrial? by lazy {
         if (intent.getBooleanExtra("drop_trial", false)) DropTrial { Log.i(DROP_TAG, it) } else null
     }
+    /** Whether strips are cut and tips handed on at all: the one place both sides ask. */
+    private val finderOn: Boolean by lazy { DropMode.finderRuns(dropTrial != null, AUTOMATIC_DROP) }
     /** uc's newest tip before the safety filter, camera pixels. */
     @Volatile private var rawTip: Point? = null
     /** Eye centres of the last session frame, camera pixels (trial log only). */
@@ -257,7 +260,7 @@ abstract class GuidanceActivity : ComponentActivity() {
                 frameH = frame.height
                 onCameraFrameUi(frame.tNs)
                 val tip = rawTip
-                if (dropTrial != null && aiming && tip != null) { // copies, so before the frame is handed on
+                if (finderOn && aiming && tip != null) { // copies, so before the frame is handed on
                     val strip = GreyStrip.cut(RgbaImage(frame.buffer, frame.width, frame.height), tip, frame.tNs)
                     finder.onStrip(strip)
                     stripRecorder?.strip(strip)
@@ -531,7 +534,7 @@ abstract class GuidanceActivity : ComponentActivity() {
     private fun findDrop(r: TipRun, safe: Tip?) {
         val bottle = r.bottle
         // The finder runs only in trial mode for now (Enes decides when it may send DROP).
-        if (dropTrial == null && !AUTOMATIC_DROP) return
+        if (!finderOn) return
         if (!aiming || safe == null || bottle == null) return
         if (dropExecutor.queue.size >= DROP_MAX_WAITING) {
             // The phone does not keep up: start afresh rather than decide late.

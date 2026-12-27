@@ -38,26 +38,44 @@ both are tested against the same scenarios.
 | --- | --- |
 | Face tracking, measurements, guidance and voice, on PC and Android | On `main` |
 | Results API on Huawei Cloud | On `main`, deployed |
-| Sending results from the app to that API | Client on `main`, not connected to the app yet |
-| Real bottle and tip detection on the phone | In [PR #56](https://github.com/neritantan/isabet/pull/56), not merged yet |
-| Real bottle and tip detection on the PC | On `main` (the model files are not public) |
-| Detecting the drop itself | Not available: the user presses a button |
+| Sending results from the app to that API | On `main`. Off until an API key is put on the phone |
+| Real bottle and tip detection, on the phone and the PC | On `main` (the model files are not public) |
+| Detecting the drop itself | The finder is on `main`, but the app does not use it yet: the user presses the DAMLA ("drop") button |
 
-Until PR #56 is merged, the phone app on `main` can only find a tip marked with a green ring. The
-ring is a development tool, not part of the product.
+**Two Android apps** are built from the same code and can be installed side by side. They differ only in the screen:
+
+- **modern** ("İsabet") is the main app, with the screen made for users.
+- **classic** ("İsabet Test") is the technical screen, with boxes, eye lines and numbers.
+
+### Automatic drop detection (not in the app yet)
+
+The drop finder ([PR #66](https://github.com/neritantan/isabet/pull/66)) looks for something
+falling from the bottle tip, without a trained model. We tested it on a PC, on recordings, imitating
+the phone's conditions:
+
+- It found 30 of 34 real drops, all from one person.
+- It gave no false alarm in 4.6 minutes of recordings without drops.
+- In a bright room in front of a light wall, some drops are missed.
+- It needs a 60 fps camera. At 30 fps only the button works.
+
+On the phone it still takes too long per frame, and we are making it faster. It sees a drop fall;
+it cannot tell whether the drop went into the eye.
 
 ## Huawei technologies
 
-- **MindSpore Lite 2.11.0, on the phone.** *Applies once PR #56 is merged.* It runs the bottle
-  and tip detectors on the phone's CPU, from models converted to MindSpore Lite's `.ms` format.
+- **MindSpore Lite 2.11.0, on the phone.** It runs the bottle and tip detectors on the
+  phone's CPU, from models converted to MindSpore Lite's `.ms` format.
 - **Huawei Cloud Flexus L.** One small server hosts our HTTPS results API
   ([`cloud/api`](cloud/api)).
 - **Huawei Cloud OBS.** A private bucket where the API stores session results and from which it
   can offer model updates through short-lived links.
 
+The first result sent from a real phone through the Flexus server to OBS was verified on
+26 December 2026.
+
 The API accepts only a session summary (counts, times, flags) and a random device ID, never
-images or video. The app's [API client](docs/notes/android-cloud-client.md)
-is on `main` but is not connected to the app yet, so **the app currently sends nothing to the cloud**.
+images or video. The app sends this summary after each session, but only if an
+[API key has been put on the phone](docs/notes/android-cloud-client.md). Without a key it sends nothing.
 
 ## Test result
 
@@ -90,19 +108,45 @@ never been tried on another bottle.
 **Read this with care:** one person, one bottle (same bottle as in training), one phone model; without the wrong-tip filter
 that was added later. It measures finding the tip in the image, not whether a drop lands in the eye.
 
-The app (PR #56) adds a wrong-tip filter on top of the detectors. It was added after the
-final test showed some wrong tips. It uses a tip only after it has
-been consistent for 100 ms, rejects sudden jumps and tips outside the bottle box, and gives no
-aiming guidance when the tip is more than 60 mm from the eye. Its values were chosen by reasoning,
-not tuned on any recording, including test_02. Its effect has not been measured on the phone yet.
+### The app's settings differ from the test
+
+**The 87.4% was not measured with the settings the app uses.** These were changed or added after the final test:
+
+| Setting | In the app |
+| --- | --- |
+| Number format of both models | FP16 (16-bit) |
+| Input of the bottle model | 640x384, with the same weights as the 640x640 model |
+| How long a bottle box may be used | 300 ms (170 ms in the frozen test settings) |
+| Wrong-tip filter | On (the test had none) |
+| Largest tip-to-eye distance for aiming guidance | 100 mm (first set to 60 mm) |
+
+The filter was added because the final test showed some wrong tips. It uses a tip only after it has
+been consistent for 100 ms, and rejects sudden jumps and tips outside the bottle box. We have not
+measured how many wrong tips it stops on the phone.
+
+### Speed on the phone
+
+Short trials with these settings: **one phone (Xiaomi 2506BPN68G), one person, one session**, 30 seconds of aiming each,
+with the camera at 60 fps. Times are medians.
+
+| Trial | Bottle model | Tips reaching the guidance | Longest gap without a tip |
+| --- | --- | --- | --- |
+| Bottle over the eye | 70 ms | 25.0 per second | 216 ms |
+| Bottle over the eye, repeated | 68 ms | 25.4 per second | 67 ms |
+| Bottle about 2 cm away, tilted about 45° | 75 ms | 24.2 per second | 100 ms |
+
+These trials show speed, not accuracy: the tips were not compared with hand-marked ones.
+Details and other settings: [docs/notes/android-real-tip.md](docs/notes/android-real-tip.md).
 
 ## Limits and next steps
 
 **Limits**
 
-- The test is small (see above). Other people, phones and lighting are not tested.
+- The test is small (see above). Other people and phones are not tested, and lighting has not been tested systematically.
+- In one phone trial with strong light behind the user, the tip was found less often. The cause has not been isolated: the bottle model also ran slower at that moment.
 - **Only one bottle:** the test used the same bottle as in training. No other bottle has been tried.
-- Accuracy and speed of the real detectors on the phone itself are not measured yet.
+- Accuracy with the app's settings is not measured. Speed was measured only in short trials on one phone.
+- The app does not detect the drop: the user presses a button. It cannot tell whether the drop went into the eye.
 - **Weak spot:** tips pointing sideways or up are found less often than tips pointing down (69.2% and 75.0%, against 98.1%).
 - The tip can be missed when it points straight at the camera (not covered by the final test).
 - The bottle can be missed when it is very close to the camera.
@@ -112,18 +156,17 @@ not tuned on any recording, including test_02. Its effect has not been measured 
 
 **Next steps**
 
-1. Merge the real detectors and measure them on the phone, with the wrong-tip filter.
-2. Test with more people, bottles and phones.
-3. Detect the drop automatically instead of using a button.
-4. Connect the API client to the app.
-5. Replace the synthetic voice with human recordings.
+1. Measure accuracy on the phone with the app's settings, including the wrong-tip filter.
+2. Make the drop finder fast enough on the phone and connect it to the app.
+3. Test with more people, bottles, phones and lighting.
+4. Replace the synthetic voice with human recordings.
 
 ## Repository layout
 
 | Folder | Contents |
 | --- | --- |
 | [`app/`](app) | PC version and evaluation code (Python) |
-| [`mobile/`](mobile) | Android version (Kotlin): `core` is the guidance logic, `app` the camera and screens |
+| [`mobile/`](mobile) | Android version (Kotlin): `core` is the guidance logic, `app` the camera and the two apps' screens |
 | [`cloud/`](cloud) | Results API (`api`) and server setup (`deploy`) |
 | [`shared/`](shared) | Rules, alert texts, sounds, data formats and test scenarios used by all parts |
 | [`tools/`](tools) | Reports and helper scripts |
@@ -145,11 +188,20 @@ make run-file VIDEO=/path/to/video.mp4   # face tracking and guidance on a video
 **Android** (needs JDK 21, the Android SDK and a phone with Android 9 or later; run `make setup` first)
 
 ```bash
-make android         # tests and debug APK
-make install-phone   # installs it over USB
+make android                              # tests and debug APKs of both apps
+cd mobile
+./gradlew :app:assembleModernDevice       # the main app, "İsabet"
+./gradlew :app:assembleClassicDevice      # the technical app, "İsabet Test"
+adb install -r app/build/outputs/apk/modern/device/app-modern-device.apk
+adb install -r app/build/outputs/apk/classic/device/app-classic-device.apk
 ```
 
-After PR #56, the build also needs the bottle and tip model files, which are not public.
+Use these `device` builds on the phone. With the tip models inside, a debug build closes as soon as
+they load, because of a [bug in MindSpore Lite](docs/notes/android-real-tip.md#mindspore-jni-bug-and-the-device-build).
+Only one of the two apps can use the camera at a time, and each needs its own API key. More:
+[docs/notes/android-two-apps.md](docs/notes/android-two-apps.md).
+
+The build takes the bottle and tip models from `$ISABET_DATA/models`. They are not public.
 Without them the app runs but cannot find the tip.
 
 **Cloud** (tests run locally, no cloud account needed)
@@ -169,8 +221,10 @@ Our own code is licensed under the [GNU AGPL-3.0](LICENSE). That does not cover 
 | --- | --- | --- |
 | [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) | Base model (YOLO26n) and training of the bottle and tip detectors | [AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE), or a paid enterprise licence |
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its [Face Landmarker model](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) | Face tracking | [Apache-2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) |
-| [MindSpore Lite](https://github.com/mindspore-ai/mindspore-lite) | Running models on the phone (PR #56) | Apache-2.0 |
+| [MindSpore Lite](https://github.com/mindspore-ai/mindspore-lite) | Running the bottle and tip detectors on the phone | Apache-2.0 |
 | [OpenCV](https://github.com/opencv/opencv) | Finding the falling drop. In the app: the library itself (`org.opencv:opencv` 5.1.0, arm64-v8a). In `mobile/core`: DIS optical flow ported to Kotlin (`drop/Flow.kt`), used when the library does not load | [Apache-2.0](https://github.com/opencv/opencv/blob/5.x/LICENSE); the ported files carry a BSD notice, kept in `Flow.kt` |
+| [Nunito](https://github.com/googlefonts/nunito) | Digits in the modern app | [SIL OFL 1.1](mobile/app/src/modern/assets/fonts/OFL-Nunito.txt) |
+| [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) | Text in the modern app | [SIL OFL 1.1](mobile/app/src/modern/assets/fonts/OFL-AtkinsonHyperlegibleNext.txt) |
 | [CoTracker3](https://github.com/facebookresearch/co-tracker) (Meta) | Carrying hand-clicked tip labels across training frames (`cotracker3_offline`) | Mostly [CC BY-NC 4.0](https://github.com/facebookresearch/co-tracker/blob/main/LICENSE.md), non-commercial |
 | [SAM 2.1](https://github.com/facebookresearch/sam2) (Meta) | Tracking the bottle box between clicks; its output was used to train both detectors (`sam2.1_b.pt`) | [Apache-2.0](https://github.com/facebookresearch/sam2/blob/main/LICENSE) |
 | Turkish sounds in `shared/audio/tr/` | Voice alerts | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), non-commercial |

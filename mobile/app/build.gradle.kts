@@ -82,8 +82,9 @@ android {
             excludes += listOf("armeabi-v7a", "x86", "x86_64").flatMap { abi ->
                 listOf("lib/$abi/libopencv_java5.so", "lib/$abi/libc++_shared.so")
             }
-            // OpenCV brings the C++ runtime; if another library does too, one copy is enough.
-            pickFirsts += "lib/arm64-v8a/libc++_shared.so"
+            // The C++ runtime (libc++_shared.so) in the APK is OpenCV's, NDK r27; no
+            // other library brings one (MindSpore Lite 2.11.0 has its own inside). No
+            // pickFirsts: should a second one appear, the build stops and we compare.
         }
     }
 

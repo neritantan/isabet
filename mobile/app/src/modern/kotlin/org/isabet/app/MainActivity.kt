@@ -117,6 +117,12 @@ class MainActivity : GuidanceActivity() {
         val changed = prev == null || prev.screen != model.screen || prev.look != model.look ||
             prev.messageId != model.messageId || prev.secondsLeft != model.secondsLeft || prev.drops != model.drops ||
             prev.icon != model.icon || out.state == GuidanceState.RESULT
+        if (changed) {
+            // what the screen says, for checking against the voice and the state in the run log
+            android.util.Log.i(TAG, "ui t=%d state=%s screen=%s look=%s msg=%s voice=%s side=%s drops=%d secs=%d".format(
+                t, out.state, model.screen, model.look, model.messageId ?: "-", facts.voice ?: "-",
+                model.ringEye ?: "-", model.drops, model.secondsLeft))
+        }
         if (!changed && now - lastPostedNs < UI_PERIOD_MS * 1_000_000) return
         lastPosted = model
         lastPostedNs = now

@@ -85,6 +85,19 @@ class ResultUploadTest {
     }
 
     @Test
+    fun `the Android app's body matches the schema, with either sise and the demo rules`() {
+        for (s384 in listOf(true, false)) {
+            val j = ResultUpload.resultJson(
+                full, Instant.parse("2026-12-26T12:30:05Z"), "0.1.0",
+                SharedFiles.rules("demo").getValue("rules_version").jsonPrimitive.content, ResultUpload.androidModels(s384),
+            )
+            assertEquals(emptyList<String>(), MiniSchema.errors(schema, j))
+        }
+        assertEquals("sise_real640_640x384", ResultUpload.androidModels(true)["bottle_detector"])
+        assertEquals("sise_real640", ResultUpload.androidModels(false)["bottle_detector"])
+    }
+
+    @Test
     fun `exactly the required fields are sent, without completed`() {
         val required = schema.getValue("required").jsonArray.map { it.jsonPrimitive.content }.toSet()
         assertEquals(required, json(full).keys)

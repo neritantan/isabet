@@ -44,6 +44,8 @@ import org.isabet.core.tip.BoxState
 import org.isabet.core.tip.FacePairQueue
 import org.isabet.core.GuidanceState
 import org.isabet.core.SessionResult
+import org.isabet.core.ResultUpload
+import org.isabet.core.UploadStatusText
 import org.isabet.core.SharedFiles
 import java.util.ArrayDeque
 import java.util.concurrent.ExecutorService
@@ -83,6 +85,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var resultText: TextView
     private lateinit var player: AlertPlayer
     private val rules = SharedFiles.rules(RULES_OVERRIDE)
+
+    /** When the current session started (result.json started_at). */
+    @Volatile private var sessionStartedAt: java.time.Instant = java.time.Instant.now()
+
+    /** The 640 x 384 sise runs (result.json models; set when the tip models load). */
+    @Volatile private var sise384 = false
     private val alerts = SharedFiles.alerts()
     @Volatile private var run: GuidanceRun? = null
     private var lastState: GuidanceState? = null
@@ -137,6 +145,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // the cloud client: takes a pushed settings file, retries kept results; off without a key
+        ResultUploader.get(this).start()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
         overlay = OverlayView(this, FACE_STALE_NS)
@@ -336,6 +346,7 @@ class MainActivity : ComponentActivity() {
             Log.i(TAG, "tip models loaded $opts spec=${tips!!.spec}")
             Log.i(TAG, "box age limit ${tips!!.maxBoxAgeMs} ms (app setting; FROZEN max_box_age_ms ${tips!!.spec.maxBoxAgeMs})")
             Log.i(TAG, "sise model " + if (opts.sise384) "640x384 (default; --es sise 640 for the frozen one)" else "640x640 (frozen)")
+            sise384 = opts.sise384
         } catch (e: Exception) {
             tips = null
             tipProblem = "tip models failed: ${e.message}"
@@ -399,6 +410,7 @@ class MainActivity : ComponentActivity() {
             player.stop()
             lastState = null
             speaking = null
+            sessionStartedAt = java.time.Instant.now()
             run = next
         }
         resultScreen.visibility = View.GONE
@@ -494,8 +506,27 @@ class MainActivity : ComponentActivity() {
             val res = r.result()
             Log.i(TAG, "result $res")
             status.post { showResult(res) }
+            upload(res, sessionStartedAt)
         } else {
             status.post { status.text = text }
+        }
+    }
+
+    /**
+     * Sends the result to the cloud in the background (off without a key: then
+     * nothing changes on screen). The outcome is a line under the result.
+     */
+    private fun upload(res: SessionResult, startedAt: java.time.Instant) {
+        try {
+            ResultUploader.get(this).send(
+                res, startedAt, rules.getValue("rules_version").jsonPrimitive.content,
+                ResultUpload.androidModels(sise384),
+            ) { s ->
+                Log.i(TAG, "upload $s started_at=$startedAt at=${java.time.Instant.now()}")
+                UploadStatusText.tr(s)?.let { line -> resultText.append("\n$line\n") }
+            }
+        } catch (e: Exception) { // never let the upload touch the session or the screen
+            Log.w(TAG, "upload not started: ${e.javaClass.simpleName}")
         }
     }
 

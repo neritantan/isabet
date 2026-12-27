@@ -134,6 +134,13 @@ class DropFinder(val params: FinderParams = FinderParams()) {
     var fps = 0.0
         private set
 
+    /** Profiling only (step times per frame looked at); null: nothing is timed. */
+    var times: DropTimes?
+        get() = spotFinder.times
+        set(v) {
+            spotFinder.times = v
+        }
+
     /** Every camera frame, in time order. */
     fun onStrip(s: GreyStrip) = ring.add(s)
 
@@ -172,7 +179,9 @@ class DropFinder(val params: FinderParams = FinderParams()) {
             r.spots = spotFinder.find(r, rows[i - 1], rows[i + 1])
             framesLooked++
         }
+        val f0 = System.nanoTime()
         val found = fallFit.falls(rows)
+        times?.fits?.add(System.nanoTime() - f0)
         if (found.isEmpty()) return null
         val best = found.maxBy { it.n } // the first of the longest
         val end = rows[found.maxOf { it.last }].tNs

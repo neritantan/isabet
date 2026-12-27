@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modern debug and device builds only: every screen with fake data, no camera (GalleryActivity). -->
+<!-- Modern debug and device builds only, no camera: every screen with fake data (GalleryActivity),
+     the drop finder's cost on drawn strips (DropBenchActivity). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
             android:name=".GalleryActivity"
+            android:exported="true"
+            android:screenOrientation="portrait" />
+        <activity
+            android:name=".DropBenchActivity"
             android:exported="true"
             android:screenOrientation="portrait" />
     </application>

@@ -84,7 +84,20 @@ internal class SpotFinder(private val p: FallParams) {
     private val flow = Flow()
     private val median = WideMedian(STRIP_W)
 
+    /** Profiling only; null: nothing is timed. */
+    var times: DropTimes? = null
+
     fun find(cur: Row, prev: Row, next: Row): List<Spot> {
+        val t = times ?: return work(cur, prev, next)
+        try {
+            return work(cur, prev, next)
+        } finally {
+            t.frameDone()
+        }
+    }
+
+    private fun work(cur: Row, prev: Row, next: Row): List<Spot> {
+        val t = times
         val k = cur.mm
         val h = min(p.lenMm / k, (STRIP_H - TIP_Y - 1).toDouble()).toInt()
         if (h < 15) return emptyList()
@@ -93,16 +106,16 @@ internal class SpotFinder(private val p: FallParams) {
         val half = (p.halfMm / k).toInt()
         val x0 = max(0, TIP_X - half)
         val x1 = min(STRIP_W, TIP_X + half + 1)
-        smooth(cur, z.a)
-        flow.from(z.a)
+        timed(t, DropTimes.SMOOTH) { smooth(cur, z.a) }
+        timed(t, DropTimes.FLOW) { flow.from(z.a) }
         listOf(prev, next).forEachIndexed { i, r ->
-            smooth(r, z.b)
+            timed(t, DropTimes.SMOOTH) { smooth(r, z.b) }
             background(z, r.ox - cur.ox, r.oy - cur.oy, z.bg[i], max(0, x0 - 2), min(STRIP_W, x1 + 2), TIP_Y - 2, min(rows, TIP_Y + h + 2))
         }
         val w = x1 - x0
-        val m = difference(z, x0, w, h)
-        val on = changed(z, m, x0, w, h) ?: return emptyList()
-        val out = blobs(on, m, w, h).mapNotNull { spot(it, k, cur, x0) }
+        val m = timed(t, DropTimes.THRESHOLD) { difference(z, x0, w, h) }
+        val on = timed(t, DropTimes.THRESHOLD) { changed(z, m, x0, w, h) } ?: return emptyList()
+        val out = timed(t, DropTimes.BLOBS) { blobs(on, m, w, h).mapNotNull { spot(it, k, cur, x0) } }
         return if (out.size <= p.many) out else emptyList()
     }
 
@@ -117,8 +130,13 @@ internal class SpotFinder(private val p: FallParams) {
      * a plain wall it would otherwise follow the drop and erase it.
      */
     private fun background(z: Work, dx: Int, dy: Int, out: Grey, x0: Int, x1: Int, y0: Int, y1: Int) {
+        val t = times
+        val w0 = if (t != null) System.nanoTime() else 0L
         Images.shift(z.b, dx, dy, z.c)
+        val f0 = if (t != null) System.nanoTime() else 0L
         flow.to(z.c, z.u, z.w)
+        val f1 = if (t != null) System.nanoTime() else 0L
+        t?.add(DropTimes.FLOW, f1 - f0)
         // what the medians of the window can see
         val wx0 = max(0, x0 - REACH)
         val wx1 = min(STRIP_W, x1 + REACH)
@@ -133,11 +151,20 @@ internal class SpotFinder(private val p: FallParams) {
             z.v.v[o] = Images.sample(z.c, (o - y * STRIP_W) + z.u.v[o], y + z.w.v[o])
         }
         absDiff(z.a, z.c, z.e, wx0, wx1, wy0, wy1)
+        val m0 = if (t != null) System.nanoTime() else 0L
         median.run(z.e, x0, x1, y0, y1, z.e0)
+        val m1 = if (t != null) System.nanoTime() else 0L
         absDiff(z.a, z.v, z.e, wx0, wx1, wy0, wy1)
+        val m2 = if (t != null) System.nanoTime() else 0L
         median.run(z.e, x0, x1, y0, y1, z.e1)
+        val m3 = if (t != null) System.nanoTime() else 0L
         for (y in y0 until y1) for (o in y * STRIP_W + x0 until y * STRIP_W + x1) {
             out.v[o] = if (z.e0.v[o] <= z.e1.v[o] + 1) z.c.v[o] else z.v.v[o]
+        }
+        if (t != null) {
+            val med = (m1 - m0) + (m3 - m2)
+            t.add(DropTimes.MEDIAN, med)
+            t.add(DropTimes.WARP, System.nanoTime() - w0 - (f1 - f0) - med)
         }
     }
 

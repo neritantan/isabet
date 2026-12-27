@@ -7,6 +7,7 @@ import org.isabet.core.AimInfo
 import org.isabet.core.Box
 import org.isabet.core.Event
 import org.isabet.core.FrameMeasures
+import org.isabet.core.GuidanceMachine
 import org.isabet.core.GuidanceState
 import org.isabet.core.Measures
 import org.isabet.core.Scale
@@ -56,7 +57,12 @@ class GuidanceRun(
         val started: Started?,
         val events: List<Event>,
         val tipMs: Double,
+        /** The state machine's conditions on this frame (alert ids). */
+        val conditions: List<String> = emptyList(),
     )
+
+    /** The session's state machine, for the screen's read-only getters. */
+    val machine: GuidanceMachine get() = session.machine
 
     fun drop() {
         dropPending = true
@@ -86,7 +92,7 @@ class GuidanceRun(
         }
         val out = session.process(m, tip, events)
         aim = tip?.let { session.machine.aimInfo(m, it) }
-        return Out(m, tip, out.step.state, out.started, events, tipMs)
+        return Out(m, tip, out.step.state, out.started, events, tipMs, out.step.conditions)
     }
 
     fun result(): SessionResult = session.result()

@@ -1,0 +1,126 @@
+package org.isabet.app.ui
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import androidx.core.graphics.PathParser
+import org.isabet.core.ui.WarningIcon
+
+/** One SVG path: data, fill (null: none), stroke and its width, dashes (in the view box's units). */
+class Shape(d: String, val fill: Int?, val stroke: Int? = Theme.NAVY, val strokeW: Float = 6f, val dash: FloatArray? = null) {
+    val path: Path = PathParser.createPathFromPathData(d)
+}
+
+/**
+ * Draws the design's SVG shapes (docs/android-ui.md section 8 and the html
+ * drawings) on a canvas: [shapes] in a [vw] x [vh] view box, fitted into
+ * the box at ([x], [y]) of [w] x [h] px. Paints are reused; strokes scale with
+ * the view box, dashes too.
+ */
+class Drawing(val vw: Float, val vh: Float, val shapes: List<Shape>) {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    fun draw(c: Canvas, x: Float, y: Float, w: Float, h: Float) {
+        val s = minOf(w / vw, h / vh)
+        c.save()
+        c.translate(x + (w - vw * s) / 2, y + (h - vh * s) / 2)
+        c.scale(s, s)
+        for (sh in shapes) {
+            sh.fill?.let { fill.color = it; c.drawPath(sh.path, fill) }
+            sh.stroke?.let {
+                stroke.color = it
+                stroke.strokeWidth = sh.strokeW
+                stroke.pathEffect = sh.dash?.let { d -> android.graphics.DashPathEffect(d, 0f) }
+                c.drawPath(sh.path, stroke)
+            }
+        }
+        c.restore()
+    }
+}
+
+/** The design's drawings. */
+object Drawings {
+    private val N = Theme.NAVY
+    private val H = Theme.HIGHLIGHT
+
+    private fun icon(vararg s: Shape) = Drawing(96f, 96f, s.toList())
+
+    private val FACE = "M20 44A28 30 0 0 1 76 44C76 66 64 78 48 78S20 66 20 44Z"
+    private val PHONE = "M16 20H34Q40 20 40 26V70Q40 76 34 76H16Q10 76 10 70V26Q10 20 16 20Z"
+    private val HEAD = "M30 50L16 56L27 66A24 24 0 1 0 30 50Z"
+    private val OPEN_EYE = "M12 48Q48 6 84 48Q48 90 12 48Z"
+    private val LID = "M12 42Q48 82 84 42"
+    private val BOTTLE = "M37 16H59Q62 16 62 19V48L54 58L51 74H45L42 58L34 48V19Q34 16 37 16Z"
+
+    /** Section 8, view box 96 x 96, navy stroke 6. */
+    val ICONS: Map<WarningIcon, Drawing> = mapOf(
+        WarningIcon.FACE_MISSING to icon(Shape(FACE, H, dash = floatArrayOf(9f, 11f)), Shape("M38 40V42M58 40V42M38 58Q48 65 58 58", null)),
+        WarningIcon.HEAD_STRAIGHT to icon(Shape(FACE, H), Shape("M38 40V42M58 40V42M38 58Q48 65 58 58M48 88V92M48 4V8", null)),
+        WarningIcon.EYE_HIDDEN to icon(Shape(OPEN_EYE, H), Shape("M48 38A10 10 0 0 1 48 58A10 10 0 0 1 48 38ZM18 80L78 16", null)),
+        WarningIcon.BOTTLE_MISSING to icon(Shape(BOTTLE, H), Shape("M34 30H62M8 26V8H24M72 8H88V26M88 70V88H72M24 88H8V70", null)),
+        WarningIcon.TOO_DARK to icon(Shape("M38 68V62C30 56 25 49 25 40A23 23 0 0 1 71 40C71 49 66 56 58 62V68Z", H), Shape("M40 80H56M44 90H52", null)),
+        WarningIcon.TOO_CLOSE_TO_CAMERA to icon(Shape(PHONE, H), Shape("M52 48H88M73 32L89 48L73 64", null)),
+        WarningIcon.TOO_FAR_FROM_CAMERA to icon(Shape(PHONE, H), Shape("M88 48H54M69 32L53 48L69 64", null)),
+        WarningIcon.TILT_BACK to icon(Shape(HEAD, H), Shape("M22 30Q46 2 74 24M77 8L76 27L57 27", null)),
+        WarningIcon.TILT_FORWARD to icon(Shape(HEAD, H), Shape("M78 26Q50 2 24 22M20 6L21 25L40 25", null)),
+        WarningIcon.HOLD_STEADY to icon(Shape("M36 12H60Q68 12 68 20V76Q68 84 60 84H36Q28 84 28 76V20Q28 12 36 12Z", H), Shape("M12 32V64M84 32V64", null)),
+        WarningIcon.TIP_NOT_ALIGNED to icon(
+            Shape("M36 18A30 30 0 0 1 36 78A30 30 0 0 1 36 18Z", null, dash = floatArrayOf(9f, 11f)),
+            Shape("M78 30C78 30 90 44 90 52A12 11 0 0 1 66 52C66 44 78 30 78 30Z", H), Shape("M58 48H34M44 38L34 48L44 58", null),
+        ),
+        WarningIcon.TIP_TOO_CLOSE to icon(
+            Shape("M36 8C36 8 64 42 64 60A28 27 0 0 1 8 60C8 42 36 8 36 8Z", Theme.PEACH_BRIGHT),
+            Shape("M36 46A14 14 0 0 1 36 74A14 14 0 0 1 36 46Z", null, dash = floatArrayOf(9f, 11f)), Shape("M82 72V26M70 38L82 25L94 38", null),
+        ),
+        WarningIcon.CLOSE_EYE to icon(Shape(LID, null), Shape("M20 60L14 70M37 69L34 81M59 69L62 81M76 60L82 70", null)),
+        WarningIcon.DO_NOT_SQUEEZE to icon(Shape(LID, null), Shape("M28 82Q38 72 48 82T68 82", null)),
+        WarningIcon.TIME_UP to icon(Shape(OPEN_EYE, H), Shape("M48 38A10 10 0 0 1 48 58A10 10 0 0 1 48 38Z", N)),
+    )
+
+    /** The bottle alone (neutral aiming dial). */
+    val BOTTLE_ONLY = icon(Shape(BOTTLE, H))
+
+    /** Opening screen drop with a calm face, 190 x 236 dp. */
+    val OPENING_DROP = Drawing(190f, 236f, listOf(
+        Shape("M95 8C95 8 182 104 182 148A87 80 0 0 1 8 148C8 104 95 8 95 8Z", H, strokeW = 7f),
+        Shape("M50 142Q63 154 76 142M114 142Q127 154 140 142M74 176Q95 194 116 176", null, strokeW = 7f),
+    ))
+
+    /** Preparation drop, 50 x 64 view box. */
+    private const val PROGRESS_DROP = "M25 4C25 4 46 28 46 41A21 19 0 0 1 4 41C4 28 25 4 25 4Z"
+    val DROP_FULL = Drawing(50f, 64f, listOf(Shape(PROGRESS_DROP, N, strokeW = 5f)))
+    val DROP_EMPTY = Drawing(50f, 64f, listOf(Shape(PROGRESS_DROP, Theme.WHITE, strokeW = 5f)))
+
+    /** Time-up check, view box 84. */
+    val BIG_CHECK = Drawing(84f, 84f, listOf(Shape("M18 44L36 61L67 25", null, strokeW = 11f)))
+
+    /** Result face, view box 220 x 168 (eye circle drawn separately). */
+    val CALM_FACE_BASE = listOf(
+        Shape("M42 100C36 34 72 6 110 6S184 34 178 100C178 142 146 166 110 166S42 142 42 100Z", android.graphics.Color.parseColor("#F6D9C6"), null),
+        Shape("M42 92C32 30 70 4 110 4S188 30 178 92C172 62 154 44 128 40C104 52 72 48 58 62C48 70 44 80 42 92Z", Theme.WHITE, null),
+    )
+    val CALM_FACE_FEATURES = listOf(
+        Shape("M64 90Q79 102 94 90M126 90Q141 102 156 90", null, strokeW = 5f),
+        Shape("M106 108Q110 114 116 108M90 134Q110 148 130 134", null, android.graphics.Color.parseColor("#A86B5B"), 5f),
+    )
+
+    /** Answer icons, view box 84: navy disc with a white mark. */
+    fun answerIcon(mark: String) = Drawing(84f, 84f, listOf(
+        Shape("M42 0A42 42 0 1 1 42 84A42 42 0 1 1 42 0Z", N, null),
+        Shape(mark, null, Theme.WHITE, 9f),
+    ))
+    val ANSWER_YES = answerIcon("M23 43L37 57L62 29")
+    val ANSWER_UNSURE = answerIcon("M20 46C27 32 35 32 42 42S57 52 64 38")
+    val ANSWER_NO = answerIcon("M24 42H60")
+
+    /** Cloud, view box 64 x 48. Queued (no icon in the spec): a cloud with an up arrow. */
+    private const val CLOUD = "M18 43A14 14 0 0 1 16 15A18 18 0 0 1 50 19A12 12 0 0 1 49 43Z"
+    val CLOUD_SAVED = Drawing(64f, 48f, listOf(Shape(CLOUD, null, strokeW = 5f), Shape("M24 29L31 36L43 23", null, strokeW = 5f)))
+    val CLOUD_FAILED = Drawing(64f, 48f, listOf(Shape(CLOUD, null, strokeW = 5f), Shape("M24 30H42", null, strokeW = 5f)))
+    val CLOUD_QUEUED = Drawing(64f, 48f, listOf(Shape(CLOUD, null, strokeW = 5f), Shape("M33 37V23M27 28L33 22L39 28", null, strokeW = 5f)))
+}

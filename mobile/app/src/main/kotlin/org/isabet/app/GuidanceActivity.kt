@@ -2,23 +2,14 @@ package org.isabet.app
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.TypedValue
-import android.view.Gravity
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.view.PreviewView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.camera.core.Preview
 import com.google.mediapipe.tasks.core.Delegate
 import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.app.camera.AdaptiveSource
@@ -44,28 +35,24 @@ import org.isabet.core.tip.BoxState
 import org.isabet.core.tip.FacePairQueue
 import org.isabet.core.GuidanceState
 import org.isabet.core.SessionResult
+import org.isabet.core.UploadStatus
 import org.isabet.core.ResultUpload
-import org.isabet.core.UploadStatusText
 import org.isabet.core.SharedFiles
-import java.util.ArrayDeque
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * The bare-minimum guidance app. Camera screen: the front camera in portrait at
+ * The guidance session, shared by both apps (flavors "classic" and "modern";
+ * each has its own screen, a MainActivity subclassing this). Here: the front camera in portrait at
  * the highest rate that really delivers (60 fps, else 30; measured from frame
  * timestamps, [AdaptiveSource]), FaceLandmarker at ~30 Hz whatever the camera
  * rate ([FramePipeline]) and the real-bottle tip models ([TipPipeline]: sise at
- * ~10 Hz, uc on every frame it keeps up with); eye outlines, iris centres, the
- * bottle box and the tip on top. Each MediaPipe frame goes through measures,
+ * ~10 Hz, uc on every frame it keeps up with). Each MediaPipe frame goes through measures,
  * the tip of the same moment ([TipTrack], at most one MediaPipe period apart;
  * else no tip) and the :core session, whose alert sounds play from shared/audio.
- * When the face is lost, the eyes vanish from the screen and "face not visible"
- * shows after [FACE_STALE_NS]; the session never aims with an old eye position
- * (it only has this frame's) and says so after rules' face_lost tolerance. A bottom bar,
- * clear of the system bars and the camera cutout, shows the state, the alert text
- * being spoken, fps and MediaPipe time; the DAMLA button sends DROP (space on PC).
- * At RESULT a plain text screen shows the result and "Yeniden başla" starts over.
+ * The session never aims with an old eye position (it only has this frame's)
+ * and says so after rules' face_lost tolerance. DAMLA ([pressDrop]) sends DROP
+ * (space on PC). At RESULT the result goes to the cloud ([ResultUploader]).
  * Rules: rules.json with shared/rules/demo.json over it, as make demo.
  *
  * The delegate is [DEFAULT_DELEGATE] unless the launch intent says otherwise:
@@ -76,25 +63,52 @@ import java.util.concurrent.Executors
  * screen says so and there is no tip). No green ring, not even as a fallback.
  * `--ei sise_threads 2 --ei uc_threads 2 --es ms_bind none|high|mid` for MindSpore.
  */
-class MainActivity : ComponentActivity() {
-    private lateinit var preview: PreviewView
-    private lateinit var overlay: OverlayView
-    private lateinit var status: TextView
-    private lateinit var camera: FrameLayout
-    private lateinit var resultScreen: LinearLayout
-    private lateinit var resultText: TextView
-    private lateinit var player: AlertPlayer
-    private val rules = SharedFiles.rules(RULES_OVERRIDE)
+abstract class GuidanceActivity : ComponentActivity() {
+    // ---- what a flavor's screen provides (src/classic, src/modern) ----
+
+    /** Builds the screen (called once in onCreate, before the camera starts). */
+    protected abstract fun createUi(): View
+
+    /** Where the camera preview goes (a PreviewView of the screen). */
+    protected abstract val previewSurface: Preview.SurfaceProvider
+
+    /** Main thread canvas time of the screen's last frame, ms (run log draw_ms). */
+    protected open val drawMs: Double get() = 0.0
+
+    /** Start a session at once (classic), or wait for the screen to call [startSession] (modern). */
+    protected open val autoStartSession: Boolean get() = true
+
+    /** Camera thread: a camera frame arrived (for redrawing what goes stale). */
+    protected open fun onCameraFrameUi(tNs: Long) {}
+
+    /** uc thread: the filtered tip and the bottle of the frame at [tNs], session pixels ([w] x [h]). */
+    protected open fun onTipUi(safe: Box?, bottle: Box?, tNs: Long, w: Int, h: Int) {}
+
+    /** Session thread: one frame went through the session (also the RESULT frame, before [onSessionResult]). */
+    protected abstract fun onSessionFrame(f: FaceFrame, run: GuidanceRun, out: GuidanceRun.Out)
+
+    /** Session thread: the session ended with [res]; the run is over. The upload starts right after. */
+    protected abstract fun onSessionResult(res: SessionResult, run: GuidanceRun)
+
+    /** Main thread: the cloud's answer for the last result (DISABLED without a key). */
+    protected abstract fun onUpload(status: UploadStatus)
+
+    protected lateinit var player: AlertPlayer
+        private set
+    protected val rules = SharedFiles.rules(RULES_OVERRIDE)
 
     /** When the current session started (result.json started_at). */
     @Volatile private var sessionStartedAt: java.time.Instant = java.time.Instant.now()
 
     /** The 640 x 384 sise runs (result.json models; set when the tip models load). */
     @Volatile private var sise384 = false
-    private val alerts = SharedFiles.alerts()
+    protected val alerts = SharedFiles.alerts()
     @Volatile private var run: GuidanceRun? = null
     private var lastState: GuidanceState? = null
-    private var speaking: Pair<String, Long>? = null // alert id, ends at t_ms
+    @Volatile private var speaking: Pair<String, Long>? = null // alert id, ends at t_ms
+
+    /** The alert clip playing at session time [tMs], or null. */
+    protected fun voiceAt(tMs: Long): String? = speaking?.takeIf { tMs < it.second }?.first
     /** The session thread: pairing queue, state machine, alerts; never blocks. */
     private val sessionExecutor: java.util.concurrent.ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     /** Face frames waiting for their uc result (session thread only). */
@@ -102,13 +116,14 @@ class MainActivity : ComponentActivity() {
     /** The time a drain is scheduled for (session thread only). */
     private var drainAtNs = Long.MIN_VALUE
     private var source: FrameSource? = null
-    private var pipeline: FramePipeline? = null
-    @Volatile private var cameraMode = "?"
+    protected var pipeline: FramePipeline? = null
+        private set
+    @Volatile protected var cameraMode = "?"
+        private set
     private var rowScratch: IntArray? = null // MediaPipe thread only
     /** Camera frame size (upright), from the frames. */
     @Volatile private var frameW = 720
     @Volatile private var frameH = 1280
-    private val recent = ArrayDeque<Pair<Long, Double>>() // (result time ns, mp ms), last 1 s
     @Volatile private var tips: TipPipeline? = null
     private val tipTrack = TipTrack()
     private val tipFilterSettings: TipFilterSettings by lazy { filterSettings() }
@@ -137,7 +152,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Why there is no model tip ("" when the models run). */
-    @Volatile private var tipProblem = ""
+    @Volatile protected var tipProblem = ""
+        private set
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCamera() else finish()
@@ -148,72 +164,17 @@ class MainActivity : ComponentActivity() {
         // the cloud client: takes a pushed settings file, retries kept results; off without a key
         ResultUploader.get(this).start()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
-        overlay = OverlayView(this, FACE_STALE_NS)
         stats = TipStats(this, tipFilterSettings.maxGapMs)
-        status = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setBackgroundColor(0xB3000000.toInt()) // 70% black: readable on light and dark
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = android.graphics.Typeface.MONOSPACE
-        }
-        val dropButton = Button(this).apply {
-            text = "DAMLA"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
-            setOnClickListener { run?.drop(); Log.i(TAG, "DAMLA pressed") }
-        }
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xB3000000.toInt()) // 70% black: readable on light and dark
-            addView(dropButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (96 * resources.displayMetrics.density).toInt()))
-            addView(status)
-        }
-        camera = FrameLayout(this).also {
-            it.addView(preview)
-            it.addView(this.overlay)
-            it.addView(bottom, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM,
-            ))
-        }
-        resultText = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            typeface = android.graphics.Typeface.MONOSPACE
-        }
-        resultScreen = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.BLACK)
-            visibility = View.GONE
-            addView(resultText)
-            addView(Button(context).apply {
-                text = "Yeniden başla"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-                setOnClickListener { startSession() }
-            })
-        }
-        val root = FrameLayout(this).also {
-            it.addView(camera)
-            it.addView(resultScreen)
-        }
-        // Edge to edge (targetSdk 35+): keep the status text off the system bars and the cutout.
-        val pad = (12 * resources.displayMetrics.density).toInt()
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            status.setPadding(pad + bars.left, pad, pad + bars.right, pad + bars.bottom)
-            resultScreen.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
-            insets
-        }
-        setContentView(root)
+        val sounds = alerts.associate { it.getValue("id").jsonPrimitive.content to it.getValue("audio").jsonPrimitive.content }
+        player = AlertPlayer(this, sounds, rules.getValue("language").jsonPrimitive.content)
+        setContentView(createUi())
         getSystemService(android.hardware.SensorManager::class.java)?.let { sm ->
             sm.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)?.let {
                 sm.registerListener(gravityListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI)
             } ?: Log.w(TAG, "no gravity sensor: roll_deg will be NaN")
         }
-        val sounds = alerts.associate { it.getValue("id").jsonPrimitive.content to it.getValue("audio").jsonPrimitive.content }
-        player = AlertPlayer(this, sounds, rules.getValue("language").jsonPrimitive.content)
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC // volume keys set the alert level
-        startSession()
+        if (autoStartSession) startSession()
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         } else {
@@ -238,7 +199,7 @@ class MainActivity : ComponentActivity() {
             rates.map { CameraRequest(CameraRequest.Backend.CAMERAX, it) },
             // 8 buffers: MediaPipe, sise, uc and uc's waiting frame may each hold one
             // while the camera fills the next (6 was enough without the tip models).
-            make = { req -> CameraXSource(this, this, req, preview.surfaceProvider, poolSize = 8) },
+            make = { req -> CameraXSource(this, this, req, previewSurface, poolSize = 8) },
             onChosen = { req, fps ->
                 cameraMode = "${req.label} (%s fps)".format(if (fps.isNaN()) "last" else "%.1f".format(fps))
                 Log.i(TAG, "camera $cameraMode")
@@ -254,7 +215,7 @@ class MainActivity : ComponentActivity() {
                 stats.onFrame()
                 frameW = frame.width
                 frameH = frame.height
-                overlay.tick(frame.tNs)
+                onCameraFrameUi(frame.tNs)
                 tips?.submit(frame.retain())
                 p.submit(frame)
             }
@@ -338,7 +299,7 @@ class MainActivity : ComponentActivity() {
                     tipTrack.add(TipTrack.Entry(r.tNs, safe, r.bottle))
                     post { pairQueue.onResult(r.tNs); drain() } // after the add: a released face finds it
                     // the frame size the session sees (FaceFrame), as the landmarks
-                    overlay.showTip(safe?.box?.let(::scaled), r.bottle?.let(::scaled), r.tNs,
+                    onTipUi(safe?.box?.let(::scaled), r.bottle?.let(::scaled), r.tNs,
                         frameW / SESSION_STEP, frameH / SESSION_STEP)
                     stats.maybeLog()
                 }
@@ -401,8 +362,8 @@ class MainActivity : ComponentActivity() {
         return FaceFrame(w, h, points, prepMs, r.mpMs, f.tNs / 1_000_000, shapes, matrix, argb, tNs = f.tNs)
     }
 
-    /** A new session: the camera screen, a fresh state machine and alert timing. */
-    private fun startSession() {
+    /** A new session: a fresh state machine and alert timing (the screen shows its own first step). */
+    protected fun startSession() {
         val next = GuidanceRun(
             rules, alerts, player.durationsMs, tipFilterSettings.eyeMaxDistanceMm,
         )
@@ -413,8 +374,6 @@ class MainActivity : ComponentActivity() {
             sessionStartedAt = java.time.Instant.now()
             run = next
         }
-        resultScreen.visibility = View.GONE
-        camera.visibility = View.VISIBLE
         Log.i(TAG, "session start rules_override=$RULES_OVERRIDE tip=model")
     }
 
@@ -483,38 +442,30 @@ class MainActivity : ComponentActivity() {
             lastState = out.state
         }
         Log.i(TAG, "run t=${out.m.tMs} state=${out.state} face=${out.m.face} tip=${out.tip != null} " +
-            "prep_ms=%.2f session_ms=%.2f draw_ms=%.2f ".format(f.prepMs, sessionMs(t0), overlay.lastDrawMs) +
+            "prep_ms=%.2f session_ms=%.2f draw_ms=%.2f ".format(f.prepMs, sessionMs(t0), drawMs) +
             "tip_ms=%.2f mp_ms=%.2f pitch=%s dist=%s luma=%s pair_wait_ms=%.0f box=%s".format(out.tipMs, f.mediapipeMs,
                 out.m.pitchDeg?.let { "%.1f".format(it) }, out.m.distMm?.let { "%.0f".format(it) },
                 out.m.faceLuma?.let { "%.0f".format(it) }, (SystemClock.elapsedRealtimeNanos() - f.tNs) / 1e6,
                 out.tip?.let { "%.0f,%.0f,%.0f,%.0f".format(it.x1, it.y1, it.x2, it.y2) }))
-        val now = SystemClock.elapsedRealtimeNanos()
-        val alertText = speaking?.takeIf { out.m.tMs < it.second }?.let { r.text(it.first) } ?: "-"
-        val text = synchronized(recent) {
-            recent.addLast(now to f.mediapipeMs)
-            while (now - recent.first().first > 1_000_000_000L) recent.removeFirst()
-            val ms = recent.map { it.second }.sorted()
-            "${out.state}\n$alertText\n" +
-                "%s  %s  MP %d Hz %.1f ms  tip %s%s".format(
-                    pipeline?.delegate ?: "?", cameraMode, recent.size, ms[ms.size / 2], if (out.tip != null) "yes" else "no",
-                    if (tipProblem.isEmpty()) "" else "\n$tipProblem",
-                )
-        }
-        overlay.show(f)
+        onSessionFrame(f, r, out)
         if (out.state == GuidanceState.RESULT) {
             run = null
             val res = r.result()
             Log.i(TAG, "result $res")
-            status.post { showResult(res) }
+            onSessionResult(res, r) // the screen first: the upload's answer comes after it
             upload(res, sessionStartedAt)
-        } else {
-            status.post { status.text = text }
         }
     }
 
+    /** The user pressed DAMLA: a DROP event for the next frame. */
+    protected fun pressDrop() {
+        run?.drop()
+        Log.i(TAG, "DAMLA pressed")
+    }
+
     /**
-     * Sends the result to the cloud in the background (off without a key: then
-     * nothing changes on screen). The outcome is a line under the result.
+     * Sends the result to the cloud in the background (off without a key).
+     * The outcome goes to [onUpload] on the main thread.
      */
     private fun upload(res: SessionResult, startedAt: java.time.Instant) {
         try {
@@ -523,24 +474,11 @@ class MainActivity : ComponentActivity() {
                 ResultUpload.androidModels(sise384),
             ) { s ->
                 Log.i(TAG, "upload $s started_at=$startedAt at=${java.time.Instant.now()}")
-                UploadStatusText.tr(s)?.let { line -> resultText.append("\n$line\n") }
+                onUpload(s)
             }
         } catch (e: Exception) { // never let the upload touch the session or the screen
             Log.w(TAG, "upload not started: ${e.javaClass.simpleName}")
         }
-    }
-
-    private fun showResult(res: SessionResult) {
-        resultText.text = buildString {
-            appendLine("SONUÇ")
-            appendLine()
-            appendLine("eye: ${res.eye}")
-            appendLine("drop_count: ${res.dropCount}")
-            appendLine("eye_closed_s: ${res.eyeClosedS?.let { "%.1f".format(it) } ?: "null"}")
-            appendLine("calibration_verified: ${res.calibrationVerified}")
-        }
-        camera.visibility = View.GONE
-        resultScreen.visibility = View.VISIBLE
     }
 
     companion object {

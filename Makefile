@@ -133,5 +133,8 @@ demo-replay:
 phone-cam:
 > tools/phone_cam.sh $(MODE)
 
+# FLAVOR=classic ("İsabet Test", org.isabet.app) or modern ("İsabet", org.isabet.app.modern):
+# two apps side by side (docs/notes/android-two-apps.md).
+FLAVOR ?= classic
 install-phone:
-> adb install -r mobile/app/build/outputs/apk/debug/app-debug.apk
+> adb install -r mobile/app/build/outputs/apk/$(FLAVOR)/debug/app-$(FLAVOR)-debug.apk

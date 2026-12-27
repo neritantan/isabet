@@ -1,0 +1,37 @@
+<!-- Gallery only: the design's camera scene (an illustration), docs/android-ui.md. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 80 390 441">
+<rect width="390" height="620" fill="#D5DEE8"></rect>
+<rect x="-10" y="-10" width="112" height="330" fill="#EAF1F7"></rect>
+<path d="M46 -10V320M-10 150H102" stroke="#C3CFDB" stroke-width="7"></path>
+<rect x="318" y="-10" width="90" height="640" fill="#C9D4E0"></rect>
+<path d="M-10 630C8 566 80 540 140 528H250C310 540 382 566 400 630Z" fill="#7C93AE"></path>
+<path d="M140 528C152 580 238 580 250 528L262 534C250 602 140 602 128 534Z" fill="#657E9B"></path>
+<path d="M148 440V534C166 566 224 566 242 534V440Z" fill="#CF9F84"></path>
+<path d="M78 330C60 210 110 130 195 130C280 130 330 210 312 330C318 366 304 386 292 380H98C86 386 72 366 78 330Z" fill="#BFC5CE"></path>
+<ellipse cx="88" cy="338" rx="15" ry="28" fill="#D9AA8E"></ellipse>
+<ellipse cx="302" cy="338" rx="15" ry="28" fill="#D9AA8E"></ellipse>
+<path d="M92 300C90 205 135 168 195 168C255 168 300 205 298 300C300 400 262 500 195 500C128 500 90 400 92 300Z" fill="#E8C0A4"></path>
+<ellipse cx="136" cy="394" rx="28" ry="20" fill="#E2AC93"></ellipse>
+<ellipse cx="254" cy="394" rx="28" ry="20" fill="#E2AC93"></ellipse>
+<path d="M92 296C90 215 130 164 195 162C262 164 300 215 298 296C288 246 264 210 226 200C190 216 132 212 112 246C100 264 95 278 92 296Z" fill="#DDE1E7"></path>
+<path d="M150 240Q195 232 240 240M160 256Q195 249 230 256M160 400Q142 426 149 452M230 400Q248 426 241 452M178 482Q195 488 212 482M118 344Q143 356 166 344M224 344Q247 356 272 344" fill="none" stroke="#CF9F84" stroke-width="2.5" stroke-linecap="round"></path>
+<path d="M112 290Q138 274 170 288M220 288Q252 274 278 290" fill="none" stroke="#A9B0BB" stroke-width="8" stroke-linecap="round"></path>
+<path d="M115 322Q143 297 171 322Q143 341 115 322ZM219 322Q247 297 275 322Q247 341 219 322Z" fill="#FCFBF8"></path>
+<circle cx="143" cy="319" r="11" fill="#5E7F9C"></circle><circle cx="247" cy="319" r="11" fill="#5E7F9C"></circle>
+<circle cx="143" cy="318" r="5.5" fill="#1E2C3A"></circle><circle cx="247" cy="318" r="5.5" fill="#1E2C3A"></circle>
+<path d="M115 322Q143 297 171 322M219 322Q247 297 275 322" fill="none" stroke="#946550" stroke-width="3.5" stroke-linecap="round"></path>
+<path d="M184 340C180 368 166 384 172 398C180 410 210 410 218 398C224 384 210 368 206 340" fill="#E2B497"></path>
+<ellipse cx="184" cy="401" rx="6" ry="3.6" fill="#A8745E"></ellipse><ellipse cx="206" cy="401" rx="6" ry="3.6" fill="#A8745E"></ellipse>
+<path d="M158 447Q178 436 195 441Q212 436 232 447Q195 470 158 447Z" fill="#BF7F75"></path>
+<path d="M160 447Q195 453 230 447" fill="none" stroke="#8F564E" stroke-width="2.5" stroke-linecap="round"></path>
+<g transform="translate(62 -6)">
+<path d="M540 -60V140C420 170 350 206 300 196C276 190 268 150 280 116C330 86 400 20 540 -60Z" fill="#E0B293"></path>
+<path d="M540 -80V160L372 184C356 150 346 100 340 74Z" fill="#8FA6C2"></path>
+<rect x="208" y="120" width="26" height="54" rx="13" fill="#DCAC8E"></rect>
+<rect x="222" y="98" width="50" height="108" rx="12" fill="#F8FBFE" stroke="#A9BACB" stroke-width="2"></rect>
+<rect x="223" y="126" width="48" height="58" fill="#9DBFE0"></rect>
+<path d="M226 205H268L257 222H237Z" fill="#EAF1F8" stroke="#A9BACB" stroke-width="2"></path>
+<path d="M239 222H255L250 255Q247 260 244 255Z" fill="#F8FBFE" stroke="#8FA3B8" stroke-width="2"></path>
+<g fill="#E8C0A4" stroke="#CF9F84" stroke-width="2"><rect x="230" y="112" width="84" height="24" rx="12"></rect><rect x="226" y="137" width="92" height="24" rx="12"></rect><rect x="231" y="162" width="84" height="23" rx="11.5"></rect></g>
+</g>
+</svg>

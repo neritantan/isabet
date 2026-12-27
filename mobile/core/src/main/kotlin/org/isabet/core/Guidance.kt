@@ -129,6 +129,22 @@ class GuidanceMachine(
         return Step(tm, state, out.conditions, out.cues)
     }
 
+    /** For the screen: calibration's face time so far, 0..1 (1 once it is accepted). Read-only. */
+    fun calibrationProgress(): Double =
+        if (state != GuidanceState.CALIBRATION) 1.0 else (cal.ms / r.calibrationMs).coerceIn(0.0, 1.0)
+
+    /** For the screen: time since EYE_CLOSED began, ms, at [tMs]; null in any other state. Read-only. */
+    fun eyeClosedElapsedMs(tMs: Long): Long? = if (state == GuidanceState.EYE_CLOSED) tMs - enteredAt else null
+
+    /** For the screen: how long the eye stays closed (rules timers close_eye), ms. */
+    val closeEyeMs: Long get() = r.closeEyeMs.toLong()
+
+    /** For the screen: the eye nearest the last tip in AIMING (null before one). Read-only. */
+    val targetSide: Char? get() = aimSide
+
+    /** For the screen: the aim tolerance (rules aim.tip_over_eye_tolerance_mm). */
+    val tipOverEyeToleranceMm: Double get() = r.tipOverEyeToleranceMm
+
     fun result(): SessionResult {
         val eye = if (mirrored == null || side == null) "unknown" else if (side == 'l') "left" else "right"
         return SessionResult(

@@ -77,6 +77,13 @@ android {
             // arm64-v8a only (the AAR also carries armeabi-v7a).
             excludes += listOf("lib/*/libmindspore-lite-train.so", "lib/*/libmindspore-lite-train-jni.so")
             excludes += listOf("lib/armeabi-v7a/libmindspore-lite.so", "lib/armeabi-v7a/libmindspore-lite-jni.so")
+            // OpenCV (the drop finder's image step) for arm64-v8a only: 33 MB per
+            // ABI. Elsewhere the library does not load and the Kotlin code runs.
+            excludes += listOf("armeabi-v7a", "x86", "x86_64").flatMap { abi ->
+                listOf("lib/$abi/libopencv_java5.so", "lib/$abi/libc++_shared.so")
+            }
+            // OpenCV brings the C++ runtime; if another library does too, one copy is enough.
+            pickFirsts += "lib/arm64-v8a/libc++_shared.so"
         }
     }
 
@@ -232,6 +239,9 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.mediapipe.tasks.vision)
+    // The drop finder's image step (OpenCvBackground): the same OpenCV version as
+    // the Python reference (cv2 5.1.0), since the decisions must be the same.
+    implementation(libs.opencv)
     // MindSpore Lite 2.11.0 (arm64), the runtime the tip models were converted for:
     // not on Maven, and over the repo's file size limit, so taken from the release
     // tarball next to the models (extractMindSpore). Without it (CI) the code compiles

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modern debug and device builds only, no camera: every screen with fake data (GalleryActivity),
-     the drop finder's cost on drawn strips (DropBenchActivity). -->
+     the drop finder's cost and decisions, Kotlin next to OpenCV (DropBenchActivity). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity

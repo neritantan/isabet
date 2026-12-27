@@ -144,7 +144,8 @@ abstract class GuidanceActivity : ComponentActivity() {
     private lateinit var stats: TipStats
 
     // ---- the falling drop (:core drop), the same for both flavors ----
-    private val finder = DropFinder()
+    /** Its image step runs on OpenCV, or in Kotlin when the library does not load. */
+    private val finder = DropFinder(background = OpenCvBackground::orKotlin)
     /** One thread for finder.onTip and finder.reset; work after shutdown is dropped. */
     private val dropExecutor = ThreadPoolExecutor(
         1, 1, 0, TimeUnit.MILLISECONDS, LinkedBlockingQueue(), ThreadPoolExecutor.DiscardPolicy(),
@@ -211,6 +212,8 @@ abstract class GuidanceActivity : ComponentActivity() {
             } ?: Log.w(TAG, "no gravity sensor: roll_deg will be NaN")
         }
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC // volume keys set the alert level
+        // loads OpenCV on the drop thread, before the first drop
+        if (dropTrial != null || AUTOMATIC_DROP) dropExecutor.execute { finder.prepare() }
         if (autoStartSession) startSession()
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()

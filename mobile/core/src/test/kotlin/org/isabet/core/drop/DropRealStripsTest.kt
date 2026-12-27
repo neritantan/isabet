@@ -29,7 +29,8 @@ import kotlin.math.abs
  *
  * A recording NAME.bin.gz (little endian) is the calls in order: 'S' tNs i64,
  * frame number, x0, y0, width, height i32, grey bytes; 'T' tNs i64, tip x, y and
- * bottle x1, y1, x2, y2 f64; 'D' (36 bytes) is skipped. NAME.F.json is the
+ * bottle x1, y1, x2, y2 f64; 'X' the same for a tip the phone skipped (here it is
+ * not); 'D' (36 bytes) is skipped. NAME.F.json is the
  * reference's answer with min_fps F.
  */
 class DropRealStripsTest {
@@ -81,7 +82,7 @@ class DropRealStripsTest {
                         val h = b.int
                         finder.onStrip(GreyStrip(t, x, y, w, h, ByteArray(w * h).also(f::readFully)))
                     }
-                    'T'.code -> {
+                    'T'.code, 'X'.code -> {
                         val b = buf(56)
                         val t = b.long
                         val tip = Point(b.double, b.double)

@@ -30,7 +30,7 @@ object StripReader {
                             val (x0, y0, w, h) = List(4) { b.int }
                             onStrip(GreyStrip(t, x0, y0, w, h, ByteArray(w * h).also(f::readFully)))
                         }
-                        'T'.code -> {
+                        'T'.code, 'X'.code -> { // X: skipped on the phone; here nothing is skipped
                             val b = buf(56)
                             onTip(b.long, Point(b.double, b.double), Box(b.double, b.double, b.double, b.double, 1.0, "bottle"))
                         }

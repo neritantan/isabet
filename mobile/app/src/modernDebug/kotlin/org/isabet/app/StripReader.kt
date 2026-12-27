@@ -34,6 +34,7 @@ object StripReader {
                             val b = buf(56)
                             onTip(b.long, Point(b.double, b.double), Box(b.double, b.double, b.double, b.double, 1.0, "bottle"))
                         }
+                        'G'.code -> buf(32) // gravity: not used by the finder
                         'D'.code -> buf(36)
                         else -> error("bad record $kind in ${file.name}")
                     }

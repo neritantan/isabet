@@ -20,7 +20,9 @@ import kotlin.concurrent.thread
  * little endian, 'S' tNs i64, frame number, x0, y0, width, height i32, grey
  * bytes; 'T' tNs i64, tip x, y, bottle x1, y1, x2, y2 f64; 'X' the same for a tip
  * the finder did not get, because the drop thread was behind (the finder was reset
- * after such a run of tips). Older recordings have no 'X'. The strips show a
+ * after such a run of tips); 'G' tNs i64, gravity x, y, z f64 (m/s^2, device axes:
+ * x right, y up the screen, z out of it) before the first strip it holds for, when
+ * it changed. Older recordings have no 'X' and no 'G'. The strips show a
  * face: the file stays on the phone and in $ISABET_DATA, never in the repo.
  *
  * Flushed about once a second, since a force-stop skips [close]; the reader
@@ -31,6 +33,7 @@ class StripRecorder(val file: File) {
     private val queue = ArrayBlockingQueue<Any>(256)
     private val lost = AtomicInteger()
     private var frame = 0
+    private var gravity: FloatArray? = null // the last one written (camera thread)
     @Volatile private var open = true
     private val writer = thread(name = "isabet-strip-rec") {
         BufferedOutputStream(FileOutputStream(file), 1 shl 20).use { out ->
@@ -47,6 +50,11 @@ class StripRecorder(val file: File) {
                         out.write(head.array(), 0, head.position())
                         out.write(r.s.grey)
                     }
+                    is G -> {
+                        head.put('G'.code.toByte()).putLong(r.tNs)
+                        for (v in r.g) head.putDouble(v.toDouble())
+                        out.write(head.array(), 0, head.position())
+                    }
                     is T -> {
                         head.put((if (r.given) 'T' else 'X').code.toByte()).putLong(r.tNs).putDouble(r.tip.x).putDouble(r.tip.y)
                             .putDouble(r.bottle.x1).putDouble(r.bottle.y1).putDouble(r.bottle.x2).putDouble(r.bottle.y2)
@@ -59,10 +67,17 @@ class StripRecorder(val file: File) {
     }
 
     private class S(val s: GreyStrip, val n: Int)
+    private class G(val tNs: Long, val g: FloatArray)
     private class T(val tNs: Long, val tip: Point, val bottle: Box, val given: Boolean)
 
-    /** Camera thread: the strip just given to the finder (not copied: strips are not changed after cut). */
-    fun strip(s: GreyStrip) {
+    /**
+     * Camera thread: the strip just given to the finder (not copied: strips are not changed after cut).
+     * [g] is the gravity sensor's newest value, x, y, z: a new array for each reading, NaN before the first.
+     */
+    fun strip(s: GreyStrip, g: FloatArray) {
+        if (g !== gravity && !g[0].isNaN()) {
+            if (queue.offer(G(s.tNs, g))) gravity = g else lost.incrementAndGet()
+        }
         if (!queue.offer(S(s, frame++))) lost.incrementAndGet()
     }
 

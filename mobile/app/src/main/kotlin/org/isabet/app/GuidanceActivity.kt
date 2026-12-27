@@ -152,6 +152,12 @@ abstract class GuidanceActivity : ComponentActivity() {
     /** Camera and button share it, so one drop counts once (session thread only). */
     private val dropGate = DropGate(rules.getValue("drop").jsonObject.getValue("window_ms").jsonPrimitive.long)
     /** `--ez drop_trial true`: only log what the finder and the button report, send no DROP. */
+    /** Trial mode with `--ez drop_record true`: what the finder is given, to a file (see [StripRecorder]). */
+    private val stripRecorder: StripRecorder? by lazy {
+        if (dropTrial == null || !intent.getBooleanExtra("drop_record", false)) return@lazy null
+        val name = "strips_" + java.time.LocalDateTime.now().toString().replace(':', '-').substringBefore('.') + ".bin"
+        StripRecorder(java.io.File(getExternalFilesDir("drop_strips"), name)).also { Log.i(DROP_TAG, "strip recording to ${it.file}") }
+    }
     private val dropTrial: DropTrial? by lazy {
         if (intent.getBooleanExtra("drop_trial", false)) DropTrial { Log.i(DROP_TAG, it) } else null
     }
@@ -249,7 +255,9 @@ abstract class GuidanceActivity : ComponentActivity() {
                 onCameraFrameUi(frame.tNs)
                 val tip = rawTip
                 if (dropTrial != null && aiming && tip != null) { // copies, so before the frame is handed on
-                    finder.onStrip(GreyStrip.cut(RgbaImage(frame.buffer, frame.width, frame.height), tip, frame.tNs))
+                    val strip = GreyStrip.cut(RgbaImage(frame.buffer, frame.width, frame.height), tip, frame.tNs)
+                    finder.onStrip(strip)
+                    stripRecorder?.strip(strip)
                 }
                 tips?.submit(frame.retain())
                 p.submit(frame)
@@ -531,6 +539,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         }
         dropExecutor.execute {
             val t0 = System.nanoTime()
+            stripRecorder?.tip(r.tNs, Point(safe.x, safe.y), bottle)
             val fall = finder.onTip(r.tNs, Point(safe.x, safe.y), bottle) // r.tNs: the tip's own frame
             val now = SystemClock.elapsedRealtimeNanos()
             val trial = dropTrial
@@ -652,6 +661,7 @@ abstract class GuidanceActivity : ComponentActivity() {
             sessionExecutor.shutdown()
             sessionExecutor.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS)
             dropExecutor.shutdownNow() // after uc and the session, which give it work
+            if (dropTrial != null) stripRecorder?.close()
             pl.release() // after the session thread, which plays the alerts
             Log.i(TAG, "onDestroy: models and threads closed in ${SystemClock.elapsedRealtime() - c0} ms")
         }, "isabet-close").start()

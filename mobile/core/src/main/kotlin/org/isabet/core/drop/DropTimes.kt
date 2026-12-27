@@ -15,7 +15,8 @@ class DropTimes {
     /** Nanoseconds of [FallFit] per tip. */
     val fits = ArrayList<Long>()
 
-    internal fun add(step: Int, ns: Long) {
+    /** Called by a [Background] for its own steps. */
+    fun add(step: Int, ns: Long) {
         cur[step] += ns
     }
 
@@ -44,7 +45,7 @@ class DropTimes {
 }
 
 /** Runs [f], adding its time to [step] of [t] when there is a clock. */
-internal inline fun <T> timed(t: DropTimes?, step: Int, f: () -> T): T {
+inline fun <T> timed(t: DropTimes?, step: Int, f: () -> T): T {
     if (t == null) return f()
     val t0 = System.nanoTime()
     val r = f()

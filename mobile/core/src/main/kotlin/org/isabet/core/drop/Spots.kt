@@ -55,37 +55,42 @@ internal class Row(val tNs: Long) {
     var down = false // the tip is in the lower half of the bottle box
     var strip: GreyStrip? = null
     var spots: List<Spot> = emptyList()
+
+    /** Where the search strip starts inside [strip], px. */
+    val inX get() = ox - strip!!.x0
+    val inY get() = oy - strip!!.y0
 }
 
 /**
  * Finds the spots of one frame (Python drop_fall.spots): the neighbours are
- * brought onto the frame along the smooth local motion, and what differs from
- * both of them is kept. Only the searched window is worked out in full.
- * Keeps its buffers; use from one thread.
+ * brought onto the frame along the smooth local motion ([Background]), and what
+ * differs from both of them is kept. Only the searched window is worked out in
+ * full. Keeps its buffers; use from one thread. [background] is called once, at
+ * the first use or [prepare].
  */
-internal class SpotFinder(private val p: FallParams) {
-    /** Buffers for one strip height. */
-    private class Work(val h: Int) {
-        val a = Grey(STRIP_W, h)
-        val b = Grey(STRIP_W, h)
-        val c = Grey(STRIP_W, h) // b shifted onto a
-        val v = Grey(STRIP_W, h) // c moved along the flow
-        val e = Grey(STRIP_W, h)
-        val e0 = Grey(STRIP_W, h)
-        val e1 = Grey(STRIP_W, h)
-        val bg = Array(2) { Grey(STRIP_W, h) }
-        val u = Plane(STRIP_W, h)
-        val w = Plane(STRIP_W, h)
-        val coarse = Plane(STRIP_W / 8, h / 8)
-        val steady = Plane(STRIP_W / 8, h / 8)
+internal class SpotFinder(private val p: FallParams, private val background: () -> Background) {
+    /** The images of one strip height; the pixels are shared by all heights. */
+    private class Work(h: Int, pixels: List<IntArray>) {
+        val a = Grey(STRIP_W, h, pixels[0])
+        val bg = Array(2) { Grey(STRIP_W, h, pixels[1 + it]) }
     }
 
+    private val pixels = List(3) { IntArray(STRIP_W * STRIP_H) }
     private var work: Work? = null
-    private val flow = Flow()
-    private val median = WideMedian(STRIP_W)
+    private var made: Background? = null
 
     /** Profiling only; null: nothing is timed. */
     var times: DropTimes? = null
+        set(v) {
+            field = v
+            made?.times = v
+        }
+
+    /** Creates the [Background], if there is none yet. */
+    fun prepare(): Background = made ?: background().also {
+        it.times = times
+        made = it
+    }
 
     fun find(cur: Row, prev: Row, next: Row): List<Spot> {
         val t = times ?: return work(cur, prev, next)
@@ -102,70 +107,21 @@ internal class SpotFinder(private val p: FallParams) {
         val h = min(p.lenMm / k, (STRIP_H - TIP_Y - 1).toDouble()).toInt()
         if (h < 15) return emptyList()
         val rows = min(STRIP_H, TIP_Y + h + 24)
-        val z = work?.takeIf { it.h == rows } ?: Work(rows).also { work = it }
+        val z = work?.takeIf { it.a.h == rows } ?: Work(rows, pixels).also { work = it }
         val half = (p.halfMm / k).toInt()
         val x0 = max(0, TIP_X - half)
         val x1 = min(STRIP_W, TIP_X + half + 1)
-        timed(t, DropTimes.SMOOTH) { smooth(cur, z.a) }
-        timed(t, DropTimes.FLOW) { flow.from(z.a) }
+        val area = Area(STRIP_W, rows, max(0, x0 - 2), min(STRIP_W, x1 + 2), TIP_Y - 2, min(rows, TIP_Y + h + 2))
+        val background = prepare()
+        background.frame(cur.strip!!, cur.inX, cur.inY, area, z.a)
         listOf(prev, next).forEachIndexed { i, r ->
-            timed(t, DropTimes.SMOOTH) { smooth(r, z.b) }
-            background(z, r.ox - cur.ox, r.oy - cur.oy, z.bg[i], max(0, x0 - 2), min(STRIP_W, x1 + 2), TIP_Y - 2, min(rows, TIP_Y + h + 2))
+            background.neighbour(r.strip!!, r.inX, r.inY, r.ox - cur.ox, r.oy - cur.oy, z.bg[i])
         }
         val w = x1 - x0
         val m = timed(t, DropTimes.THRESHOLD) { difference(z, x0, w, h) }
         val on = timed(t, DropTimes.THRESHOLD) { changed(z, m, x0, w, h) } ?: return emptyList()
         val out = timed(t, DropTimes.BLOBS) { blobs(on, m, w, h).mapNotNull { spot(it, k, cur, x0) } }
         return if (out.size <= p.many) out else emptyList()
-    }
-
-    private fun smooth(r: Row, out: Grey) {
-        val s = r.strip!!
-        Images.smooth(s.grey, (r.oy - s.y0) * s.width + r.ox - s.x0, s.width, out)
-    }
-
-    /**
-     * z.b as it would look from z.a, for the given window. The flow is used only
-     * where the wide surroundings (a median, so not the drop itself) need it: on
-     * a plain wall it would otherwise follow the drop and erase it.
-     */
-    private fun background(z: Work, dx: Int, dy: Int, out: Grey, x0: Int, x1: Int, y0: Int, y1: Int) {
-        val t = times
-        val w0 = if (t != null) System.nanoTime() else 0L
-        Images.shift(z.b, dx, dy, z.c)
-        val f0 = if (t != null) System.nanoTime() else 0L
-        flow.to(z.c, z.u, z.w)
-        val f1 = if (t != null) System.nanoTime() else 0L
-        t?.add(DropTimes.FLOW, f1 - f0)
-        // what the medians of the window can see
-        val wx0 = max(0, x0 - REACH)
-        val wx1 = min(STRIP_W, x1 + REACH)
-        val wy0 = max(0, y0 - REACH)
-        val wy1 = min(z.h, y1 + REACH)
-        for (f in listOf(z.u, z.w)) {
-            Images.shrink(f, z.coarse)
-            Images.median5(z.coarse, z.steady)
-            Images.enlarge(z.steady, f, 1f, wx0, wx1, wy0, wy1)
-        }
-        for (y in wy0 until wy1) for (o in y * STRIP_W + wx0 until y * STRIP_W + wx1) {
-            z.v.v[o] = Images.sample(z.c, (o - y * STRIP_W) + z.u.v[o], y + z.w.v[o])
-        }
-        absDiff(z.a, z.c, z.e, wx0, wx1, wy0, wy1)
-        val m0 = if (t != null) System.nanoTime() else 0L
-        median.run(z.e, x0, x1, y0, y1, z.e0)
-        val m1 = if (t != null) System.nanoTime() else 0L
-        absDiff(z.a, z.v, z.e, wx0, wx1, wy0, wy1)
-        val m2 = if (t != null) System.nanoTime() else 0L
-        median.run(z.e, x0, x1, y0, y1, z.e1)
-        val m3 = if (t != null) System.nanoTime() else 0L
-        for (y in y0 until y1) for (o in y * STRIP_W + x0 until y * STRIP_W + x1) {
-            out.v[o] = if (z.e0.v[o] <= z.e1.v[o] + 1) z.c.v[o] else z.v.v[o]
-        }
-        if (t != null) {
-            val med = (m1 - m0) + (m3 - m2)
-            t.add(DropTimes.MEDIAN, med)
-            t.add(DropTimes.WARP, System.nanoTime() - w0 - (f1 - f0) - med)
-        }
     }
 
     /** How far each pixel is from both backgrounds, on the same side (else 0). */
@@ -188,7 +144,7 @@ internal class SpotFinder(private val p: FallParams) {
         for (y in -1..h) for (x in -1..w) {
             val fy = y + TIP_Y
             val fx = x + x0
-            if (fx !in 0 until STRIP_W || fy !in 0 until z.h) continue
+            if (fx !in 0 until STRIP_W || fy !in 0 until z.a.h) continue
             g[(y + 1) * gw + x + 1] = max(slope(z.bg[0], fx, fy), slope(z.bg[1], fx, fy))
         }
         val base = max(p.thr, 4 * medianOf(m))
@@ -293,6 +249,5 @@ internal class SpotFinder(private val p: FallParams) {
         const val STRIP_W = 160
         const val STRIP_H = 310
         const val G_MM_S2 = 9810.0
-        const val REACH = 20 // half of the 41 px median
     }
 }

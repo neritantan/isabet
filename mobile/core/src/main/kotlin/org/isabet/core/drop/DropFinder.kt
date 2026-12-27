@@ -115,12 +115,15 @@ internal class StripRing(private val ringMs: Long) {
  * at. Works from timestamps only, never from frame counts.
  *
  * [onStrip] may be called from the camera thread while [onTip] runs on another;
- * [onTip] and [reset] belong on one thread, and take a few ms per frame.
+ * [onTip], [reset] and [prepare] belong on one thread, and take a few ms per frame.
+ *
+ * [background] makes the image step that takes nearly all the time; it is called
+ * once, on that thread. The default is the Kotlin code.
  */
-class DropFinder(val params: FinderParams = FinderParams()) {
+class DropFinder(val params: FinderParams = FinderParams(), background: () -> Background = ::KotlinBackground) {
     private val ring = StripRing(params.ringMs)
     private val rows = ArrayList<Row>()
-    private val spotFinder = SpotFinder(params.fall)
+    private val spotFinder = SpotFinder(params.fall, background)
     private val fallFit = FallFit(params.fall)
     private var lastNs = Long.MIN_VALUE
     private var lastTip = Point(0.0, 0.0)
@@ -143,6 +146,11 @@ class DropFinder(val params: FinderParams = FinderParams()) {
 
     /** Every camera frame, in time order. */
     fun onStrip(s: GreyStrip) = ring.add(s)
+
+    /** Creates the background step now (loading a library takes a while), not at the first tip. */
+    fun prepare() {
+        spotFinder.prepare()
+    }
 
     /** Forgets everything, e.g. when the session leaves AIMING. */
     fun reset() {

@@ -9,10 +9,8 @@ import kotlin.math.round
 // Image steps with the results of the OpenCV functions the Python reference
 // calls (cv2 5.1), for one-channel images stored row by row.
 
-/** 8-bit grey image, values 0..255 held in ints. */
-internal class Grey(val w: Int, val h: Int) {
-    val v = IntArray(w * h)
-}
+/** 8-bit grey image, values 0..255 held in ints, row by row from the start of [v] (which may be longer). */
+class Grey(val w: Int, val h: Int, val v: IntArray = IntArray(w * h))
 
 /** Float image. */
 internal class Plane(val w: Int, val h: Int) {

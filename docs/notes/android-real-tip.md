@@ -62,7 +62,9 @@ CheckJNI the call reads the field's 4 bytes; the low byte is the boolean, so
 the value is right on arm64 (little-endian).
 
 So every phone test and the demo use the `device` build type
-(`./gradlew :app:assembleDevice`, `app/build/outputs/apk/device/app-device.apk`):
+(`./gradlew :app:assembleClassicDevice`, `app/build/outputs/apk/classic/device/app-classic-device.apk`;
+the modern app: `assembleModernDevice`, `apk/modern/device/app-modern-device.apk`, see
+[android-two-apps.md](android-two-apps.md)):
 the debug build's code, test screens and key, but not debuggable, hence no
 CheckJNI. It is also closer to the shipped app's speed. Without debuggable,
 `adb shell run-as` does not work: copy `android_ref` in with a debug build

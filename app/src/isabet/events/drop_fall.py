@@ -43,7 +43,7 @@ class FallParams:
     need: int = 3  # spots on the curve
     span_ms: float = 160.0  # longest fall looked at
     gap_ms: float = 40.0  # longest time between two spots of one fall
-    g_lo: float = 0.65  # the mm scale is uncertain, so is the apparent g
+    g_lo: float = 0.35  # the mm scale is uncertain, so is the apparent g
     g_hi: float = 1.45
     many: int = 8  # more spots than this in one frame: something large moves
     busy: float = 0.25  # share of changed pixels above which a frame is not judged

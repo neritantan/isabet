@@ -27,7 +27,7 @@ data class FallParams(
     /** Longest time between two spots of one fall, ms. */
     val gapMs: Double = 40.0,
     /** The mm scale is uncertain, so is the apparent g (times 9810 mm/s2). */
-    val gLo: Double = 0.65,
+    val gLo: Double = 0.35,
     val gHi: Double = 1.45,
     /** More spots than this in one frame: something large moves. */
     val many: Int = 8,

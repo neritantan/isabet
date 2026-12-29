@@ -25,8 +25,12 @@ many drops it finds comes from the recordings it was made with.
   between frames comes from the same `Background` as in `DropFinder`: OpenCV, or
   Kotlin when the library does not load.
 - **The report is late:** a sign is over 0.5 s after its last frame, so a drop is
-  reported about 0.7 s after it fell (at most about 1 s). When AIMING ends in
-  between, the open sign is judged with the frames there are.
+  reported about 0.7 s after it fell. When AIMING ends in between, the open sign is
+  judged with the frames there are.
+- **It is decided when a tip comes in.** When the bottle leaves the picture right
+  after the drop, the report waits for the next tip or for the end of AIMING. The
+  decision is the same. Before this finder may do more than write to the log, the
+  app needs a timer for that case.
 
 ## The weights
 

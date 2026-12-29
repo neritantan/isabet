@@ -37,6 +37,9 @@ import org.isabet.core.drop.DropMode
 import org.isabet.core.drop.DropTrial
 import org.isabet.core.drop.DropWorker
 import org.isabet.core.drop.GreyStrip
+import org.isabet.core.drop.HangModel
+import org.isabet.core.drop.Sign
+import org.isabet.core.drop.TraceFinder
 import org.isabet.core.tip.RgbaImage
 import org.isabet.core.tip.Tip
 import org.isabet.core.tip.TipFilter
@@ -145,6 +148,12 @@ abstract class GuidanceActivity : ComponentActivity() {
     // ---- the falling drop (:core drop), the same for both flavors ----
     /** Its image step runs on OpenCV, or in Kotlin when the library does not load. */
     private val finder = DropFinder(background = OpenCvBackground::orKotlin)
+    /**
+     * Trial mode with `--es drop_finder trace`: the second way to find drops runs
+     * instead of [finder]. It only writes to the log, whatever [AUTOMATIC_DROP] says.
+     */
+    private val traceAsked: Boolean by lazy { dropTrial != null && intent.getStringExtra("drop_finder") == "trace" }
+    private val trace: TraceFinder? by lazy { if (traceAsked) loadTrace() else null }
     /** A filtered tip on its way to the finder; [tNs] is the tip's own frame. */
     private class DropTip(val tNs: Long, val tip: Point, val bottle: Box)
 
@@ -152,7 +161,7 @@ abstract class GuidanceActivity : ComponentActivity() {
     private val dropWorker = DropWorker<DropTip>(
         DROP_MAX_WAITING,
         work = ::lookForDrop,
-        reset = { finder.reset() },
+        reset = { trace?.reset() ?: finder.reset() },
         skipped = { stripRecorder?.skipped(it.tNs, it.tip, it.bottle) },
         failed = { Log.e(DROP_TAG, "drop finder failed: automatic detection is off for this session", it) },
     )
@@ -169,7 +178,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         if (intent.getBooleanExtra("drop_trial", false)) DropTrial { Log.i(DROP_TAG, it) } else null
     }
     /** Whether strips are cut and tips handed on at all: the one place both sides ask. */
-    private val finderOn: Boolean by lazy { DropMode.finderRuns(dropTrial != null, AUTOMATIC_DROP) }
+    private val finderOn: Boolean by lazy { DropMode.finderRuns(dropTrial != null, AUTOMATIC_DROP) && (trace != null || !traceAsked) }
     /** uc's newest tip before the safety filter, camera pixels. */
     @Volatile private var rawTip: Point? = null
     /** Eye centres of the last session frame, camera pixels (trial log only). */
@@ -221,7 +230,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         }
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC // volume keys set the alert level
         // loads OpenCV on the drop thread, before the first drop
-        if (dropTrial != null || AUTOMATIC_DROP) dropWorker.run { finder.prepare() }
+        if (dropTrial != null || AUTOMATIC_DROP) dropWorker.run { trace?.prepare() ?: finder.prepare() }
         if (autoStartSession) startSession()
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
@@ -267,7 +276,7 @@ abstract class GuidanceActivity : ComponentActivity() {
                 val tip = rawTip
                 if (finderOn && dropWorker.working && aiming && tip != null) { // copies, so before the frame is handed on
                     val strip = GreyStrip.cut(RgbaImage(frame.buffer, frame.width, frame.height), tip, frame.tNs)
-                    finder.onStrip(strip)
+                    trace?.onStrip(strip) ?: finder.onStrip(strip)
                     stripRecorder?.strip(strip, gravity)
                 }
                 tips?.submit(frame.retain())
@@ -533,6 +542,8 @@ abstract class GuidanceActivity : ComponentActivity() {
     private fun setAiming(on: Boolean) {
         if (on == aiming) return
         aiming = on
+        // half a second after a drop its sign is still open: it is judged before all is forgotten
+        if (!on && traceAsked) dropWorker.run { trace?.let { logSigns(it.flush()) } }
         dropWorker.reset()
     }
 
@@ -551,6 +562,11 @@ abstract class GuidanceActivity : ComponentActivity() {
     private fun lookForDrop(t: DropTip) {
         val t0 = System.nanoTime()
         stripRecorder?.tip(t.tNs, t.tip, t.bottle)
+        trace?.let { f ->
+            val signs = f.onTip(t.tNs, t.tip, t.bottle)
+            dropTrial?.timing(SystemClock.elapsedRealtimeNanos(), f.fps, f.framesLooked, (System.nanoTime() - t0) / 1e6, f.framesTraced)
+            return logSigns(signs)
+        }
         val fall = finder.onTip(t.tNs, t.tip, t.bottle)
         val now = SystemClock.elapsedRealtimeNanos()
         val trial = dropTrial
@@ -565,6 +581,19 @@ abstract class GuidanceActivity : ComponentActivity() {
             }
             else -> {}
         }
+    }
+
+    private fun logSigns(signs: List<Sign>) {
+        for (s in signs) dropTrial?.sign(SystemClock.elapsedRealtimeNanos(), s)
+    }
+
+    /** The trace finder with the weights the build staged; null, and an error in the log, without them. */
+    private fun loadTrace(): TraceFinder? = try {
+        val model = assets.open(TRACE_ASSET).use { HangModel.read(it.readBytes()) }
+        TraceFinder(model, background = OpenCvBackground::orKotlin).also { Log.i(DROP_TAG, "drop_finder trace: $TRACE_ASSET loaded") }
+    } catch (e: Exception) { // also a damaged file; the session does not need the finder
+        Log.e(DROP_TAG, "drop_finder trace: $TRACE_ASSET is missing in this build or not readable, so no finder runs", e)
+        null
     }
 
     /**
@@ -642,6 +671,9 @@ abstract class GuidanceActivity : ComponentActivity() {
 
         /** This many tips waiting for the drop thread (~40 ms apart): it is behind. */
         const val DROP_MAX_WAITING = 3
+
+        /** Weights of [TraceFinder], staged by the build (stageDropModel). */
+        const val TRACE_ASSET = "drop/surum1.bin"
     }
 
     /**

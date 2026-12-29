@@ -313,7 +313,7 @@ class DropBenchActivity : ComponentActivity() {
         -1
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = GuidanceActivity.DROP_TAG
 
         val PATHS: List<Pair<String, () -> Background>> = listOf("kotlin" to ::KotlinBackground, "opencv" to OpenCvBackground::orKotlin)
@@ -328,7 +328,7 @@ class DropBenchActivity : ComponentActivity() {
 
         fun tri(v: Int, p: Int) = kotlin.math.abs(Math.floorMod(v, 2 * p) - p)
 
-        /** The same picture as `draw` in tools/make_drop_fixture.py (and DropFixtureTest). */
+        /** The same picture as `draw` in tools/make_drop_fixture.py (and Drawing.kt in :core's tests). */
         fun draw(w: Int, h: Int, x0: Int, y0: Int, scene: JsonObject): ByteArray {
             val (sx, sy) = scene.getValue("shift").jsonArray.map { it.jsonPrimitive.int }
             val lean = scene.getValue("lean").jsonPrimitive.int

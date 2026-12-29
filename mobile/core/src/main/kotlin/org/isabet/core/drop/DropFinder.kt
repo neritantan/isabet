@@ -233,13 +233,14 @@ class DropFinder(val params: FinderParams = FinderParams(), background: () -> Ba
         }
         return new
     }
+}
 
-    private fun rate(strips: List<GreyStrip>): Double {
-        if (strips.size < 2) return 0.0
-        val d = LongArray(strips.size - 1) { strips[it + 1].tNs - strips[it].tNs }
-        d.sort()
-        return 1e9 / ((d[(d.size - 1) / 2] + d[d.size / 2]) / 2.0)
-    }
+/** The camera's rate from the median time between strips; 0 when unknown. */
+internal fun rate(strips: List<GreyStrip>): Double {
+    if (strips.size < 2) return 0.0
+    val d = LongArray(strips.size - 1) { strips[it + 1].tNs - strips[it].tNs }
+    d.sort()
+    return 1e9 / ((d[(d.size - 1) / 2] + d[d.size / 2]) / 2.0)
 }
 
 internal const val MS = 1_000_000L // ns

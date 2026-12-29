@@ -55,6 +55,17 @@ class DropTrial(private val write: (String) -> Unit) {
         "fps" to round(d.fps, 1),
     )
 
+    /** [TraceFinder]: a hanging drop was gone, and whether it fell. */
+    fun sign(nowNs: Long, s: Sign) = line(
+        "sign", nowNs,
+        "gone_ms" to round(s.goneNs / 1e6, 1),
+        "release_ms" to round(s.releaseNs / 1e6, 1),
+        "before" to round(s.before, 2),
+        "after" to round(s.after, 2),
+        "score" to round(s.score, 3),
+        "drop" to s.drop,
+    )
+
     fun button(nowNs: Long) = line("button", nowNs)
 
     /** One [DropFinder.onTip] call: how many frames it looked at and how long it took. */
@@ -65,14 +76,24 @@ class DropTrial(private val write: (String) -> Unit) {
         "frame_ms" to if (frames > 0) round(workMs / frames, 2) else null,
     )
 
+    /** The same for [TraceFinder.onTip], which also worked out [traced] frames of a trace. */
+    fun timing(nowNs: Long, fps: Double, frames: Int, workMs: Double, traced: Int) = line(
+        "timing", nowNs,
+        "fps" to round(fps, 1),
+        "frames" to frames,
+        "frame_ms" to if (frames > 0) round(workMs / frames, 2) else null,
+        "traced" to traced,
+        "work_ms" to round(workMs, 2),
+    )
+
     private fun round(x: Double, digits: Int) = pyRound(x, digits)
 
     @Synchronized // the button comes from another thread
-    private fun line(kind: String, nowNs: Long, vararg more: Pair<String, Number?>) = write(
+    private fun line(kind: String, nowNs: Long, vararg more: Pair<String, Any?>) = write(
         buildJsonObject {
             put("kind", JsonPrimitive(kind))
             put("t_ms", JsonPrimitive(round(nowNs / 1e6, 1)))
-            for ((k, v) in more) put(k, if (v == null) JsonNull else JsonPrimitive(v))
+            for ((k, v) in more) put(k, if (v == null) JsonNull else if (v is Boolean) JsonPrimitive(v) else JsonPrimitive(v as Number))
         }.toString(),
     )
 }

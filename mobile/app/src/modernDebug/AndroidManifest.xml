@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modern debug and device builds only, no camera: every screen with fake data (GalleryActivity),
-     the drop finder's cost and decisions, Kotlin next to OpenCV (DropBenchActivity). -->
+     the drop finder's cost and decisions, Kotlin next to OpenCV (DropBenchActivity), and the
+     trace finder's (TraceBenchActivity). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
@@ -9,6 +10,10 @@
             android:screenOrientation="portrait" />
         <activity
             android:name=".DropBenchActivity"
+            android:exported="true"
+            android:screenOrientation="portrait" />
+        <activity
+            android:name=".TraceBenchActivity"
             android:exported="true"
             android:screenOrientation="portrait" />
     </application>

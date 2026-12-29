@@ -1,8 +1,9 @@
 package org.isabet.core.drop
 
 /**
- * Optional step clock for profiling the finder on a phone ([DropFinder.times]).
- * Null by default: then nothing is timed and the finder works as without it.
+ * Optional step clock for profiling a finder on a phone ([DropFinder.times],
+ * [TraceFinder.times]). Null by default: then nothing is timed and the finder
+ * works as without it.
  * Not thread-safe; read it on the finder's thread.
  */
 class DropTimes {
@@ -39,8 +40,14 @@ class DropTimes {
         const val THRESHOLD = 4
         const val BLOBS = 5
 
+        // of TraceFinder, which also has the first four
+        const val LOOK = 6
+        const val NET = 7
+        const val NOISE = 8
+        const val SUM = 9
+
         /** Step names, by index. */
-        val STEPS = listOf("smooth", "flow", "warp", "median", "threshold", "blobs")
+        val STEPS = listOf("smooth", "flow", "warp", "median", "threshold", "blobs", "look", "net", "noise", "sum")
     }
 }
 

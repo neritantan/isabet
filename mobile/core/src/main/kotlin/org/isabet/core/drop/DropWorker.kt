@@ -37,7 +37,7 @@ class DropWorker<T : Any>(
     /** Hands over an item; false when the thread is behind and the waiting ones were skipped. */
     fun offer(value: T): Boolean {
         if (!working) return true
-        if (executor.queue.size < maxWaiting) {
+        if (executor.queue.count { it is DropWorker<*>.Item } < maxWaiting) {
             executor.execute(Item(value))
             return true
         }

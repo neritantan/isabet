@@ -62,7 +62,8 @@ class TraceRealStripsTest {
         var ns = 0L
         readStrips(File(want.getValue("recording").jsonPrimitive.content), finder::onStrip) { t, tip, box ->
             val t0 = System.nanoTime()
-            val signs = finder.onTip(t, tip, box)
+            // the timer, driven as hard as it may be: it changes no decision
+            val signs = finder.onNoTip(t - 1) + finder.onTip(t, tip, box)
             ns += System.nanoTime() - t0
             signs.mapTo(got) { t to it }
             lengths += finder.lengths()

@@ -19,29 +19,48 @@ MS = 1_000_000  # ns
 class DropGate:
     """One drop, one event, whether the camera, the button or both report it.
 
-    The first report counts; another within window_ms (rules.json
-    drop.window_ms) is the same drop. The camera counts only in AIMING, the
-    button always. The event carries the time of the report (the state machine's
-    clock does not go back) and p=None: a fall does not say it entered the eye.
+    The first report counts. The camera reports a drop some time after it fell, so
+    a report has two times. It counts when the session was in AIMING at the
+    release, whatever it is in by now (`state` keeps the history). A button press
+    between the release and the report, or within window_ms of either (rules.json
+    drop.window_ms), is the same drop. Two camera reports are the same drop when
+    their releases are that close. The event carries the time of the report and
+    p=None: a fall does not say it entered the eye.
     """
 
     def __init__(self, window_ms: int):
         self.window_ms = window_ms
-        self._last: int | None = None
+        self._last: tuple[int, int, bool] | None = None  # release, report, camera
+        self._states: list[tuple[int, str]] = []  # since when
 
     def reset(self) -> None:
         self._last = None
+        self._states.clear()
+
+    def state(self, t_ms: int, state: str) -> None:
+        """The session's state after its frame at t_ms; for every frame, in order."""
+        if not self._states or self._states[-1][1] != state:
+            self._states.append((t_ms, state))
 
     def button(self, now_ms: int) -> Event | None:
-        return self._emit(now_ms)
+        return self._emit(now_ms, now_ms, False)
 
-    def automatic(self, now_ms: int, state: str) -> Event | None:
-        return self._emit(now_ms) if state == "AIMING" else None
-
-    def _emit(self, now_ms: int) -> Event | None:
-        if self._last is not None and abs(now_ms - self._last) < self.window_ms:
+    def automatic(self, release_ms: int, now_ms: int) -> Event | None:
+        then = [s for t, s in self._states if t <= release_ms]
+        if not then or then[-1] != "AIMING":
             return None
-        self._last = now_ms
+        return self._emit(release_ms, now_ms, True)
+
+    def _emit(self, release_ms: int, now_ms: int, camera: bool) -> Event | None:
+        if self._last is not None:
+            release, report, was_camera = self._last
+            if camera and was_camera:
+                apart = abs(release_ms - release)
+            else:
+                apart = max(release - now_ms, release_ms - report)
+            if apart < self.window_ms:
+                return None
+        self._last = release_ms, now_ms, camera
         return Event("DROP", now_ms, None)
 
 

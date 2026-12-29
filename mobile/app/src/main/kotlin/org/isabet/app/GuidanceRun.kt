@@ -14,6 +14,7 @@ import org.isabet.core.Scale
 import org.isabet.core.Session
 import org.isabet.core.SessionResult
 import org.isabet.core.Started
+import org.isabet.core.drop.DropInbox
 import org.isabet.core.tip.EyeGate
 import org.isabet.core.tip.TipFilterSettings
 
@@ -36,7 +37,7 @@ class GuidanceRun(
     private val session = Session(rules, alerts, durationsMs, mirrored = false)
     private var t0: Long? = null
     private var i = 0
-    @Volatile private var dropPending = false
+    private val drops = DropInbox()
 
     /** The last frame's model tip was dropped by the eye-region rule. */
     var tipFarFromEye = false
@@ -64,9 +65,8 @@ class GuidanceRun(
     /** The session's state machine, for the screen's read-only getters. */
     val machine: GuidanceMachine get() = session.machine
 
-    fun drop() {
-        dropPending = true
-    }
+    /** [fromCamera]: seen to fall in AIMING; waits while the machine is back in SETUP ([DropInbox]). */
+    fun drop(fromCamera: Boolean = false) = drops.add(fromCamera)
 
     /**
      * [modelTip]: the model's tip box for this frame, in [f]'s pixels, or null
@@ -84,12 +84,7 @@ class GuidanceRun(
         val tip = modelTip?.takeIf { tipEyeMm?.let { d -> d <= eyeMaxDistanceMm } ?: false }
         tipFarFromEye = modelTip != null && tip == null
         val tipMs = (System.nanoTime() - c0) / 1e6
-        val events = if (dropPending) {
-            dropPending = false
-            listOf(Event("DROP", t))
-        } else {
-            emptyList()
-        }
+        val events = drops.take(t, session.machine.state)
         val out = session.process(m, tip, events)
         aim = tip?.let { session.machine.aimInfo(m, it) }
         return Out(m, tip, out.step.state, out.started, events, tipMs, out.step.conditions)

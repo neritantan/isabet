@@ -30,7 +30,15 @@ import java.util.Base64
 class TraceFixtureTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
-    fun `same as Python`(c: JsonObject) {
+    fun `same as Python`(c: JsonObject) = replay(c, timer = false)
+
+    /** The hardest the timer may be driven: right up to the frame of the next tip. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cases")
+    fun `the timer changes no decision, only makes reports earlier`(c: JsonObject) = replay(c, timer = true)
+
+    private fun replay(c: JsonObject, timer: Boolean) {
+        val early = ArrayList<Sign>()
         val finder = TraceFinder(HangModel.read(model), TraceParams(minFps = c.getValue("min_fps").jsonPrimitive.double))
         finder.prepare() // leaves nothing behind
         val lengths = HashMap<String, Double>()
@@ -45,14 +53,21 @@ class TraceFixtureTest {
             call["tip"]?.let { v ->
                 val t = v.jsonArray[0].jsonPrimitive.long
                 val (x1, y1, x2, y2) = call.getValue("bottle").numbers()
-                val got = finder.onTip(t, Point(v.jsonArray[1].jsonPrimitive.double, v.jsonArray[2].jsonPrimitive.double), Box(x1, y1, x2, y2, 1.0, "bottle"))
+                if (timer) early += finder.onNoTip(t - 1)
+                val got = early + finder.onTip(t, Point(v.jsonArray[1].jsonPrimitive.double, v.jsonArray[2].jsonPrimitive.double), Box(x1, y1, x2, y2, 1.0, "bottle"))
                 assertEquals(call.getValue("fps").jsonPrimitive.double, finder.fps, 0.002, "fps at $t")
-                same(call.getValue("signs").jsonArray, got, "at $t")
+                val want = call.getValue("signs").jsonArray
+                if (got.size > want.size) {
+                    assertTrue(timer, "${got.size} signs at $t")
+                } else {
+                    same(want, got, "at $t")
+                    early.clear()
+                }
                 for ((ms, length) in finder.lengths()) lengths[pyRound(ms * 1e6).toLong().toString()] = length
                 // the phone has about 17 ms per frame, and the drop thread gives up when three tips wait
                 assertTrue(finder.framesTraced <= 3, "${finder.framesTraced} frames of the trace left to one tip, at $t")
             }
-            if ("end" in call) same(call.getValue("signs").jsonArray, finder.flush(), "at the end")
+            if ("end" in call) same(call.getValue("signs").jsonArray, early + finder.flush(), "at the end")
         }
         val want = c.getValue("lengths").jsonObject
         assertEquals(want.keys, lengths.keys, "frames with a length")
@@ -69,6 +84,58 @@ class TraceFixtureTest {
             assertEquals(number("after"), g.after, 0.002, "after $at")
             assertEquals(number("score"), g.score, 0.002, "score $at")
         }
+    }
+
+    /** The case "falls", let go at 0.4 s: tips every 40 ms until [lastTip], then only frames without one. */
+    private fun tipsStop(lastTip: Long): List<Pair<Double, Sign>> {
+        val c = cases().first { it.name == "falls" }.payload
+        val finder = TraceFinder(HangModel.read(model))
+        val out = ArrayList<Pair<Double, Sign>>()
+        val start = 7_000_000_000L
+        for (call in c.getValue("calls").jsonArray.map { it.jsonObject }) {
+            call["strip"]?.let { s ->
+                val (t, x0, y0) = s.jsonArray.map { it.jsonPrimitive.long }
+                finder.onStrip(GreyStrip(t, x0.toInt(), y0.toInt(), GreyStrip.WIDTH, GreyStrip.HEIGHT, draw(GreyStrip.WIDTH, GreyStrip.HEIGHT, x0.toInt(), y0.toInt(), call)))
+            }
+            call["tip"]?.let { v ->
+                val t = v.jsonArray[0].jsonPrimitive.long
+                val (x1, y1, x2, y2) = call.getValue("bottle").numbers()
+                val got = if (t <= start + lastTip * MS) {
+                    finder.onTip(t, Point(v.jsonArray[1].jsonPrimitive.double, v.jsonArray[2].jsonPrimitive.double), Box(x1, y1, x2, y2, 1.0, "bottle"))
+                } else {
+                    finder.onNoTip(t)
+                }
+                assertTrue(finder.framesTraced <= 3, "${finder.framesTraced} frames of the trace left to one call")
+                got.mapTo(out) { (t - start) / 1e6 to it }
+            }
+        }
+        // the drawing ends here; the camera goes on
+        for (t in 1140L..1500L step 40) finder.onNoTip(start + t * MS).mapTo(out) { t.toDouble() to it }
+        assertEquals(emptyList<Sign>(), finder.flush(), "nothing is left open")
+        return out
+    }
+
+    @Test
+    fun `no tip after the drop - the timer decides in time, as with tips`() {
+        val (_, sign) = tipsStop(10_000).single()
+        assertTrue(sign.drop)
+        val (at, byTimer) = tipsStop(560).single() // let go at 396 ms
+        assertEquals(sign, byTimer)
+        assertTrue(at < 1200, "decided at $at ms")
+    }
+
+    @Test
+    fun `a tip older than every strip`() {
+        val finder = TraceFinder(HangModel.read(model))
+        finder.onStrip(GreyStrip(2_000 * MS, 0, 0, GreyStrip.WIDTH, GreyStrip.HEIGHT, ByteArray(GreyStrip.WIDTH * GreyStrip.HEIGHT)))
+        assertEquals(emptyList<Sign>(), finder.onTip(1_000 * MS, Point(100.0, 100.0), Box(50.0, 0.0, 150.0, 110.0, 1.0, "bottle")))
+    }
+
+    @Test
+    fun `the timer does nothing while a tip could still be joined, or before the first`() {
+        val finder = TraceFinder(HangModel.read(model))
+        assertEquals(emptyList<Sign>(), finder.onNoTip(5_000 * MS))
+        assertEquals(emptyList<Sign>(), tipsStop(100))
     }
 
     @Test

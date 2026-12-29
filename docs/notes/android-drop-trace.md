@@ -1,8 +1,8 @@
 # Android: the trace finder, a second way to find drops
 
-A second drop finder next to the one in use (`DropFinder`). It runs only in trial
-mode, only when asked for, and only writes to the log. `AUTOMATIC_DROP` stays
-`false`, and nothing leads from this finder to a DROP event.
+A second drop finder next to the one in use (`DropFinder`). In trial mode it runs
+when asked for and only writes to the log. Outside trial mode it would send DROP if
+`AUTOMATIC_DROP` were on; that stays `false`, so today it sends nothing.
 
 **Do not merge or switch over before the exam:** version 1 is measured once on a
 recording that did not exist when it was made. Until then every number about how
@@ -27,10 +27,24 @@ many drops it finds comes from the recordings it was made with.
 - **The report is late:** a sign is over 0.5 s after its last frame, so a drop is
   reported about 0.7 s after it fell. When AIMING ends in between, the open sign is
   judged with the frames there are.
-- **It is decided when a tip comes in.** When the bottle leaves the picture right
-  after the drop, the report waits for the next tip or for the end of AIMING. The
-  decision is the same. Before this finder may do more than write to the log, the
-  app needs a timer for that case.
+- **No tip after the drop:** when the bottle leaves the picture, the frames without
+  a tip serve as the timer (`onNoTip`). The decision is the same, only in time.
+
+## From a sign to a DROP event (off)
+
+Only with `AUTOMATIC_DROP`, never in trial mode:
+
+- `DropGate` counts a drop when the session was in AIMING **at the release**,
+  whatever it is in by the time of the report. A button press between the release
+  and the report, or within `drop.window_ms` of either, is the same drop.
+- `DropInbox` gives the event the time of the frame it goes with, so the state
+  machine's clock never goes back. The machine passes over a DROP in SETUP, where it
+  is again when the face was lost for `face_lost.tolerance_ms`; the drop waits until
+  it is out of there.
+- **Open:** if the face or the bottle does not come back, the drop keeps waiting and
+  the screen asks for the bottle again. The way out is a step from SETUP to DROP for
+  a drop let go in AIMING. That changes the contract (Event kinds: AIMING -> DROP),
+  so it is not done here. Settle it before switching `AUTOMATIC_DROP` on.
 
 ## The weights
 

@@ -6,18 +6,12 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.isabet.core.Box
-import org.isabet.core.Point
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
-import java.io.DataInputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.stream.Collectors
-import java.util.zip.GZIPInputStream
 import kotlin.math.abs
 
 /**
@@ -27,10 +21,7 @@ import kotlin.math.abs
  * $ISABET_DATA/drop_strips and never enter the repo; without that folder the
  * test is skipped (CI). DropFixtureTest does the same on drawn strips.
  *
- * A recording NAME.bin.gz (little endian) is the calls in order: 'S' tNs i64,
- * frame number, x0, y0, width, height i32, grey bytes; 'T' tNs i64, tip x, y and
- * bottle x1, y1, x2, y2 f64; 'X' the same for a tip the phone skipped (here it is
- * not); 'G' (gravity, 32 bytes) and 'D' (36 bytes) are skipped. NAME.F.json is the
+ * A recording NAME.bin.gz ([readStrips]) is the calls in order. NAME.F.json is the
  * reference's answer with min_fps F.
  */
 class DropRealStripsTest {
@@ -67,38 +58,13 @@ class DropRealStripsTest {
         var frames = 0
         var ns = 0L
         val bin = answer.resolveSibling(answer.name.substringBefore('.') + ".bin.gz")
-        DataInputStream(GZIPInputStream(bin.inputStream(), 1 shl 16).buffered(1 shl 16)).use { f ->
-            fun buf(n: Int) = ByteBuffer.wrap(ByteArray(n).also(f::readFully)).order(ByteOrder.LITTLE_ENDIAN)
-            while (true) {
-                when (val kind = f.read()) {
-                    -1 -> break
-                    'S'.code -> {
-                        val b = buf(28)
-                        val t = b.long
-                        b.int
-                        val x = b.int
-                        val y = b.int
-                        val w = b.int
-                        val h = b.int
-                        finder.onStrip(GreyStrip(t, x, y, w, h, ByteArray(w * h).also(f::readFully)))
-                    }
-                    'T'.code, 'X'.code -> {
-                        val b = buf(56)
-                        val t = b.long
-                        val tip = Point(b.double, b.double)
-                        val box = Box(b.double, b.double, b.double, b.double, 1.0, "bottle")
-                        val t0 = System.nanoTime()
-                        val d = finder.onTip(t, tip, box)
-                        ns += System.nanoTime() - t0
-                        frames += finder.framesLooked
-                        finder.spotsByFrame().let(spots::putAll)
-                        if (d != null) found.add(t to d)
-                    }
-                    'G'.code -> buf(32)
-                    'D'.code -> buf(36)
-                    else -> error("bad record $kind in $bin")
-                }
-            }
+        readStrips(bin, finder::onStrip) { t, tip, box ->
+            val t0 = System.nanoTime()
+            val d = finder.onTip(t, tip, box)
+            ns += System.nanoTime() - t0
+            frames += finder.framesLooked
+            finder.spotsByFrame().let(spots::putAll)
+            if (d != null) found.add(t to d)
         }
         val wrong = ArrayList<String>()
         val wantFound = want.getValue("found").jsonArray.map { it.jsonObject }

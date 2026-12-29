@@ -198,11 +198,12 @@ internal object Images {
 }
 
 /**
- * cv2.medianBlur 41 on |a - b| (edge pixels repeated), only at the pixels of a
- * window. Values are counted in 16 coarse and 256 fine bins per column, so the
- * cost per pixel does not grow with the 41 x 41 area.
+ * cv2.medianBlur 2 [r] + 1 on 8 bits (edge pixels repeated), only at the pixels of
+ * a window. Values are counted in 16 coarse and 256 fine bins per column, so the
+ * cost per pixel hardly grows with the area of the median.
  */
-internal class WideMedian(w: Int) {
+internal class WideMedian(w: Int, val r: Int = Background.REACH) {
+    private val half = (2 * r + 1) * (2 * r + 1) / 2
     private val coarse = IntArray(w * 16)
     private val fine = IntArray(w * 256)
     private val sum = IntArray(16)
@@ -214,32 +215,32 @@ internal class WideMedian(w: Int) {
         val h = diff.h
         coarse.fill(0)
         fine.fill(0)
-        val c0 = maxOf(0, x0 - R)
-        val c1 = minOf(w - 1, x1 - 1 + R)
-        for (j in y0 - R..y0 + R) count(diff, j.coerceIn(0, h - 1), c0, c1, 1)
+        val c0 = maxOf(0, x0 - r)
+        val c1 = minOf(w - 1, x1 - 1 + r)
+        for (j in y0 - r..y0 + r) count(diff, j.coerceIn(0, h - 1), c0, c1, 1)
         for (y in y0 until y1) {
             if (y > y0) {
-                count(diff, (y - R - 1).coerceIn(0, h - 1), c0, c1, -1)
-                count(diff, (y + R).coerceIn(0, h - 1), c0, c1, 1)
+                count(diff, (y - r - 1).coerceIn(0, h - 1), c0, c1, -1)
+                count(diff, (y + r).coerceIn(0, h - 1), c0, c1, 1)
             }
             sum.fill(0)
             var partOf = -1
-            for (i in x0 - R..x0 + R) addCoarse(i.coerceIn(0, w - 1), 1)
+            for (i in x0 - r..x0 + r) addCoarse(i.coerceIn(0, w - 1), 1)
             for (x in x0 until x1) {
                 if (x > x0) {
-                    addCoarse((x - R - 1).coerceIn(0, w - 1), -1)
-                    addCoarse((x + R).coerceIn(0, w - 1), 1)
+                    addCoarse((x - r - 1).coerceIn(0, w - 1), -1)
+                    addCoarse((x + r).coerceIn(0, w - 1), 1)
                 }
-                var left = HALF
+                var left = half
                 var k = 0
                 while (left >= sum[k]) left -= sum[k++]
                 // the fine bins of bin k: moved along with the window while k stays the same
                 if (x > x0 && k == partOf) {
-                    addFine((x - R - 1).coerceIn(0, w - 1), k, -1)
-                    addFine((x + R).coerceIn(0, w - 1), k, 1)
+                    addFine((x - r - 1).coerceIn(0, w - 1), k, -1)
+                    addFine((x + r).coerceIn(0, w - 1), k, 1)
                 } else {
                     part.fill(0)
-                    for (i in x - R..x + R) addFine(i.coerceIn(0, w - 1), k, 1)
+                    for (i in x - r..x + r) addFine(i.coerceIn(0, w - 1), k, 1)
                     partOf = k
                 }
                 var b = 0
@@ -250,9 +251,9 @@ internal class WideMedian(w: Int) {
     }
 
     private fun count(d: Grey, row: Int, c0: Int, c1: Int, by: Int) {
-        val r = row * d.w
+        val o = row * d.w
         for (x in c0..c1) {
-            val v = d.v[r + x]
+            val v = d.v[o + x]
             coarse[x * 16 + (v shr 4)] += by
             fine[x * 256 + v] += by
         }
@@ -266,11 +267,6 @@ internal class WideMedian(w: Int) {
     private fun addFine(col: Int, k: Int, by: Int) {
         val o = col * 256 + k * 16
         for (b in 0 until 16) part[b] += by * fine[o + b]
-    }
-
-    private companion object {
-        const val R = 20
-        const val HALF = (2 * R + 1) * (2 * R + 1) / 2
     }
 }
 

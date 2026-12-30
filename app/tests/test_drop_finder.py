@@ -56,21 +56,70 @@ def test_drawn_drops(built, name, releases):
     assert got == pytest.approx(releases, abs=15)
 
 
-def test_camera_and_button_on_one_drop_count_once():
+def _aiming_gate():
     g = DropGate(1000)
-    assert g.automatic(5000, State.AIMING) == Event("DROP", 5000, None)
+    g.state(0, State.AIMING)
+    return g
+
+
+def test_camera_and_button_on_one_drop_count_once():
+    g = _aiming_gate()
+    assert g.automatic(4850, 5000) == Event("DROP", 5000, None)
     assert g.button(5600) is None
     assert g.button(6000) == Event("DROP", 6000, None)
-    assert g.automatic(6999, State.AIMING) is None
+    assert g.automatic(6950, 7100) is None
 
 
-def test_camera_counts_only_in_aiming():
+@pytest.mark.parametrize(
+    ("press", "release", "report"),
+    [(5000, 4900, 5650), (5000, 3500, 5100), (5000, 5990, 6700)],
+)
+def test_late_report_is_the_drop_of_the_press(press, release, report):
+    g = _aiming_gate()
+    assert g.button(press) == Event("DROP", press, None)
+    assert g.automatic(release, report) is None
+
+
+def test_two_drops_the_camera_saw_count_twice():
+    g = _aiming_gate()
+    assert g.automatic(5000, 6900) == Event("DROP", 6900, None)
+    assert g.automatic(5999, 7000) is None
+    assert g.automatic(6000, 7100) == Event("DROP", 7100, None)
+
+
+def test_camera_counts_by_the_state_at_the_release():
     for s in State:
-        want = Event("DROP", 10, None) if s is State.AIMING else None
-        assert DropGate(1000).automatic(10, s) == want
+        g = DropGate(1000)
+        g.state(0, s)
+        g.state(1000, State.SETUP if s is State.AIMING else State.AIMING)
+        want = Event("DROP", 1500, None) if s is State.AIMING else None
+        assert g.automatic(999, 1500) == want
     g = DropGate(1000)
-    assert g.automatic(10, State.EYE_CLOSED) is None
-    assert g.button(20) == Event("DROP", 20, None)
+    assert g.automatic(10, 700) is None  # no state known
+    assert g.button(720) == Event("DROP", 720, None)
+
+
+def test_press_before_the_first_aiming_is_not_remembered():
+    for before in (State.CALIBRATION, State.SETUP):
+        g = DropGate(1000)
+        g.state(0, before)
+        assert g.button(1000) == Event("DROP", 1000, None)  # the machine ignores it
+        g.state(1100, State.AIMING)
+        assert g.automatic(1300, 2000) == Event("DROP", 2000, None)
+        assert g.button(2100) is None
+
+
+def test_press_back_in_setup_is_remembered():
+    g = _aiming_gate()
+    g.state(5000, State.SETUP)
+    assert g.button(5100) == Event("DROP", 5100, None)
+    assert g.automatic(4900, 5600) is None
+    # a new session has seen no AIMING
+    g.reset()
+    g.state(6000, State.SETUP)
+    assert g.button(6100) == Event("DROP", 6100, None)
+    g.state(6200, State.AIMING)
+    assert g.automatic(6300, 7000) == Event("DROP", 7000, None)
 
 
 def test_trial_only_writes():

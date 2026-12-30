@@ -9,32 +9,64 @@ import org.isabet.core.Point
 import org.isabet.core.pyRound
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
 
 /**
  * One drop, one DROP event, whether the camera, the button or both report it:
- * the state machine counts every DROP it is given. The first report counts;
- * another within [windowMs] (rules.json drop.window_ms) is the same drop. The
- * camera counts only in AIMING, the button always. The event carries the time
- * of the report (the state machine's clock does not go back) and p = null: a
- * fall does not say that the drop entered the eye. Use from one thread.
+ * the state machine counts every DROP it is given. The first report counts.
+ *
+ * The camera reports a drop some time after it fell ([TraceFinder] 0.7 s or
+ * more), so a report has two times. It counts when the session was in AIMING at
+ * the release, whatever it is in by now ([state] keeps the history). A button
+ * press between the release and the report, or within [windowMs] of either
+ * (rules.json drop.window_ms), is the same drop. Two camera reports are the same
+ * drop when their releases are that close. A press before the session's first
+ * AIMING is passed on but not remembered: the state machine ignores it, so it must
+ * not hide a drop that falls soon after.
+ *
+ * The event carries the time of the report and p = null: a fall does not say that
+ * the drop entered the eye. All times are the camera's clock, ms. Use from one
+ * thread.
  */
 class DropGate(private val windowMs: Long) {
-    private var lastMs: Long? = null
+    /** A report that counted. The button: both times are the press. */
+    private class Report(val releaseMs: Long, val nowMs: Long, val camera: Boolean)
 
+    private var last: Report? = null
+    private val states = ArrayList<Pair<Long, GuidanceState>>() // since when
+
+    /** A new session: drops and states of the one before do not count. */
     fun reset() {
-        lastMs = null
+        last = null
+        states.clear()
     }
 
-    fun button(nowMs: Long): Event? = emit(nowMs)
-
-    /** The camera saw a fall ([DropFinder.onTip]) while the session was in [state]. */
-    fun automatic(nowMs: Long, state: GuidanceState): Event? = if (state == GuidanceState.AIMING) emit(nowMs) else null
-
-    private fun emit(nowMs: Long): Event? {
-        lastMs?.let { if (abs(nowMs - it) < windowMs) return null }
-        lastMs = nowMs
-        return Event("DROP", nowMs)
+    /** The session's state after its frame at [tMs]; call for every frame, in order. */
+    fun state(tMs: Long, s: GuidanceState) {
+        if (states.lastOrNull()?.second != s) states.add(tMs to s)
     }
+
+    fun button(nowMs: Long): Event? =
+        if (states.none { it.second == GuidanceState.AIMING }) Event("DROP", nowMs) else emit(Report(nowMs, nowMs, camera = false))
+
+    /** The camera saw a drop that was let go at [releaseMs]. */
+    fun automatic(releaseMs: Long, nowMs: Long): Event? {
+        val then = states.lastOrNull { it.first <= releaseMs }?.second
+        return if (then == GuidanceState.AIMING) emit(Report(releaseMs, nowMs, camera = true)) else null
+    }
+
+    private fun emit(r: Report): Event? {
+        if (last?.let { same(it, r) } == true) return null
+        last = r
+        return Event("DROP", r.nowMs)
+    }
+
+    private fun same(a: Report, b: Report): Boolean =
+        if (a.camera && b.camera) {
+            abs(a.releaseMs - b.releaseMs) < windowMs
+        } else {
+            max(a.releaseMs - b.nowMs, b.releaseMs - a.nowMs) < windowMs
+        }
 }
 
 /**

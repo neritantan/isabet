@@ -218,8 +218,17 @@ the files are regenerated and the diff is reviewed in the PR.
 | Kind | Meaning |
 | --- | --- |
 | `SQUEEZE` | The bottle is squeezed (AIMING -> DROP) |
-| `DROP` | A drop was released (AIMING -> DROP); `p`: probability it entered the eye, if known |
+| `DROP` | A drop was released (AIMING -> DROP, or SETUP -> DROP when AIMING fell back to SETUP, see below); `p`: probability it entered the eye, if known |
 | `TIP_CONTACT` | The bottle tip touched the eye or eyelid (result.json `tip_contact`) |
+
+A `DROP` counts in SETUP only when the session is back there from AIMING, that is
+after the face was lost for `face_lost.tolerance_ms`: the drop may have been let
+go just before, or be reported late. The treated eye is then the one last nearest
+the tip in AIMING (`"unknown"` if none was); the drop window, EYE_CLOSED and the
+count go as from AIMING, also when no face is visible on that frame. It makes no
+difference who reports the drop, the event detector or the button. In the first
+SETUP of a session, before any AIMING, a `DROP` is ignored. `SQUEEZE` counts only
+in AIMING.
 
 ### Calibration and the pitch baseline
 
@@ -288,7 +297,10 @@ and AIMING frames whose relative pitch is inside `head_pitch_deg`, taken on
 entering DROP. The eye is open but the head is tilted back, and open-eye EAR
 depends on the tilt (T1: 0.28 at 0°, 0.36 at 30°, 0.22 at 60°), so a straight-ahead
 baseline would be wrong. No such frame: no EAR baseline, and `eye_closed_s` in
-result.json is null.
+result.json is null. For a `DROP` in a SETUP that AIMING fell back to, the
+baseline is the one from the moment AIMING was left; the frames of that SETUP are
+not used, since the eye may already be closing after the drop. When the session
+gets back to AIMING first, the baseline is taken on entering DROP as always.
 
 `rules.head_pitch_deg` is **relative to the pitch baseline**: SETUP compares
 `pitch_deg - pitch_baseline_deg` with `head_pitch_deg.min` / `.max`

@@ -51,6 +51,16 @@ class DropWorkerTest {
     }
 
     @Test
+    fun `other work that waits does not make the thread behind`() {
+        worker.offer(HOLD)
+        started.await(5, TimeUnit.SECONDS)
+        repeat(5) { worker.run { log.add("timer") } }
+        assertEquals(listOf(true, true, true, false), (1..4).map { worker.offer(it) })
+        go.countDown()
+        settle()
+    }
+
+    @Test
     fun `an error is reported once, nothing more runs, and the next session works again`() {
         worker.offer(1)
         worker.offer(-1)

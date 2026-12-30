@@ -492,6 +492,68 @@ def test_face_lost_in_aiming_falls_back_after_tolerance():
     assert s.state == State.SETUP and s.conditions == ("FACE_NOT_VISIBLE",)
 
 
+def back_in_setup(tip=GOOD_TIP) -> Run:
+    """Aims (tip) with EAR 0.30, then loses the face until SETUP."""
+    run = Run()
+    run.to_aiming()
+    run.hold(R.ear_window_ms * 2, tip=tip)
+    run.hold(R.face_lost_tolerance_ms + DT, make=no_face)
+    assert run.g.state == State.SETUP
+    return run
+
+
+def drop_event(run, kind="DROP"):
+    return [Event(kind, run.t, None)]
+
+
+def test_drop_counts_in_setup_after_aiming_without_a_face():
+    run = back_in_setup()
+    assert run.frame(no_face(run.t), events=drop_event(run)).state == State.DROP
+    run.hold(R.drop_window_ms, make=no_face)
+    assert run.g.state == State.EYE_CLOSED
+    r = run.g.result()
+    assert (r.eye, r.drop_count) == ("left", 1)
+
+
+def test_drop_in_the_first_setup_is_ignored():
+    run = Run()
+    run.calibrate()
+    assert run.frame(events=drop_event(run)).state == State.SETUP
+    # also on the frame that moves on to AIMING
+    assert run.frame(tip=GOOD_TIP, events=drop_event(run)).state == State.AIMING
+    assert run.g.result().drop_count == 0
+
+
+def test_squeeze_in_setup_after_aiming_is_ignored():
+    run = back_in_setup()
+    s = run.frame(events=drop_event(run, "SQUEEZE"))
+    assert s.state == State.SETUP
+
+
+def test_drop_in_setup_after_aiming_without_a_known_eye():
+    run = back_in_setup(tip=None)
+    # a tip on the frame of the drop is not from AIMING either
+    run.frame(tip=GOOD_TIP, events=drop_event(run))
+    assert run.g.state == State.DROP and run.g.result().eye == "unknown"
+
+
+def test_ear_baseline_of_a_drop_in_setup_is_from_the_end_of_aiming():
+    run = back_in_setup()
+    run.hold(R.ear_window_ms * 2, make=lambda t: face(t, ear_l=0.1, ear_r=0.1))
+    run.frame(face(run.t, ear_l=0.1, ear_r=0.1), events=drop_event(run))
+    assert run.g.ear_baseline.ear_l == pytest.approx(0.30)
+
+
+def test_ear_baseline_after_aiming_again_is_taken_as_always():
+    run = back_in_setup()
+    run.hold(R.ear_window_ms * 2, make=lambda t: face(t, ear_l=0.22, ear_r=0.22))
+    run.frame(face(run.t, ear_l=0.22, ear_r=0.22), tip=GOOD_TIP)
+    assert run.g.state == State.AIMING
+    run.frame(face(run.t, ear_l=0.22, ear_r=0.22), tip=GOOD_TIP, events=drop_event(run))
+    assert run.g.state == State.DROP
+    assert run.g.ear_baseline.ear_l == pytest.approx(0.22)
+
+
 def test_short_face_loss_in_aiming_is_tolerated():
     run = Run()
     run.to_aiming()

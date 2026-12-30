@@ -16,13 +16,15 @@ import org.junit.jupiter.api.Test
 class DropGateTest {
     private val aiming = GuidanceState.AIMING
 
+    private fun aimingGate() = DropGate(1000).also { it.state(0, aiming) }
+
     @Test
     fun `the camera and the button on the same drop count once`() {
-        val g = DropGate(1000)
-        assertEquals(Event("DROP", 5000, null), g.automatic(5000, aiming))
+        val g = aimingGate()
+        assertEquals(Event("DROP", 5000, null), g.automatic(4850, 5000))
         assertNull(g.button(5600))
         assertEquals(Event("DROP", 6000, null), g.button(6000))
-        assertNull(g.automatic(6999, aiming))
+        assertNull(g.automatic(6950, 7100))
         // reported in the other order of times
         assertNull(g.button(5500))
         g.reset()
@@ -30,14 +32,80 @@ class DropGateTest {
     }
 
     @Test
-    fun `the camera counts only in AIMING, the button always`() {
+    fun `a late report is the drop of a press since the release`() {
+        // (press, release, report): pressed long after the drop fell, the report later still
+        for ((press, release, report) in listOf(Triple(5000L, 4900L, 5650L), Triple(5000L, 3500L, 5100L), Triple(5000L, 5990L, 6700L))) {
+            val g = aimingGate()
+            assertEquals(Event("DROP", press), g.button(press))
+            assertNull(g.automatic(release, report), "$press $release $report")
+        }
+        // camera first: the press counts from the report, not from the release
+        val g = aimingGate()
+        assertEquals(Event("DROP", 5700), g.automatic(5000, 5700))
+        assertNull(g.button(6699))
+        assertEquals(Event("DROP", 6700), g.button(6700))
+    }
+
+    @Test
+    fun `two drops the camera saw count twice, however late the first report was`() {
+        val g = aimingGate()
+        assertEquals(Event("DROP", 6900), g.automatic(5000, 6900))
+        assertNull(g.automatic(5999, 7000))
+        assertEquals(Event("DROP", 7100), g.automatic(6000, 7100))
+        // a press, then the next drop
+        assertEquals(Event("DROP", 9000), g.button(9000))
+        assertEquals(Event("DROP", 10_700), g.automatic(10_000, 10_700))
+    }
+
+    @Test
+    fun `the camera counts by the state at the release, the button always`() {
         for (s in GuidanceState.entries) {
-            assertEquals(if (s == aiming) Event("DROP", 10) else null, DropGate(1000).automatic(10, s), s.name)
+            val g = DropGate(1000)
+            g.state(0, s)
+            g.state(1000, if (s == aiming) GuidanceState.SETUP else aiming)
+            assertEquals(if (s == aiming) Event("DROP", 1500) else null, g.automatic(999, 1500), s.name)
         }
         // a fall that did not count does not swallow the button
         val g = DropGate(1000)
-        assertNull(g.automatic(10, GuidanceState.EYE_CLOSED))
-        assertEquals(Event("DROP", 20), g.button(20))
+        g.state(0, GuidanceState.EYE_CLOSED)
+        assertNull(g.automatic(10, 700))
+        assertEquals(Event("DROP", 720), g.button(720))
+    }
+
+    @Test
+    fun `a press before the first AIMING is not remembered`() {
+        for (before in listOf(GuidanceState.CALIBRATION, GuidanceState.SETUP)) {
+            val g = DropGate(1000)
+            g.state(0, before)
+            assertEquals(Event("DROP", 1000), g.button(1000)) // the machine ignores it
+            g.state(1100, aiming)
+            assertEquals(Event("DROP", 2000), g.automatic(1300, 2000), before.name)
+            assertNull(g.button(2100))
+        }
+    }
+
+    @Test
+    fun `a press back in SETUP is remembered`() {
+        val g = aimingGate()
+        g.state(5000, GuidanceState.SETUP)
+        assertEquals(Event("DROP", 5100), g.button(5100))
+        assertNull(g.automatic(4900, 5600))
+        // a new session has seen no AIMING
+        g.reset()
+        g.state(6000, GuidanceState.SETUP)
+        assertEquals(Event("DROP", 6100), g.button(6100))
+        g.state(6200, aiming)
+        assertEquals(Event("DROP", 7000), g.automatic(6300, 7000))
+    }
+
+    @Test
+    fun `a report from before the session does not count`() {
+        val g = aimingGate()
+        g.reset()
+        assertNull(g.automatic(900, 1600), "no state yet")
+        g.state(1000, aiming)
+        assertNull(g.automatic(900, 1600))
+        assertEquals(Event("DROP", 1700), g.automatic(1000, 1700))
     }
 
     @Test

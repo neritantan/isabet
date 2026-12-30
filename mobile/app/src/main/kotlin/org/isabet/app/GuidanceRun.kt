@@ -16,6 +16,7 @@ import org.isabet.core.SessionResult
 import org.isabet.core.Started
 import org.isabet.core.tip.EyeGate
 import org.isabet.core.tip.TipFilterSettings
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * One guidance session over the analysed frames, as the PC Session.process:
@@ -36,7 +37,7 @@ class GuidanceRun(
     private val session = Session(rules, alerts, durationsMs, mirrored = false)
     private var t0: Long? = null
     private var i = 0
-    @Volatile private var dropPending = false
+    private val drops = AtomicInteger() // not sent yet
 
     /** The last frame's model tip was dropped by the eye-region rule. */
     var tipFarFromEye = false
@@ -64,8 +65,9 @@ class GuidanceRun(
     /** The session's state machine, for the screen's read-only getters. */
     val machine: GuidanceMachine get() = session.machine
 
+    /** A drop, from the button or the camera: a DROP with the next frame, whatever the state. */
     fun drop() {
-        dropPending = true
+        drops.incrementAndGet()
     }
 
     /**
@@ -84,12 +86,8 @@ class GuidanceRun(
         val tip = modelTip?.takeIf { tipEyeMm?.let { d -> d <= eyeMaxDistanceMm } ?: false }
         tipFarFromEye = modelTip != null && tip == null
         val tipMs = (System.nanoTime() - c0) / 1e6
-        val events = if (dropPending) {
-            dropPending = false
-            listOf(Event("DROP", t))
-        } else {
-            emptyList()
-        }
+        // With this frame's time: a drop reported late never turns the machine's clock back.
+        val events = List(drops.getAndSet(0)) { Event("DROP", t) }
         val out = session.process(m, tip, events)
         aim = tip?.let { session.machine.aimInfo(m, it) }
         return Out(m, tip, out.step.state, out.started, events, tipMs, out.step.conditions)

@@ -149,11 +149,12 @@ abstract class GuidanceActivity : ComponentActivity() {
     /** Its image step runs on OpenCV, or in Kotlin when the library does not load. */
     private val finder = DropFinder(background = OpenCvBackground::orKotlin)
     /**
-     * Trial mode with `--es drop_finder trace`: the second way to find drops runs
-     * instead of [finder]. It only writes to the log, whatever [AUTOMATIC_DROP] says.
+     * The second way to find drops runs instead of [finder]: in trial mode with
+     * `--es drop_finder trace`, where it only writes to the log, and to send DROP
+     * once [AUTOMATIC_DROP] is on. Without its weights no finder runs.
      */
-    private val traceAsked: Boolean by lazy { dropTrial != null && intent.getStringExtra("drop_finder") == "trace" }
-    private val trace: TraceFinder? by lazy { if (traceAsked) loadTrace() else null }
+    private val traceOn: Boolean by lazy { DropMode.traceRuns(dropTrial != null, AUTOMATIC_DROP, intent.getStringExtra("drop_finder")) }
+    private val trace: TraceFinder? by lazy { if (traceOn) loadTrace() else null }
     /** A filtered tip on its way to the finder; [tNs] is the tip's own frame. */
     private class DropTip(val tNs: Long, val tip: Point, val bottle: Box)
 
@@ -178,7 +179,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         if (intent.getBooleanExtra("drop_trial", false)) DropTrial { Log.i(DROP_TAG, it) } else null
     }
     /** Whether strips are cut and tips handed on at all: the one place both sides ask. */
-    private val finderOn: Boolean by lazy { DropMode.finderRuns(dropTrial != null, AUTOMATIC_DROP) && (trace != null || !traceAsked) }
+    private val finderOn: Boolean by lazy { DropMode.finderRuns(dropTrial != null, AUTOMATIC_DROP) && (trace != null || !traceOn) }
     /** uc's newest tip before the safety filter, camera pixels. */
     @Volatile private var rawTip: Point? = null
     /** Eye centres of the last session frame, camera pixels (trial log only). */
@@ -492,6 +493,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         val modelTip = paired?.tip?.box?.let { b -> Box(b.x1 / st, b.y1 / st, b.x2 / st, b.y2 / st, b.score, b.cls) }
         val out = r.process(f, modelTip)
         eyes = listOfNotNull(out.m.eyeL, out.m.eyeR).map { Point(it.x * st, it.y * st) }
+        dropGate.state(f.tMs, out.state)
         setAiming(out.state == GuidanceState.AIMING)
         if (r.tipFarFromEye) stats.onTipFarFromEye()
         stats.onGuidance(f.tNs, modelTip != null, out.tip != null, r.tipEyeMm)
@@ -543,16 +545,20 @@ abstract class GuidanceActivity : ComponentActivity() {
         if (on == aiming) return
         aiming = on
         // half a second after a drop its sign is still open: it is judged before all is forgotten
-        if (!on && traceAsked) dropWorker.run { trace?.let { logSigns(it.flush()) } }
+        if (!on && traceOn) dropWorker.run { trace?.let { report(it.flush()) } }
         dropWorker.reset()
     }
 
-    /** uc thread: hands a filtered tip to the drop thread. */
+    /** uc thread: hands a filtered tip to the drop thread, or the news that the frame has none. */
     private fun findDrop(r: TipRun, safe: Tip?) {
         val bottle = r.bottle
         // The finder runs only in trial mode for now (Enes decides when it may send DROP).
         if (!finderOn) return
-        if (!aiming || safe == null || bottle == null) return
+        if (!aiming) return
+        if (safe == null || bottle == null) {
+            if (traceOn) dropWorker.run { trace?.let { report(it.onNoTip(r.tNs)) } }
+            return
+        }
         if (!dropWorker.offer(DropTip(r.tNs, Point(safe.x, safe.y), bottle))) {
             Log.w(DROP_TAG, "drop thread behind, queue emptied")
         }
@@ -565,7 +571,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         trace?.let { f ->
             val signs = f.onTip(t.tNs, t.tip, t.bottle)
             dropTrial?.timing(SystemClock.elapsedRealtimeNanos(), f.fps, f.framesLooked, (System.nanoTime() - t0) / 1e6, f.framesTraced)
-            return logSigns(signs)
+            return report(signs)
         }
         val fall = finder.onTip(t.tNs, t.tip, t.bottle)
         val now = SystemClock.elapsedRealtimeNanos()
@@ -574,17 +580,24 @@ abstract class GuidanceActivity : ComponentActivity() {
         when {
             fall == null -> {}
             trial != null -> trial.found(now, fall, eyes)
-            AUTOMATIC_DROP -> post {
-                val s = run
-                val state = lastState
-                if (s != null && state != null && dropGate.automatic(now / 1_000_000, state) != null) s.drop()
-            }
+            AUTOMATIC_DROP -> sendDrop(fall.releaseNs, now)
             else -> {}
         }
     }
 
-    private fun logSigns(signs: List<Sign>) {
-        for (s in signs) dropTrial?.sign(SystemClock.elapsedRealtimeNanos(), s)
+    /** Drop thread: trial mode writes the signs to the log; else those that fell are DROPs, if [AUTOMATIC_DROP]. */
+    private fun report(signs: List<Sign>) {
+        val now = SystemClock.elapsedRealtimeNanos()
+        val trial = dropTrial
+        for (s in signs) {
+            if (trial != null) trial.sign(now, s) else if (AUTOMATIC_DROP && s.drop) sendDrop(s.releaseNs, now)
+        }
+    }
+
+    /** A drop the camera saw, let go at [releaseNs]: a DROP event if it was in AIMING and is not known yet. */
+    private fun sendDrop(releaseNs: Long, nowNs: Long) = post {
+        val r = run ?: return@post
+        if (dropGate.automatic(releaseNs / 1_000_000, nowNs / 1_000_000) != null) r.drop()
     }
 
     /** The trace finder with the weights the build staged; null, and an error in the log, without them. */

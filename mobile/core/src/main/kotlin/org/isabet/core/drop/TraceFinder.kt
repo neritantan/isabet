@@ -178,7 +178,26 @@ class TraceFinder(
         fps = rate(strips)
         if (fps >= params.minFps) judge(new, strips.last().tNs)
         val over = advance(tNs / 1e6)
-        workAhead(new)
+        frames.lastOrNull()?.let { workAhead(new, it.tMs) }
+        times?.frameDone()
+        return over
+    }
+
+    /**
+     * The timer: the frame at [tNs] was looked at and has no tip. Without it an open
+     * sign would wait for the next tip, and there is none when the bottle leaves the
+     * picture after the drop. Call it in the order of the frames, between [onTip].
+     *
+     * Nothing changes but the time of the report. While a tip could still be joined
+     * to the last one ([TraceParams.tipGapMs]) it does nothing: that would add frames
+     * from before [tNs]. After that, all that belongs to the time up to [tNs] is known.
+     */
+    fun onNoTip(tNs: Long): List<Sign> {
+        framesLooked = 0
+        framesTraced = 0
+        if (lastNs == Long.MIN_VALUE || tNs - lastNs <= params.tipGapMs * MS) return emptyList()
+        val over = advance(tNs / 1e6)
+        workAhead(1, tNs / 1e6)
         times?.frameDone()
         return over
     }
@@ -295,12 +314,12 @@ class TraceFinder(
 
     /**
      * Works on the open sign while it waits for its end, one frame for every two of
-     * the [new] ones. Not before every frame a trace may start in is there: until
-     * then the moment the drop was gone may still move.
+     * the [new] ones. Not before every frame a trace may start in is there, that is
+     * up to [now] (ms): until then the moment the drop was gone may still move.
      */
-    private fun workAhead(new: Int) {
+    private fun workAhead(new: Int, now: Double) {
         val k = peak ?: return
-        if (search == null && frames.last().tMs >= k.tMs + params.goneToMs + params.windowMs) search = Search(k)
+        if (search == null && now >= k.tMs + params.goneToMs + params.windowMs) search = Search(k)
         val s = search ?: return
         repeat((new + 1) / 2) { if (!s.work(frames.size - 1)) return }
     }

@@ -9,11 +9,11 @@ object DropMode {
     fun finderRuns(trial: Boolean, automatic: Boolean): Boolean = trial || automatic
 
     /**
-     * Which finder it is: [GoneFinder] (true) or [DropFinder]. In trial mode the one
-     * [asked] for (`--es drop_finder gone`); for automatic DROPs the gone finder.
+     * Version 3 of the gone finder ([TrackedGoneFinder]): the one for automatic DROPs,
+     * and in trial mode when [asked] for (`--es drop_finder track`).
      */
-    fun goneRuns(trial: Boolean, automatic: Boolean, asked: String?): Boolean = if (trial) asked == "gone" else automatic
+    fun trackRuns(trial: Boolean, automatic: Boolean, asked: String?): Boolean = if (trial) asked == "track" else automatic
 
-    /** Version 3 of the gone finder ([TrackedGoneFinder]): only in trial mode, with `--es drop_finder track`. */
-    fun trackRuns(trial: Boolean, asked: String?): Boolean = trial && asked == "track"
+    /** Version 2 ([GoneFinder]): only in trial mode, with `--es drop_finder gone`. When neither runs it is [DropFinder]. */
+    fun goneRuns(trial: Boolean, asked: String?): Boolean = trial && asked == "gone"
 }

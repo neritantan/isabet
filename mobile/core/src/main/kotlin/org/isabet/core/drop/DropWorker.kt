@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
  *   better than deciding late.
  * - **Broken:** an error in any of the work goes to [failed] and not to the
  *   thread, where it would close the app. Nothing more runs until [newSession].
+ *   The same for what the caller has to do first on its own thread ([here]).
  */
 class DropWorker<T : Any>(
     private val maxWaiting: Int,
@@ -19,7 +20,7 @@ class DropWorker<T : Any>(
     private val reset: () -> Unit,
     /** On the caller's thread, in the order the items came. */
     private val skipped: (T) -> Unit,
-    /** On the drop thread. */
+    /** On the thread where it happened. */
     private val failed: (Throwable) -> Unit,
 ) {
     private inner class Item(val value: T) : Runnable {
@@ -80,6 +81,9 @@ class DropWorker<T : Any>(
 
     /** Runs [block] after the work that waits. */
     fun run(block: () -> Unit) = executor.execute { guarded(block) }
+
+    /** Runs [block] now, on the caller's thread: an error there must not stop the camera or the session either. */
+    fun here(block: () -> Unit) = guarded(block)
 
     /** Runs the reset after the work that waits. */
     fun reset() = run(reset)

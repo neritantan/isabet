@@ -152,15 +152,15 @@ abstract class GuidanceActivity : ComponentActivity() {
     /**
      * The second way to find drops runs instead of [finder]: in trial mode with
      * `--es drop_finder gone` (version 2) or `track` (version 3), where it only writes
-     * to the log, and version 2 to send DROP once [AUTOMATIC_DROP] is on. Null when
-     * neither runs.
+     * to the log, and version 3 to send DROP once [AUTOMATIC_DROP] is on. Null when
+     * neither runs. Asked for on the drop thread or in [DropWorker.here] only.
      */
     private val goneFinder: GoneSearch? by lazy {
         val trial = dropTrial != null
         val asked = intent.getStringExtra("drop_finder")
         when {
-            DropMode.trackRuns(trial, asked) -> TrackedGoneFinder(correlation = OpenCvCorrelation::orKotlin, background = OpenCvBackground::orKotlin).also { Log.i(DROP_TAG, "drop_finder track: it runs") }
-            DropMode.goneRuns(trial, AUTOMATIC_DROP, asked) -> GoneFinder(background = OpenCvBackground::orKotlin).also { Log.i(DROP_TAG, "drop_finder gone: it runs") }
+            DropMode.trackRuns(trial, AUTOMATIC_DROP, asked) -> TrackedGoneFinder(correlation = OpenCvCorrelation::orKotlin, background = OpenCvBackground::orKotlin).also { Log.i(DROP_TAG, "drop_finder track: it runs") }
+            DropMode.goneRuns(trial, asked) -> GoneFinder(background = OpenCvBackground::orKotlin).also { Log.i(DROP_TAG, "drop_finder gone: it runs") }
             else -> null
         }
     }
@@ -307,7 +307,7 @@ abstract class GuidanceActivity : ComponentActivity() {
                 frameH = frame.height
                 onCameraFrameUi(frame.tNs)
                 val tip = rawTip
-                if (finderOn && dropWorker.working && aiming && tip != null) { // copies, so before the frame is handed on
+                if (finderOn && dropWorker.working && aiming && tip != null) dropWorker.here { // copies, so before the frame is handed on
                     val strip = GreyStrip.cut(RgbaImage(frame.buffer, frame.width, frame.height), tip, frame.tNs)
                     giveStrip(strip, gravity)
                 }
@@ -576,7 +576,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         if (on == aiming) return
         aiming = on
         // a drop is decided some 0.3 s after it fell: what is still open is decided before all is forgotten
-        if (!on) goneFinder?.let { f -> dropWorker.run { report(f.flush()) } }
+        if (!on) dropWorker.run { goneFinder?.let { report(it.flush()) } }
         dropWorker.reset()
     }
 
@@ -606,7 +606,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         if (!finderOn) return
         if (!aiming) return
         if (safe == null || bottle == null) {
-            goneFinder?.let { f -> if (!f.stripsAreTimer) dropWorker.run { report(f.onNoTip(r.tNs)) } }
+            dropWorker.run { goneFinder?.let { f -> if (!f.stripsAreTimer) report(f.onNoTip(r.tNs)) } }
             return
         }
         if (!dropWorker.offer(DropTip(r.tNs, Point(safe.x, safe.y), bottle))) {
@@ -650,7 +650,9 @@ abstract class GuidanceActivity : ComponentActivity() {
     /** A drop the camera saw, let go at [releaseNs]: a DROP event if it was in AIMING and is not known yet. */
     private fun sendDrop(releaseNs: Long, nowNs: Long) = post {
         val r = run ?: return@post
-        if (dropGate.automatic(releaseNs / 1_000_000, nowNs / 1_000_000) != null) r.drop()
+        val counts = dropGate.automatic(releaseNs / 1_000_000, nowNs / 1_000_000) != null
+        Log.i(DROP_TAG, "automatic drop: release_ms=%.1f reported_ms=%.1f %s".format(releaseNs / 1e6, nowNs / 1e6, if (counts) "DROP sent" else "not counted: known already or not in AIMING"))
+        if (counts) r.drop()
     }
 
     /**

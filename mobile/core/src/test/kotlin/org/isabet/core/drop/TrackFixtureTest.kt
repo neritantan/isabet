@@ -176,12 +176,12 @@ class TrackFixtureTest {
         fun cases(): List<Named<JsonObject>> = fixture.getValue("cases").jsonArray.map { it.jsonObject }
             .map { Named.of(it.getValue("name").jsonPrimitive.content, it) }
 
-        private fun drawn(call: JsonObject): GreyStrip {
+        internal fun drawn(call: JsonObject): GreyStrip {
             val (t, x0, y0) = call.getValue("strip").jsonArray.map { it.jsonPrimitive.long }
             return GreyStrip(t, x0.toInt(), y0.toInt(), GreyStrip.WIDTH, GreyStrip.HEIGHT, draw(GreyStrip.WIDTH, GreyStrip.HEIGHT, x0.toInt(), y0.toInt(), call))
         }
 
-        private fun JsonObject.bottle() = getValue("bottle").numbers().let { (x1, y1, x2, y2) -> Box(x1, y1, x2, y2, 1.0, "bottle") }
+        internal fun JsonObject.bottle() = getValue("bottle").numbers().let { (x1, y1, x2, y2) -> Box(x1, y1, x2, y2, 1.0, "bottle") }
     }
 }
 

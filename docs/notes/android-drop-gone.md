@@ -2,8 +2,8 @@
 
 A second drop finder next to the one in use (`DropFinder`). It needs no trained
 model. In trial mode it runs when asked for and only writes to the log. Outside trial
-mode it would send DROP if `AUTOMATIC_DROP` were on; that stays `false`, so today it
-sends nothing.
+mode version 3 (below) would send DROP if `AUTOMATIC_DROP` were on; that stays `false`,
+so today nothing is sent.
 
 **Do not merge or switch over before the exam.** The method is measured once on a
 recording that did not exist when it was made. Until then every number about how many
@@ -50,6 +50,31 @@ Only with `AUTOMATIC_DROP`, never in trial mode:
   is back in SETUP. The DROP counts there at once, also without a face (contracts
   README, "Event kinds"); the button's does too. In the first SETUP of a session,
   before any AIMING, a DROP is ignored.
+
+- **Too early to tell.** The finder needs the frames up to some 0.1 s after the release.
+  When AIMING ends before that, the camera does not report the drop and only the button
+  counts it.
+- **An error in the finder**, on the drop thread or while the camera cuts a strip, turns
+  automatic detection off until the next session (`drop finder failed` in the log).
+  **A phone that cannot keep up** empties the queue and the finder starts afresh; what
+  fell in between is not reported. In both cases camera, session and button go on: none
+  of them waits for the drop thread. A crash inside a native library is not caught.
+- The log (`IsabetDrop`) has one line per report: `automatic drop: ... DROP sent` or
+  `not counted`.
+
+**To turn it on**, one line in `GuidanceActivity.kt` (it holds for both flavors):
+
+```kotlin
+const val AUTOMATIC_DROP = true
+```
+
+```bash
+(cd mobile && ./gradlew :app:assembleModernDevice)
+adb install -r mobile/app/build/outputs/apk/modern/device/app-modern-device.apk
+adb logcat -s IsabetDrop      # "drop_finder track: it runs" at the start
+```
+
+Start the app without `drop_trial`: trial mode never sends a DROP.
 
 ## Work per frame
 
@@ -132,8 +157,9 @@ come later, and `decided with the tip ... ms later` says by how much.
 ## Version 3: the bottle is followed when there is no tip
 
 `TrackedGoneFinder`, the port of `app/src/isabet/events/drop_gone_track.py`, frozen at
-1126203 (`docs/notes/drop-gone.md`). Version 2 stays as it is inside it. It also has not passed an exam: trial mode only, and
-`AUTOMATIC_DROP` would still use version 2.
+1126203 (`docs/notes/drop-gone.md`). Version 2 stays as it is inside it. It has not
+passed an exam yet, so it runs in trial mode only. It is the one `AUTOMATIC_DROP` would
+use.
 
 - **Threads.** The camera thread only leaves the strip (`offer`). All else runs on the
   drop thread, in the order in which strips and tips came. The strips are its clock, so
@@ -193,3 +219,5 @@ and 10.4):
 Tests: `TrackFixtureTest` against `track_fixture.json` (drawn strips from
 `tools/make_track_fixture.py`), and `TrackRealStripsTest` on real recordings, whose
 answers stay in `$ISABET_DATA/drop_track`; without them it is skipped.
+`AutomaticDropTest`: version 3, `DropGate` and the real state machine together, with the
+button on the same drop, late reports, an error and a drop thread that stands still.

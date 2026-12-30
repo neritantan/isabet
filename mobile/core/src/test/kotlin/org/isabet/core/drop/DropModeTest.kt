@@ -13,20 +13,19 @@ class DropModeTest {
     }
 
     @Test
-    fun `automatic DROPs come from the gone finder, a trial uses the one asked for`() {
-        assertEquals(true, DropMode.goneRuns(trial = false, automatic = true, asked = null))
-        assertEquals(false, DropMode.goneRuns(trial = false, automatic = false, asked = "gone"))
-        for (automatic in listOf(false, true)) {
-            assertEquals(false, DropMode.goneRuns(trial = true, automatic, asked = null))
-            assertEquals(true, DropMode.goneRuns(trial = true, automatic, asked = "gone"))
-            assertEquals(false, DropMode.goneRuns(trial = true, automatic, asked = "track"))
+    fun `automatic DROPs come from version 3, whatever is asked for`() {
+        for (asked in listOf(null, "gone", "track")) {
+            assertEquals(true, DropMode.trackRuns(trial = false, automatic = true, asked))
+            assertEquals(false, DropMode.goneRuns(trial = false, asked))
+            assertEquals(false, DropMode.trackRuns(trial = false, automatic = false, asked))
         }
     }
 
     @Test
-    fun `version 3 runs only in a trial that asks for it`() {
-        assertEquals(true, DropMode.trackRuns(trial = true, asked = "track"))
-        assertEquals(false, DropMode.trackRuns(trial = false, asked = "track"))
-        for (asked in listOf(null, "gone")) assertEquals(false, DropMode.trackRuns(trial = true, asked))
+    fun `a trial uses the one asked for, automatic or not`() {
+        for (automatic in listOf(false, true)) for (asked in listOf(null, "gone", "track")) {
+            assertEquals(asked == "track", DropMode.trackRuns(trial = true, automatic, asked))
+            assertEquals(asked == "gone", DropMode.goneRuns(trial = true, asked))
+        }
     }
 }

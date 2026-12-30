@@ -68,6 +68,18 @@ class DropWorkerTest {
     }
 
     @Test
+    fun `an error on the caller's thread does not reach it and turns the work off until the next session`() {
+        worker.here { throw IllegalStateException("cut") }
+        assertFalse(worker.working)
+        worker.here { log.add("not run") }
+        worker.offer(1)
+        settle()
+        assertTrue(worker.working)
+        worker.here { log.add("here") }
+        assertEquals(listOf("failed cut", "reset", "here"), log)
+    }
+
+    @Test
     fun `too much work beside the items is skipped too`() {
         worker.offer(HOLD)
         started.await(5, TimeUnit.SECONDS)

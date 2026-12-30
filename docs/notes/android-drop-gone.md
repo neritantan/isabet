@@ -141,7 +141,7 @@ come later, and `decided with the tip ... ms later` says by how much.
   in its order: the PC can repeat it.
 - **Steps.** The work is cut into small steps: one match, one frame for version 2, one
   size of the check after a drop, one motion. A camera frame begins no new step after
-  12 ms; what is left waits for the next frame.
+  9 ms; what is left waits for the next frame.
 - **Decisions do not depend on speed.** Each drop is judged by what was known when its
   last frame arrived (`Moment`), also when the work is done later. Tests cut the work at
   random places and get the same answers.
@@ -180,6 +180,15 @@ too slow, `--ei work_ms 7` tries a smaller share of time without a new build; th
 then come later.
 
 **Target: p95 under 16 ms under load and no tip skipped. Not measured on a phone yet.**
+An estimate for the ten phone recordings, from the steps' times measured for version 2 on
+the phone under load (for version 2 it gives p95 4.6 and 11.0 ms where the phone took 4.7
+and 10.4):
+
+| Share per frame | p95 of the worst recording | Same, all steps 1.3 to 1.5 times slower | Reports later than Python's, median and most |
+|---|---|---|---|
+| 12 ms | 15.5 ms | - | 33 to 67 ms, 250 ms |
+| **9 ms** | **13.8 ms** | 15.3 ms | 33 to 100 ms, 233 ms |
+| 7 ms | 11.9 ms | - | 33 to 166 ms, 782 ms |
 
 Tests: `TrackFixtureTest` against `track_fixture.json` (drawn strips from
 `tools/make_track_fixture.py`), and `TrackRealStripsTest` on real recordings, whose

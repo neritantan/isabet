@@ -633,8 +633,11 @@ class TrackedGoneFinder(
     }
 
     companion object {
-        /** The default for a camera frame's share. */
-        const val WORK_NS = 12_000_000L
+        /**
+         * The default for a camera frame's share: less than [GoneFinder.WORK_NS], as every
+         * frame counts by itself here. The last step comes on top, some 5 ms on the phone.
+         */
+        const val WORK_NS = 9_000_000L
 
         /** 1.5 s: starting afresh is better than deciding that late, and strips take memory. */
         const val MOST_WAITING = 90

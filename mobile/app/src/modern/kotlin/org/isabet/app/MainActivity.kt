@@ -20,6 +20,8 @@ import org.isabet.core.GuidanceState
 import org.isabet.core.SessionResult
 import org.isabet.core.UploadStatus
 import org.isabet.core.ui.AimLook
+import org.isabet.core.ui.CalibrationLine
+import org.isabet.core.ui.CalibrationVoice
 import org.isabet.core.ui.GlowCue
 import org.isabet.core.ui.FrameFacts
 import org.isabet.core.ui.ResultText
@@ -46,9 +48,10 @@ class MainActivity : GuidanceActivity() {
     private lateinit var texts: UiTexts
 
     /** What belongs to one session; the session thread's, replaced at each start. */
-    private class PerSession {
+    private class PerSession(lineMs: Map<CalibrationLine, Long> = emptyMap()) {
         val builder = ScreenBuilder()
         val glow = GlowCue()
+        val calibration = CalibrationVoice(lineMs)
 
         /** The camera found a drop: the next frame has the DROP. */
         var dropComing = false
@@ -87,7 +90,7 @@ class MainActivity : GuidanceActivity() {
 
     override fun createUi(): View {
         texts = UiTexts(this, language, alerts)
-        cues = CuePlayer(this)
+        cues = CuePlayer(this, language)
         preview = PreviewView(this).apply {
             // a TextureView: the only preview that the rounded, moved crop can clip
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -117,7 +120,7 @@ class MainActivity : GuidanceActivity() {
     /** "Başla" and "Yeniden başla": a new session, from preparation. */
     private fun begin() {
         cues.stop()
-        session = PerSession()
+        session = PerSession(cues.lineMs)
         seen.newSession()
         visionInSession = screen.vision
         lastPosted = null
@@ -143,9 +146,13 @@ class MainActivity : GuidanceActivity() {
         seen.drop(releaseNs, reportedNs)
     }
 
-    /** The klink as the glow begins. An alert that starts ends a sound of ours. */
-    private fun cues(s: PerSession, tMs: Long, out: GuidanceRun.Out, look: AimLook, voice: String?) {
+    /** The sentences around calibration, and the klink as the glow begins. An alert that starts ends a sound of ours. */
+    private fun cues(s: PerSession, tMs: Long, out: GuidanceRun.Out, look: AimLook, voice: String?, progress: Double) {
         if (out.started != null) cues.stop()
+        if (cues.ready) s.calibration.update(tMs, out.state, out.conditions, progress, voice)?.let {
+            cues.say(it)
+            android.util.Log.i(TAG, "cue t=$tMs ${it.clip}")
+        }
         if (s.glow.update(tMs, look, voice)) {
             cues.klink() // no vibration: it would shake the phone and its picture while the drop is awaited
             android.util.Log.i(TAG, "cue t=$tMs glow")
@@ -173,7 +180,7 @@ class MainActivity : GuidanceActivity() {
             cameraDrop = s.cameraDrop,
         )
         val model = s.builder.update(facts)
-        cues(s, t, out, model.look, facts.voice)
+        cues(s, t, out, model.look, facts.voice, facts.calibration)
         if (foundNow) {
             cues.ding()
             screen.post { screen.pulse() }

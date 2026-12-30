@@ -6,28 +6,62 @@ import android.media.SoundPool
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.isabet.core.Wav
+import org.isabet.core.ui.CalibrationLine
 import org.isabet.core.ui.TipMove
 import java.io.FileNotFoundException
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The sounds that are not alerts and have no words: the ding (shared/audio/ding.wav) for a
- * drop the camera found, and the klink (shared/audio/klink.wav) as the glow begins. One
- * at a time, on a stream of its own, so a cue can never cut or delay an alert. The
- * caller stops it when an alert starts.
+ * The session's sounds that are not alerts: the ding (shared/audio/ding.wav) for a drop the
+ * camera found, the klink (shared/audio/klink.wav) as the glow begins, and the two
+ * sentences around calibration ([CalibrationLine], in [language]'s folder, where it has
+ * them). One at a time, on a stream of its own, so none can ever cut or delay an alert.
+ * The caller stops it when an alert starts.
  */
-class CuePlayer(context: Context) {
+class CuePlayer(context: Context, language: String) {
     private val pool = SoundPool.Builder().setMaxStreams(1).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
     ).build()
+    private val toLoad = AtomicInteger()
+    private val loaded = AtomicInteger()
+
+    init {
+        pool.setOnLoadCompleteListener { _, _, _ -> loaded.incrementAndGet() }
+    }
+
     private val ding = load(context, "ding.wav")
     private val klink = load(context, "klink.wav")
+    private val lines = HashMap<CalibrationLine, Int>()
     private var stream = 0
 
-    private fun load(c: Context, path: String): Int = c.assets.openFd(path).use { pool.load(it, 1) }
+    /** The length of each sentence this language has. */
+    val lineMs: Map<CalibrationLine, Long>
+
+    init {
+        val names = clips(context, language).keys
+        lineMs = CalibrationLine.entries.filter { it.clip in names }.associateWith {
+            val path = "$language/${it.clip}.wav"
+            lines[it] = load(context, path)
+            context.assets.open(path).use { f -> Wav.durationMs(f.readBytes()) }
+        }
+    }
+
+    /** Every sound is loaded (or has failed to): before that a play would be silent. */
+    val ready: Boolean get() = loaded.get() >= toLoad.get()
+
+    private fun load(c: Context, path: String): Int = c.assets.openFd(path).use {
+        toLoad.incrementAndGet()
+        pool.load(it, 1)
+    }
 
     fun klink() = play(klink)
 
     fun ding() = play(ding)
+
+    fun say(line: CalibrationLine) {
+        lines[line]?.let { play(it) }
+    }
 
     @Synchronized
     private fun play(sound: Int) {

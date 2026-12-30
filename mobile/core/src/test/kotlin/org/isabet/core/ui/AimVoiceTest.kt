@@ -209,9 +209,9 @@ class ClipFilesTest {
     private fun ms(path: String) = Wav.durationMs(audio.resolve(path).readBytes())
 
     @Test
-    fun `English has a text and a sound for each direction`() {
+    fun `English has a text and a sound for each direction and for both ends of calibration`() {
         val clips = Json.parseToJsonElement(audio.resolve("en/clips.json").readText()).jsonObject
-        assertEquals(TipMove.entries.map { it.clip }.toSet(), clips.keys)
+        assertEquals((TipMove.entries.map { it.clip } + CalibrationLine.entries.map { it.clip }).toSet(), clips.keys)
         for (name in clips.keys) assertTrue(ms("en/$name.wav") in 500..5000, name)
     }
 

@@ -1,5 +1,8 @@
 package org.isabet.core.ui
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -36,10 +39,15 @@ class LanguageFilesTest {
     }
 
     @Test
-    fun `the result for an unsure drop does not say that it went in`() {
-        for (name in listOf("result_drops_eye", "result_drops", "result_closed", "result_unsure", "result_line_cannot_tell")) {
-            val t = en.getValue(name).lowercase()
-            for (claim in listOf("into", "went in", "in your", "entered", "success")) assertTrue(claim !in t, "$name: $t")
+    fun `nothing on the screens around the session or in the voice says that a drop went in or is in the right place`() {
+        val shell = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(res.resolve("values/shell.xml")).documentElement
+            .getElementsByTagName("string").let { l -> (0 until l.length).associate { (l.item(it) as Element).getAttribute("name") to l.item(it).textContent } }
+        val clips = Json.parseToJsonElement(File(System.getProperty("isabet.shared")).resolve("audio/en/clips.json").readText()).jsonObject
+            .mapValues { it.value.jsonPrimitive.content }
+        assertTrue(shell.size > 20 && clips.size > 10)
+        for ((name, t) in shell + clips) {
+            for (claim in listOf("into", "went in", "in your eye", "entered", "success", "perfect", "aligned", "right place")) assertTrue(claim !in t.lowercase(), "$name: $t")
+            assertTrue(t.none { it in "çğıöşüÇĞİÖŞÜ" }, "$name: $t")
         }
     }
 }

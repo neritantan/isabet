@@ -12,5 +12,16 @@
   "plan_first_time": "What time is the first drop?",
   "plan_next_time": "What time is the next drop?",
   "plan_length": "How long will you use it?",
-  "plan_another": "Add another?"
+  "plan_another": "Add another?",
+  "well_done_1_right": "Well done. One drop, right eye.",
+  "well_done_1_left": "Well done. One drop, left eye.",
+  "well_done_1": "Well done. One drop.",
+  "well_done_2_right": "Well done. Two drops, right eye.",
+  "well_done_2_left": "Well done. Two drops, left eye.",
+  "well_done_2": "Well done. Two drops.",
+  "well_done_3_right": "Well done. Three drops, right eye.",
+  "well_done_3_left": "Well done. Three drops, left eye.",
+  "well_done_3": "Well done. Three drops.",
+  "well_done": "Well done.",
+  "mark_done": "Mark this dose as done?"
 }

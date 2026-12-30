@@ -3,6 +3,7 @@ package org.isabet.core.plan
 import org.isabet.core.EnteredEye
 import org.isabet.core.SessionResult
 import org.isabet.core.plan.Today.Companion.dose
+import org.isabet.core.ui.Spoken
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -217,6 +218,25 @@ class PlanTest {
         assertEquals(b, b.pruned(at("2027-02-01T00:00")))
         val later = b.pruned(at("2027-03-01T00:00"))
         assertEquals(1 to 0, later.medicines.size to later.done.size)
+    }
+
+    @Test
+    fun `what comes next after a drop`() {
+        val b = PlanBook().add(three.copy(eye = PlanEye.BOTH, times = times("09:00", "21:00"), length = 1), start, "a")
+        fun next(b: PlanBook, now: String) = PlanText.next(b.today(now), at(now).toLocalDate())
+        val one = b.done("2027-01-06T09:00")
+        assertEquals("Next: Left eye, now", next(one, "2027-01-06T09:02"))
+        val two = one.done("2027-01-06T09:00", Eye.LEFT)
+        assertEquals("Next: 21:00", next(two, "2027-01-06T09:04"))
+        assertNull(next(two.done("2027-01-06T21:00").done("2027-01-06T21:00", Eye.LEFT), "2027-01-06T21:05"))
+        assertEquals("Next: tomorrow 09:00", next(book.done("2027-01-06T21:00"), "2027-01-06T21:05"))
+        assertNull(next(PlanBook(), "2027-01-06T21:05"))
+    }
+
+    @Test
+    fun `the voice names the drops and the eye it knows, no more`() {
+        assertEquals(listOf(Spoken.WELL_DONE_1_RIGHT, Spoken.WELL_DONE_2_LEFT, Spoken.WELL_DONE_3, Spoken.WELL_DONE, Spoken.WELL_DONE),
+            listOf(1 to Eye.RIGHT, 2 to Eye.LEFT, 3 to null, 4 to Eye.LEFT, 0 to null).map { (n, e) -> Spoken.wellDone(n, e) })
     }
 
     @Test

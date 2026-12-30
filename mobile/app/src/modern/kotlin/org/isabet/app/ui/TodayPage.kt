@@ -49,7 +49,7 @@ class TodayPage(ctx: Context, private val onStart: () -> Unit, private val onEar
             }
             is Today.Over -> {
                 build(Kind.OVER)
-                icon!!.drawing = if (t.end == Today.End.ALL_DONE) Drawings.ANSWER_YES else Drawings.CLOCK
+                icon!!.drawing = if (t.end == Today.End.ALL_DONE) Drawings.DISC_CHECK else Drawings.CLOCK
                 Kit.set(headline, s(when (t.end) {
                     Today.End.ALL_DONE -> R.string.today_all_done
                     Today.End.SOME_MISSED -> R.string.today_some_missed

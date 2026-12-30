@@ -48,4 +48,11 @@
     <string name="medicine_remove">Remove</string>
     <string name="medicine_keep">No, keep it</string>
     <string name="medicine_remove_yes">Yes, remove it</string>
+
+    <string name="after_done">Done</string>
+    <string name="after_no_drop">No drop counted</string>
+    <string name="after_ok">OK</string>
+    <string name="after_planned">Planned: {dose}</string>
+    <string name="after_yes">Yes</string>
+    <string name="after_no">No</string>
 </resources>

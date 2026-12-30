@@ -1,8 +1,6 @@
 package org.isabet.core.ui
 
-import org.isabet.core.EnteredEye
 import org.isabet.core.GuidanceState
-import org.isabet.core.SessionResult
 import org.isabet.core.SharedFiles
 import org.isabet.core.UploadStatus
 import kotlinx.serialization.json.jsonPrimitive
@@ -105,47 +103,9 @@ class MessagePickerTest {
 }
 
 class ResultTextTest {
-    private fun r(eye: String = "right", drops: Int = 1, s: Double? = 9.6, d: String = "unsure") =
-        SessionResult(eye, EnteredEye(null, d), null, drops, s, false, true)
-
-    /** The Turkish language file's templates, filled as the screen does. */
-    private fun text(r: SessionResult): String {
-        val f = ResultText.facts(r)
-        val v = mapOf(
-            "eye" to when (f.eye) { 'r' -> "Sağ"; 'l' -> "Sol"; else -> "" },
-            "drops" to "${f.drops} damla", "seconds" to "${f.seconds} saniye",
-        )
-        return ResultText.sentences(f).joinToString(" ") { s ->
-            val t = when (s) {
-                ResultText.Sentence.DROPS_EYE -> "{eye} gözüne {drops} damlattın."
-                ResultText.Sentence.DROPS -> "{drops} damlattın."
-                ResultText.Sentence.CLOSED -> "Gözün {seconds} kapalı kaldı."
-            }
-            Template.fill(t, v).joinToString("") { it.text }
-        }
-    }
-
-    @Test fun fullSentenceRoundsSeconds() {
-        assertEquals("Sağ gözüne 1 damla damlattın. Gözün 10 saniye kapalı kaldı.", text(r()))
-        assertEquals("Sol gözüne 2 damla damlattın. Gözün 8 saniye kapalı kaldı.", text(r("left", 2, 8.4)))
-    }
-
-    @Test fun unknownPartsAreLeftOut() {
-        assertEquals("1 damla damlattın. Gözün 10 saniye kapalı kaldı.", text(r("unknown")))
-        assertEquals("Sağ gözüne 1 damla damlattın.", text(r(s = null)))
-        assertEquals("Sağ gözüne 1 damla damlattın.", text(r(s = Double.NaN)))
-        assertEquals("", text(r(drops = 0, s = null)))
-        assertNull(ResultText.circledEye(r("unknown")))
-    }
-
-    @Test fun templateHighlightsTheData() {
-        val segs = Template.fill("{eye} gözüne {drops} damlattın.", mapOf("eye" to "Sağ", "drops" to "1 damla"))
-        assertEquals(listOf(Segment("Sağ", true), Segment(" gözüne "), Segment("1 damla", true), Segment(" damlattın.")), segs)
-    }
-
-    @Test fun unsureSaysTheAppCannotTellYet() {
-        assertEquals(listOf(ResultText.Line.CANNOT_TELL_YET), ResultText.answerLines(ResultText.Answer.UNSURE, judged = false))
-        assertEquals(ResultText.Answer.UNSURE, ResultText.answer(r()))
+    @Test fun secondsAreRoundedAndNeverGuessed() {
+        assertEquals(listOf(10L, 8L, 9L, 0L), listOf(9.6, 8.4, 8.5, 0.0).map(ResultText::seconds))
+        for (x in listOf(null, Double.NaN, -1.0)) assertNull(ResultText.seconds(x))
     }
 
     @Test fun cloudLines() {

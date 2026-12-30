@@ -21,11 +21,9 @@ These decisions come before the spec below.
     - entering "aligned" and "not aligned" waits 350 ms;
     - "too close" shows at once;
     - leaving "aligned" waits until 250 ms have passed without one aligned frame, so that a hand trembling at the border does not switch the glow. It ends at once when a warning starts to speak or the tip is too close.
-- **The line under "Emin değilim".** No model judges yet whether the drop went in, so the line is "Uygulama bunu henüz anlayamıyor.". "Kamera bu anı net göremedi." is only for when such a model exists.
-- **Result sentence.**
-  - It comes from the real result, with the seconds rounded.
-  - An unknown eye or unknown seconds leave that part out.
-  - No drop leaves out the first sentence.
+- **The result (5.7) is replaced** by a much simpler screen, because the eye is blurred after a drop (`AfterDropPage`): a large check, "Done", "Next: 21:00" and OK. The voice says "Well done. One drop, right eye." with what was counted. Nothing says that the drop went in: no model judges that yet.
+  - Without a counted drop, or over another eye than the plan's (or one that is not known), there is no "Done": it asks "Mark this dose as done?". The two answers are equally large.
+  - OK goes back to Today.
 - **Cloud line.**
   - Saved: "Buluta kaydedildi".
   - Queued: "Telefonda saklandı, sonra gönderilecek" (a cloud with an up arrow; the spec has no icon for it).
@@ -43,7 +41,6 @@ These decisions come before the spec below.
   - Sentences use `{name}` placeholders, so each language keeps its own word order.
   - The screen takes the session's language, so the screen and the voice always use the same one. It is `language` in `shared/rules/demo.json`: `en` for the demo, `tr` for Turkish again. The PC demo (`make demo`) reads the same file. The classic app keeps the language of `rules.json`, Turkish (`demoLanguage` in `GuidanceActivity`).
   - The English sounds are in `shared/audio/en/`, their voice and its licence in `SOURCE.md` there.
-  - The English result says "You squeezed 1 drop over your right eye", "Not sure" and "The app cannot tell this yet.": never that the drop went in.
 - **Where to move the bottle.**
   - TIP_NOT_OVER_EYE says it in words: "Move the bottle a little to the left.", "... to the right.", or "Raise the bottle." when the tip is below the eye. The text, the voice and the arrow agree (`TipMove` in `core/ui/AimVoice.kt`).
   - Left and right are the user's own. The camera's picture is not mirrored, so `dxMm > 0` means the bottle is on the user's left and has to go right.

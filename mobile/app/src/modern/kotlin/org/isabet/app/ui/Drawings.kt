@@ -112,14 +112,11 @@ object Drawings {
         Shape("M106 108Q110 114 116 108M90 134Q110 148 130 134", null, android.graphics.Color.parseColor("#A86B5B"), 5f),
     )
 
-    /** Answer icons, view box 84: navy disc with a white mark. */
-    fun answerIcon(mark: String) = Drawing(84f, 84f, listOf(
+    /** Done, view box 84: navy disc with a white check. */
+    val DISC_CHECK = Drawing(84f, 84f, listOf(
         Shape("M42 0A42 42 0 1 1 42 84A42 42 0 1 1 42 0Z", N, null),
-        Shape(mark, null, Theme.WHITE, 9f),
+        Shape("M23 43L37 57L62 29", null, Theme.WHITE, 9f),
     ))
-    val ANSWER_YES = answerIcon("M23 43L37 57L62 29")
-    val ANSWER_UNSURE = answerIcon("M20 46C27 32 35 32 42 42S57 52 64 38")
-    val ANSWER_NO = answerIcon("M24 42H60")
 
     /** Cloud, view box 64 x 48. Queued (no icon in the spec): a cloud with an up arrow. */
     private const val CLOUD = "M18 43A14 14 0 0 1 16 15A18 18 0 0 1 50 19A12 12 0 0 1 49 43Z"

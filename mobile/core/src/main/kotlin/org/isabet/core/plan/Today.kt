@@ -124,6 +124,14 @@ object PlanText {
         }
     }
 
+    /** After a drop: "Next: 21:00", "Next: Left eye, now", "Next: tomorrow 09:00"; null: nothing more is planned. */
+    fun next(t: Today, today: LocalDate): String? = when (t) {
+        is Today.Due -> listOfNotNull(eye(t.planned.dose.eye), "now").joinToString(", ")
+        is Today.Waiting -> time(t.planned.dose.at, today)
+        is Today.Over -> t.next?.let { time(it.dose.at, today) }
+        Today.NoPlan -> null
+    }?.let { "Next: $it" }
+
     /** Before a session that is not asked for yet. */
     fun early(next: Dose?, lastDrop: Instant?, now: ZonedDateTime): String = listOfNotNull(
         next?.let { d ->

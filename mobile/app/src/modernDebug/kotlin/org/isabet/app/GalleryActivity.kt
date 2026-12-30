@@ -13,18 +13,16 @@ import androidx.core.view.WindowInsetsCompat
 import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.app.ui.FrameGeometry
 import org.isabet.app.ui.GuidanceScreen
+import org.isabet.app.ui.AfterDropPage
 import org.isabet.app.ui.AskPage
 import org.isabet.app.ui.MedicinePage
 import org.isabet.app.ui.MedicinesPage
 import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.Page
 import org.isabet.app.ui.QuestionPage
-import org.isabet.app.ui.ResultView
 import org.isabet.app.ui.TodayPage
 import org.isabet.app.ui.UiTexts
 import org.isabet.core.Box
-import org.isabet.core.EnteredEye
-import org.isabet.core.SessionResult
 import org.isabet.core.SharedFiles
 import org.isabet.core.plan.Dose
 import org.isabet.core.plan.Eye
@@ -54,7 +52,7 @@ import java.time.ZoneId
  * models; the camera block shows the design's scene drawing. One screen per
  * launch, for screenshots:
  * `adb shell am start -n org.isabet.app.modern/org.isabet.app.GalleryActivity --es screen F07`
- * (F01..F15, D1 the camera found the drop, V1 vision mode, V2 the same with a drop, N1 neutral aim, N2 aim face lost, W:<alert id> a warning).
+ * (F01..F11, D1 the camera found the drop, V1 vision mode, V2 the same with a drop, N1 neutral aim, N2 aim face lost, W:<alert id> a warning).
  * The screens around the session: see [SHELL]. A tap goes to the next one.
  */
 class GalleryActivity : ComponentActivity() {
@@ -86,7 +84,6 @@ class GalleryActivity : ComponentActivity() {
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             when (v) {
                 is GuidanceScreen -> v.setInsets(b.top, b.bottom, b.left, b.right)
-                is ResultView -> v.setInsets(b.top, b.bottom, b.left, b.right)
                 is OpeningView -> v.setInsets(b.top, b.bottom, b.left, b.right)
                 is Page -> v.setInsets(b.top, b.bottom, b.left, b.right)
             }
@@ -111,10 +108,6 @@ class GalleryActivity : ComponentActivity() {
         val lav = Backdrop.LAVENDER
         fun place(id: String, scene: String = "F04", g: FrameGeometry = FrameGeometry(390, 441, false)) =
             guidance(scene, ScreenModel(Screen.PLACE, id, Warnings.backdrop(id), icon = Warnings.ICON[id], ovalDashed = id == "FACE_NOT_VISIBLE"), g)
-        fun result(eyeS: String, decision: String, closed: Double?, cloud: ResultText.Cloud?): View =
-            ResultView(this, texts) { next() }.apply {
-                show(SessionResult(eyeS, EnteredEye(null, decision), null, 1, closed, false, true), cloud)
-            }
         return when {
             name == "F01" -> OpeningView(this, texts) { next() }
             name == "F02" -> guidance("F02", ScreenModel(Screen.PREPARE, "LOOK_STRAIGHT", lav, drops = 3))
@@ -128,10 +121,6 @@ class GalleryActivity : ComponentActivity() {
             name == "F09" -> guidance("F09", ScreenModel(Screen.AIM, null, lav, look = AimLook.ALIGNED, targetEye = 'r'), eye.copy(tipTop = 150f))
             name == "F10" -> guidance(null, ScreenModel(Screen.COUNTDOWN, "CLOSE_EYE_GENTLY", lav, icon = Warnings.ICON["CLOSE_EYE_GENTLY"], secondsLeft = 7, arcsLeft = 7))
             name == "F11" -> guidance(null, ScreenModel(Screen.TIME_UP, "TIME_UP", Backdrop.MINT, icon = Warnings.ICON["TIME_UP"]))
-            name == "F12" -> result("right", "yes", 10.2, ResultText.Cloud.SAVED)
-            name == "F13" -> result("right", "unsure", 9.6, ResultText.Cloud.QUEUED)
-            name == "F14" -> result("left", "no", 10.0, ResultText.Cloud.REJECTED)
-            name == "F15" -> result("unknown", "unsure", null, null)
             name == "D1" -> guidance(null, ScreenModel(Screen.COUNTDOWN, null, Backdrop.MINT, icon = Warnings.ICON["CLOSE_EYE_GENTLY"], secondsLeft = 10, arcsLeft = 10, dropSeen = true))
             name == "V1" || name == "V2" -> vision(drop = name == "V2")
             name == "N1" -> guidance("F07", ScreenModel(Screen.AIM, null, lav, look = AimLook.NEUTRAL, targetEye = 'r'), eye)
@@ -158,6 +147,14 @@ class GalleryActivity : ComponentActivity() {
             "P0" -> OpeningView(this, texts, onPlan = { next() }) { next() }
             in PLAN -> QuestionPage(this, questions(name), voice.text(questions(name).spoken), { next() }, { next() })
             "PA" -> AskPage(this, voice.text(Spoken.PLAN_ANOTHER), getString(R.string.plan_another_no), getString(R.string.plan_another_yes), { next() }, { next() })
+            "A1", "A2", "A3" -> AfterDropPage(this, texts).apply {
+                showCloud(if (name == "A2") ResultText.Cloud.QUEUED else ResultText.Cloud.SAVED)
+                when (name) {
+                    "A1" -> done(true, "Next: 21:00") { next() }
+                    "A2" -> done(true, "Next: tomorrow 09:00") { next() }
+                    else -> ask(voice.text(Spoken.MARK_DONE), "Right eye, 21:00", { next() }, { next() })
+                }
+            }
             "M1", "M2", "M3" -> {
                 val now = at("08:30").toLocalDateTime()
                 val b = PlanBook().add(MedicineAnswers("Blue bottle", PlanEye.RIGHT, times = times, length = 9), now, "a").add(MedicineAnswers(eye = PlanEye.BOTH, times = times.take(1)), now, "b")
@@ -241,10 +238,11 @@ class GalleryActivity : ComponentActivity() {
         /**
          * T1 a dose is due, T2 late, T3 the wait, T4 the day is done, T5 before its time;
          * P0 the opening screen without a plan, P1..P6 the questions, PA another one;
-         * M1 my medicines, M2 one of them, M3 taking it out.
+         * M1 my medicines, M2 one of them, M3 taking it out;
+         * A1, A2 after a drop, A3 when the app cannot say whether the dose was done.
          */
-        val SHELL = listOf("T1", "T2", "T3", "T4", "T5", "P0") + PLAN + listOf("PA", "M1", "M2", "M3")
-        val NAMES = listOf("F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14", "F15", "D1", "V1", "V2", "N1", "N2", "N3") +
+        val SHELL = listOf("T1", "T2", "T3", "T4", "T5", "P0") + PLAN + listOf("PA", "M1", "M2", "M3", "A1", "A2", "A3")
+        val NAMES = listOf("F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "D1", "V1", "V2", "N1", "N2", "N3") +
             Warnings.ICON.keys.map { "W:$it" } + SHELL
     }
 }

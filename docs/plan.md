@@ -682,7 +682,7 @@ The state machine (P2) tracks which stage the app is in at any moment. Analogy: 
 6. **RESULT:** Result notification and `result.json`.
 7. **SECOND_DRUG_WAIT** (optional): at the end of the 300-second timer, "you can put in the second drug now".
 
-If the face disappears during SETUP or AIMING, the state returns to SETUP. If it disappears during EYE_CLOSED, the timer does not stop and the eye-closed time is recorded as "could not be measured" (suggestion).
+If the face disappears during SETUP or AIMING, the state returns to SETUP. A drop event that arrives in SETUP after such a return from AIMING still moves it to DROP; in the first SETUP of a session it is ignored. If it disappears during EYE_CLOSED, the timer does not stop and the eye-closed time is recorded as "could not be measured" (suggestion).
 
 The alert manager (P2) applies four rules:
 

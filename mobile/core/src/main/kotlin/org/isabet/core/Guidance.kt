@@ -69,6 +69,10 @@ private class Usable(
  * is entered only with secondDrugEnabled and an entered-eye decision "yes";
  * TILT_HEAD_BACK is never raised on an unverified calibration baseline.
  *
+ * A DROP moves AIMING to DROP, and also the SETUP that follows a face lost in
+ * AIMING: the drop may have been let go before, or reported late. In the first
+ * SETUP of a session, before any AIMING, it is ignored.
+ *
  * `mirrored` as run.json video.mirrored: null makes the result eye unknown.
  * `eventsAvailable`: an event detector runs, so no TIP_CONTACT means false.
  */
@@ -95,6 +99,8 @@ class GuidanceMachine(
     private var faceLostSince: Long? = null
     private var aimSide: Char? = null // eye nearest the tip in AIMING
     private var side: Char? = null // treated eye, fixed on entering DROP
+    private var backInSetup = false // AIMING was left for SETUP: a DROP counts there
+    private var aimEar: EarBaseline? = null // as it was on leaving AIMING
     private var enteredAt = 0L
     private val dropPs = mutableListOf<Double>()
     private var dropCount = 0
@@ -119,7 +125,7 @@ class GuidanceMachine(
         }
         val out = when (state) {
             GuidanceState.CALIBRATION -> calibration(m)
-            GuidanceState.SETUP -> setup(m, tip)
+            GuidanceState.SETUP -> setup(m, tip, pDrop, events)
             GuidanceState.AIMING -> aiming(m, tip, pDrop, events, dt)
             GuidanceState.DROP -> drop(m, pDrop, events)
             GuidanceState.EYE_CLOSED -> eyeClosed(m, dt)
@@ -186,11 +192,8 @@ class GuidanceMachine(
         while (earWindow.isNotEmpty() && earWindow.first().first < m.tMs - r.earWindowMs) earWindow.removeFirst()
     }
 
-    private fun takeEarBaseline() {
-        if (earWindow.isNotEmpty()) {
-            earBaseline = EarBaseline(median(earWindow.map { it.second }), median(earWindow.map { it.third }))
-        }
-    }
+    private fun windowEar(): EarBaseline? =
+        if (earWindow.isEmpty()) null else EarBaseline(median(earWindow.map { it.second }), median(earWindow.map { it.third }))
 
     // ---- checks ----
 
@@ -284,7 +287,9 @@ class GuidanceMachine(
         return Out(issues)
     }
 
-    private fun setup(m: FrameMeasures, tip: Box?): Out {
+    private fun setup(m: FrameMeasures, tip: Box?, pDrop: Double?, events: List<Event>): Out {
+        // Not the EAR of this SETUP: after a drop the eye may be closing.
+        if (backInSetup && events.any { it.kind == "DROP" }) return enterDrop(m, pDrop, events, aimEar)
         collectEar(m)
         val issues = setupChecks(m)
         if (issues.isNotEmpty()) return Out(issues)
@@ -327,18 +332,13 @@ class GuidanceMachine(
         val nearest = nearestEye(m, tip)
         if (nearest != null) aimSide = nearest.first
         collectEar(m)
-        if (events.any { it.kind == "SQUEEZE" || it.kind == "DROP" }) {
-            side = aimSide
-            takeEarBaseline()
-            state = GuidanceState.DROP
-            enteredAt = m.tMs
-            dropPs.clear()
-            return drop(m, pDrop, events)
-        }
+        if (events.any { it.kind == "SQUEEZE" || it.kind == "DROP" }) return enterDrop(m, pDrop, events, windowEar())
         if (!m.face) {
             if (faceLostSince == null) faceLostSince = m.tMs
             if (m.tMs - faceLostSince!! >= r.faceLostToleranceMs) {
                 state = GuidanceState.SETUP
+                backInSetup = true
+                aimEar = windowEar()
                 return Out(setupChecks(m))
             }
             return Out()
@@ -352,6 +352,15 @@ class GuidanceMachine(
             Aim.notOverEye(dx, gap, r.tipOverEyeToleranceMm, r.tipTooCloseMm) -> Out(listOf("TIP_NOT_OVER_EYE"))
             else -> Out()
         }
+    }
+
+    private fun enterDrop(m: FrameMeasures, pDrop: Double?, events: List<Event>, ear: EarBaseline?): Out {
+        side = aimSide
+        earBaseline = ear
+        state = GuidanceState.DROP
+        enteredAt = m.tMs
+        dropPs.clear()
+        return drop(m, pDrop, events)
     }
 
     private fun drop(m: FrameMeasures, pDrop: Double?, events: List<Event>): Out {

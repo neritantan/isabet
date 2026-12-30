@@ -16,7 +16,7 @@ import java.io.File
 class ScenarioTest {
     @Test
     fun `there are the 14 scenarios`() {
-        assertTrue(Fixtures.scenarioFiles.size >= 14, Fixtures.scenarioFiles.toString())
+        assertTrue(Fixtures.scenarioFiles.size >= 17, Fixtures.scenarioFiles.toString())
     }
 
     @ParameterizedTest(name = "{0}")

@@ -22,7 +22,12 @@ Calibration has two parts (shared/contracts/README.md):
       face_width ([Estimate], to be validated on T3).
   (b) the drop posture: the open-eye EAR baseline (EarBaseline) is the median
       EAR over the last calibration.ear_window_s of SETUP/AIMING frames with the
-      relative pitch in range, taken on entering DROP.
+      relative pitch in range, taken on entering DROP. For a DROP in a SETUP that
+      AIMING fell back to it is the one from the end of AIMING.
+
+A DROP moves AIMING to DROP, and also the SETUP that follows a face lost in AIMING:
+the drop may have been let go before, or reported late. In the first SETUP of a
+session, before any AIMING, it is ignored.
 
 entered_eye: drop.p_yes_min / p_no_max are rules.json placeholders chosen
 without a model; they are applied as given to whatever p the event detector and
@@ -192,6 +197,8 @@ class GuidanceMachine:
         self._face_lost_since: int | None = None
         self._aim_side: str | None = None  # "l"/"r": eye nearest the tip in AIMING
         self._side: str | None = None  # treated eye, fixed on entering DROP
+        self._back_in_setup = False  # AIMING was left for SETUP: a DROP counts there
+        self._aim_ear: EarBaseline | None = None  # as it was on leaving AIMING
         self._entered_at = 0
         self._drop_ps: list[float] = []
         self._drop_count = 0
@@ -289,12 +296,13 @@ class GuidanceMachine:
         while w and w[0][0] < m.t_ms - self.r.ear_window_ms:
             w.popleft()
 
-    def _take_ear_baseline(self) -> None:
+    def _window_ear(self) -> EarBaseline | None:
         w = self._ear_window
-        if w:
-            self.ear_baseline = EarBaseline(
-                ear_l=median(e for _, e, _ in w), ear_r=median(e for _, _, e in w)
-            )
+        if not w:
+            return None
+        return EarBaseline(
+            ear_l=median(e for _, e, _ in w), ear_r=median(e for _, _, e in w)
+        )
 
     # ---- checks ----
 
@@ -415,6 +423,9 @@ class GuidanceMachine:
         return issues, []
 
     def _setup(self, m, tip, p_drop, events, dt):
+        if self._back_in_setup and any(e.kind == "DROP" for e in events):
+            # Not the EAR of this SETUP: after a drop the eye may be closing.
+            return self._enter_drop(m, tip, p_drop, events, dt, self._aim_ear)
         self._collect_ear(m)
         issues = self._setup_checks(m)
         if issues:
@@ -442,17 +453,14 @@ class GuidanceMachine:
             self._aim_side = nearest[0]
         self._collect_ear(m)
         if any(e.kind in ("SQUEEZE", "DROP") for e in events):
-            self._side = self._aim_side
-            self._take_ear_baseline()
-            self.state = State.DROP
-            self._entered_at = m.t_ms
-            self._drop_ps = []
-            return self._drop(m, tip, p_drop, events, dt)
+            return self._enter_drop(m, tip, p_drop, events, dt, self._window_ear())
         if not m.face:
             if self._face_lost_since is None:
                 self._face_lost_since = m.t_ms
             if m.t_ms - self._face_lost_since >= self.r.face_lost_tolerance_ms:
                 self.state = State.SETUP
+                self._back_in_setup = True
+                self._aim_ear = self._window_ear()
                 return self._setup_checks(m), []
             return [], []
         self._face_lost_since = None
@@ -468,6 +476,14 @@ class GuidanceMachine:
         ):
             out.append("TIP_NOT_OVER_EYE")
         return out, []
+
+    def _enter_drop(self, m, tip, p_drop, events, dt, ear: EarBaseline | None):
+        self._side = self._aim_side
+        self.ear_baseline = ear
+        self.state = State.DROP
+        self._entered_at = m.t_ms
+        self._drop_ps = []
+        return self._drop(m, tip, p_drop, events, dt)
 
     def _drop(self, m, tip, p_drop, events, dt):
         for e in events:

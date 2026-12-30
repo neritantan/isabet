@@ -9,7 +9,7 @@ screens are rendered in the gallery (`GalleryActivity`, debug builds).
 These decisions come before the spec below.
 
 - **The app never invents state.**
-  - How far the bottle is in front of the eye is not known. So nothing says that the bottle is in the right place: no "Hizada", no check, no badge, no ring on the eye. When no aim rule trips, the screen's edges glow green and the message is "Damlatabilirsin" ("Squeeze one drop"). It is only written, not spoken.
+  - How far the bottle is in front of the eye is not known. So nothing says that the bottle is in the right place: no "Hizada", no check, no badge, nothing green on the eye. When no aim rule trips, the screen's edges glow green and the message is "Damlatabilirsin" ("Squeeze one drop"). It is only written, not spoken.
   - The glow and that text show only when all of these hold (`AimLook.ALIGNED`):
     - the state is AIMING;
     - the face, the eye and the mm scale are valid;
@@ -21,11 +21,9 @@ These decisions come before the spec below.
     - entering "aligned" and "not aligned" waits 350 ms;
     - "too close" shows at once;
     - leaving "aligned" waits until 250 ms have passed without one aligned frame, so that a hand trembling at the border does not switch the glow. It ends at once when a warning starts to speak or the tip is too close.
-- **The line under "Emin değilim".** No model judges yet whether the drop went in, so the line is "Uygulama bunu henüz anlayamıyor.". "Kamera bu anı net göremedi." is only for when such a model exists.
-- **Result sentence.**
-  - It comes from the real result, with the seconds rounded.
-  - An unknown eye or unknown seconds leave that part out.
-  - No drop leaves out the first sentence.
+- **The result (5.7) is replaced** by a much simpler screen, because the eye is blurred after a drop (`AfterDropPage`): a large check, "Done", "Next: 21:00" and OK. The voice says "Well done. One drop, right eye." with what was counted. Nothing says that the drop went in: no model judges that yet.
+  - Without a counted drop, or over another eye than the plan's (or one that is not known), there is no "Done": it asks "Mark this dose as done?". The two answers are equally large.
+  - OK goes back to Today.
 - **Cloud line.**
   - Saved: "Buluta kaydedildi".
   - Queued: "Telefonda saklandı, sonra gönderilecek" (a cloud with an up arrow; the spec has no icon for it).
@@ -43,7 +41,6 @@ These decisions come before the spec below.
   - Sentences use `{name}` placeholders, so each language keeps its own word order.
   - The screen takes the session's language, so the screen and the voice always use the same one. It is `language` in `shared/rules/demo.json`: `en` for the demo, `tr` for Turkish again. The PC demo (`make demo`) reads the same file. The classic app keeps the language of `rules.json`, Turkish (`demoLanguage` in `GuidanceActivity`).
   - The English sounds are in `shared/audio/en/`, their voice and its licence in `SOURCE.md` there.
-  - The English result says "You squeezed 1 drop over your right eye", "Not sure" and "The app cannot tell this yet.": never that the drop went in.
 - **Where to move the bottle.**
   - TIP_NOT_OVER_EYE says it in words: "Move the bottle a little to the left.", "... to the right.", or "Raise the bottle." when the tip is below the eye. The text, the voice and the arrow agree (`TipMove` in `core/ui/AimVoice.kt`).
   - Left and right are the user's own. The camera's picture is not mirrored, so `dxMm > 0` means the bottle is on the user's left and has to go right.
@@ -51,6 +48,7 @@ These decisions come before the spec below.
   - The texts are in `shared/audio/<lang>/clips.json`, the sounds next to it. Turkish has none, so it keeps the one sentence of `alerts.json`.
 - **The green glow** (`GlowView`) comes from the four edges of the phone's screen, over everything, and fades inwards over 72 dp. It takes 200 ms to come and to go, stays as it is in between, and lets every touch through. Its four gradients are made once; only the view's opacity changes. The background keeps its colour. The window reaches the screen's edges on Android 15 and later. There is no frame around the camera, neither green nor orange.
 - **Sounds that are not alerts** (`CuePlayer`). They play on a stream of their own and never cut or delay an alert; an alert that starts ends them.
+  - Two sentences around calibration (`CalibrationVoice`, texts in `clips.json`). At its first moment without an alert or a reason for one: "Look straight at the camera and keep still. This takes a few seconds."; if an alert cuts it, once more. As it ends: "Good. Now bring the bottle above your eye.", once. The head is still upright then, so TILT_HEAD_BACK comes 0.3 s later and cuts it, in the silence after "Good.": the rest is only heard when the head is already back and the bottle in view. An alert is never held back for a sentence.
   - The klink, as the glow begins: 1300 and 2000 Hz, 180 ms, soft at the start. Once per glow, never while a warning speaks, and not sooner than 3 s after the last one: a glow that begins earlier is silent (`GlowCue`). No vibration: it would shake the phone and its picture while the drop is awaited.
   - A drop the camera found: the ding (660 and 880 Hz), a short vibration, a large check and "Drop detected", until "Close your eye gently" starts 1 s later. The words are not spoken: with the ding they take longer than that second. A press of the button alone shows no check.
 - **Vision mode**, to show an audience what the app sees (`VisionView`, `core/ui/Vision.kt`).
@@ -62,6 +60,39 @@ These decisions come before the spec below.
   - Marks show as soon as a session runs, also while it still measures.
   - The classic app keeps its own overlay.
 - **One line in the log at the end of each session** (tag `IsabetDrop`, vision mode or not): `drop finder: frames=… p95_ms=… skipped_tips=… working=… vision_mode=…`. The time is the finder's work per camera frame, counted as `GoneBenchActivity` does (`FinderLoad`). `working=false`: it failed in this session and was off.
+
+## Around the session
+
+`HomeActivity` opens the app: Today, the plan, My eye care. It has no camera and no models. Start opens `MainActivity`, which is one session, and comes back. English only: labels in `res/values/shell.xml`, sentences with a time or a number in `:core` (`core/plan/`, tested there), sentences that are also spoken in `shared/audio/en/clips.json`.
+
+- **The plan stays on the phone.** One file in `noBackupFilesDir` (`PlanStore`), so it is in no backup and no copy to another phone. It is never sent, and no medicine name is ever logged. Without a plan, or with a file that cannot be read, the app opens with "Start" as it did before it had plans.
+- **During a session nothing else runs**: the home screen stops its refresh, and no kept result is sent.
+- **Today** (`Today`, `TodayPage`) is worked out from the phone's clock on every return to the app, at each new minute and when the clock or the time zone changes. Whole minutes, no seconds.
+  - A dose is due from its time on. It is missed when the same medicine's next dose comes, or after 24 h when none does (the last day, chosen days).
+  - Before its time: the wait, and "Start anyway", which first says when the next and the last drop are. A drop then counts as the next dose, if that one is today's (or less than an hour away). After the day's last dose a further drop counts for none: tomorrow's stays.
+  - A drop makes the dose done only over the eye the plan names (`AfterSession`).
+  - Both eyes are two doses, the right one first. Of several due doses the one whose time came last shows first.
+  - Times are the phone's wall clock: 09:00 stays 09:00 in another time zone.
+- **Two tabs** (`TabBar`) below the first screens: Today and My eye care, each an icon with its name. A question, a topic of My eye care and a session take the whole screen, without tabs. Their names grow with the system font up to 1.35 times, the pages fully.
+- **The guide** (`GuidePage`): four cards, each a drawing and one sentence that is also spoken. It shows at the first start, before the plan: the last Next goes on to the plan's questions, Skip to the opening screen. Until one of the two it comes again. "How it works" in My eye care opens it later.
+- **The plan's questions** (`PlanQuestions`, `QuestionPage`): one on each screen, said by the recorded voice as it is written; silent while TalkBack reads.
+  - Skip takes what is shown, or leaves the answer out: no name, no eye (any eye then counts), every day, once a day, the suggested time, ongoing. If every question is skipped, nothing is saved.
+  - Up to 8 times a day. Suggested times lie evenly between 09:00 and 21:00; hours and minutes (5 at a time) have their own − and +.
+  - It is saved after the last question, before "Add another?".
+  - A change is for the future: past days keep the plan they had, and the days of a length that is not changed go on counting. A removed medicine's name is erased from the file. Removing takes two steps, and the large button keeps it.
+  - The keyboard is told not to learn the name.
+- **My eye care** (`CarePages.kt`): four cards, and the whole card opens its topic on a screen of its own with a large Back.
+  - Past drops come from `GET /v1/results` (`PastDrops`, `ResultSender.pastDrops`). The last list is kept on the phone and shows without a connection, with a line that says so. A field that is not known is not shown. They are the sessions, not the plan's doses.
+  - This week, Monday to Sunday: every dose done is a full circle with a check, some of them half a circle, none an empty circle with a line through it. A day that is still open, to come or without a dose is an empty circle; the topic's screen says it in words.
+  - No chart, no percent, no blame. A missed dose brings one sentence only: "Check the leaflet or ask your pharmacist."
+- **Read to me** (`ReadAloud`), on top of My eye care, reads that screen with the phone's own speech. Only an English voice that is on the phone is used, so no text leaves it; without one there is no button. The engine is let go when the screen is left and before a session starts.
+- **The reminder** (`Reminders` in `:core`, `DoseAlarm`): "Time for your eye drop" at a dose's time, once more 15 minutes later if it is still not done, then no more. The medicine is never named. A tap opens Today.
+  - Only the next reminder is set, as one alarm of the phone; there is no service. It is worked out anew after a change of the plan, a dose that is done, a session, a restart, an update of the app and a change of the clock or the zone.
+  - During a session none goes off. One whose time falls into it is left out; Today shows the dose afterwards.
+  - The permission is asked for once a plan is saved. Without it the app works the same.
+  - Exact alarms use `USE_EXACT_ALARM`, which Google Play allows for few kinds of apps: to be looked at again before a release in the store. Without it the reminder comes some minutes late.
+  - Some phones (Xiaomi) start no app after a restart unless "Autostart" is on for it; then the reminder is back once the app is opened.
+- **Pages** (`ui/Page.kt`) are one column that scrolls: with a large system font they grow, and nothing is cut. Every button is at least 64 dp high, with a TalkBack label. Nothing needs a long press or a swipe.
 
 ---
 
@@ -180,7 +211,7 @@ The whole bottom block is the DAMLA button.
 | Button | White, 5 dp navy border | White, 5 dp navy border | White, 5 dp navy border |
 | Dial in the button | Small drop outside the dashed ring + arrow | Very large drop covering the ring + up arrow | A plain drop, no ring |
 
-There is no ring on the eye in any state. The arrows have a navy underlay, which keeps them visible on any skin tone or light.
+A dashed ring (white dashes on navy) goes around the target eye. It only says which eye it is: it looks the same in all three states, and it is not in vision mode. The ring and the arrows have a navy underlay, which keeps them visible on any skin tone or light.
 
 **Dial:** view box 320 × 168, drawn at 267 × 140 dp. Ring center (160, 84), radius 66.
 - Compute `offset = tip − target` in mirrored preview coordinates, so the drop is on the same side as the bottle in the picture.

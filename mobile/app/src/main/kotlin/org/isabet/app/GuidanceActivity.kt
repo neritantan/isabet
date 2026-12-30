@@ -96,6 +96,9 @@ abstract class GuidanceActivity : ComponentActivity() {
     /** Start a session at once (classic), or wait for the screen to call [startSession] (modern). */
     protected open val autoStartSession: Boolean get() = true
 
+    /** Try the results kept from before as this opens; modern does it on its home screen, so not during a session. */
+    protected open val retriesUploadsAtStart: Boolean get() = true
+
     /** Take the language of demo.json (modern), or keep rules.json's (classic). Read while the class is built: a constant. */
     protected open val demoLanguage: Boolean get() = false
 
@@ -271,7 +274,7 @@ abstract class GuidanceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // the cloud client: takes a pushed settings file, retries kept results; off without a key
-        ResultUploader.get(this).start()
+        if (retriesUploadsAtStart) ResultUploader.get(this).start()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         stats = TipStats(this, tipFilterSettings.maxGapMs)
         val sounds = alerts.associate { it.getValue("id").jsonPrimitive.content to it.getValue("audio").jsonPrimitive.content }

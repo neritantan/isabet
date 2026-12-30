@@ -91,7 +91,16 @@ def load_voice(name: str) -> PiperVoice:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lang", action="append", choices=sorted(VOICES))
+    parser.add_argument(
+        "--new",
+        action="store_true",
+        help="only the sounds whose file is missing (the voice differs a little every time)",
+    )
     args = parser.parse_args(argv)
+
+    def wanted(path: Path) -> bool:
+        return not (args.new and path.is_file())
+
     alerts = json.loads((SHARED / "alerts" / "alerts.json").read_text(encoding="utf-8"))
     for lang in args.lang or sorted(VOICES):
         voice = load_voice(VOICES[lang])
@@ -102,17 +111,22 @@ def main(argv: list[str] | None = None) -> int:
             if not text:
                 continue
             path = out / alert["audio"]
+            if not wanted(path):
+                continue
             with wave.open(str(path), "wb") as wav:
                 voice.synthesize_wav(text, wav, syn_config=SPEECH.get(lang))
             print(f"{path.relative_to(REPO)}: {text}")
         clips = out / "clips.json"
         if clips.is_file():
             for name, text in json.loads(clips.read_text(encoding="utf-8")).items():
+                if not wanted(out / f"{name}.wav"):
+                    continue
                 with wave.open(str(out / f"{name}.wav"), "wb") as wav:
                     voice.synthesize_wav(text, wav, syn_config=SPEECH.get(lang))
                 print(f"{(out / name).relative_to(REPO)}.wav: {text}")
-    write_wav(SHARED / "audio" / "ding.wav", ding())
-    write_wav(SHARED / "audio" / "klink.wav", klink())
+    for name, sound in (("ding", ding), ("klink", klink)):
+        if wanted(SHARED / "audio" / f"{name}.wav"):
+            write_wav(SHARED / "audio" / f"{name}.wav", sound())
     return 0
 
 

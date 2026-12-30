@@ -1,6 +1,7 @@
 package org.isabet.app
 
 import android.graphics.PointF
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
@@ -9,23 +10,30 @@ import androidx.camera.view.PreviewView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.serialization.json.jsonPrimitive
+import org.isabet.app.ui.AfterDropPage
 import org.isabet.app.ui.FrameGeometry
 import org.isabet.app.ui.GuidanceScreen
 import org.isabet.app.ui.OpeningView
-import org.isabet.app.ui.ResultView
 import org.isabet.app.ui.UiTexts
 import org.isabet.core.AimInfo
 import org.isabet.core.Box
 import org.isabet.core.GuidanceState
 import org.isabet.core.SessionResult
 import org.isabet.core.UploadStatus
+import org.isabet.core.plan.AfterSession
+import org.isabet.core.plan.PlanText
+import org.isabet.core.plan.Today
 import org.isabet.core.ui.AimLook
+import org.isabet.core.ui.Backdrop
+import org.isabet.core.ui.CalibrationLine
+import org.isabet.core.ui.CalibrationVoice
 import org.isabet.core.ui.GlowCue
 import org.isabet.core.ui.FrameFacts
 import org.isabet.core.ui.ResultText
 import org.isabet.core.ui.Screen
 import org.isabet.core.ui.ScreenBuilder
 import org.isabet.core.ui.ScreenModel
+import org.isabet.core.ui.Spoken
 import org.isabet.core.ui.TipMove
 import org.isabet.core.ui.VisionState
 import kotlin.math.hypot
@@ -33,7 +41,8 @@ import kotlin.math.hypot
 /**
  * "İsabet" (flavor modern, org.isabet.app.modern): the new screen
  * (docs/android-ui.md). Opening, then preparation, placement, aiming with the
- * DAMLA button, the countdown, time up and the result. Every frame's
+ * DAMLA button, the countdown, time up and the result. [HomeActivity] opens it for one
+ * session, which then starts at once; opened by itself it waits for Start. Every frame's
  * [ScreenModel] comes from the state machine's own output ([ScreenBuilder]);
  * the screen is redrawn at most [UI_PERIOD_MS] apart, at once when what it
  * says changes. Nothing technical on screen, except in vision mode ([GuidanceScreen]).
@@ -41,14 +50,16 @@ import kotlin.math.hypot
 class MainActivity : GuidanceActivity() {
     private lateinit var preview: PreviewView
     private lateinit var screen: GuidanceScreen
-    private lateinit var resultView: ResultView
+    private lateinit var after: AfterDropPage
+    private lateinit var voice: Voice
     private lateinit var opening: OpeningView
     private lateinit var texts: UiTexts
 
     /** What belongs to one session; the session thread's, replaced at each start. */
-    private class PerSession {
+    private class PerSession(lineMs: Map<CalibrationLine, Long> = emptyMap()) {
         val builder = ScreenBuilder()
         val glow = GlowCue()
+        val calibration = CalibrationVoice(lineMs)
 
         /** The camera found a drop: the next frame has the DROP. */
         var dropComing = false
@@ -80,14 +91,25 @@ class MainActivity : GuidanceActivity() {
 
     override val previewSurface: Preview.SurfaceProvider get() = preview.surfaceProvider
     override val autoStartSession: Boolean get() = false
+
+    /** Opened by [HomeActivity]: one session, at once, for the dose it names. */
+    private val fromHome: Boolean get() = SessionIntent.fromHome(intent)
+    override val retriesUploadsAtStart: Boolean get() = !fromHome
     override val demoLanguage: Boolean get() = true
     override val moreClips: Map<String, String> get() = CuePlayer.moves(clips)
 
     override fun clipFor(id: String, aim: AimInfo?): String = TipMove.clipFor(id, aim?.cause, aim?.dxMm ?: 0.0, clips.keys)
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (!fromHome) return
+        // closed by the phone and opened again: not a new session, its dose may be done already
+        if (savedInstanceState == null) begin() else finish()
+    }
+
     override fun createUi(): View {
         texts = UiTexts(this, language, alerts)
-        cues = CuePlayer(this)
+        cues = CuePlayer(this, language)
         preview = PreviewView(this).apply {
             // a TextureView: the only preview that the rounded, moved crop can clip
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -97,27 +119,28 @@ class MainActivity : GuidanceActivity() {
             if (on) visionInSession = true
             android.util.Log.i(TAG, "vision mode ${if (on) "on" else "off"}")
         }) { pressDrop() }
-        resultView = ResultView(this, texts) { begin() }.apply { visibility = View.GONE }
+        voice = Voice(this)
+        after = AfterDropPage(this, texts).apply { visibility = View.GONE }
         opening = OpeningView(this, texts) { begin() }
         val root = FrameLayout(this).also {
             it.addView(screen)
-            it.addView(resultView)
+            it.addView(after)
             it.addView(opening)
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             screen.setInsets(b.top, b.bottom, b.left, b.right)
-            resultView.setInsets(b.top, b.bottom, b.left, b.right)
+            after.setInsets(b.top, b.bottom, b.left, b.right)
             opening.setInsets(b.top, b.bottom, b.left, b.right)
             insets
         }
         return root
     }
 
-    /** "Başla" and "Yeniden başla": a new session, from preparation. */
+    /** A new session, from preparation. */
     private fun begin() {
         cues.stop()
-        session = PerSession()
+        session = PerSession(cues.lineMs)
         seen.newSession()
         visionInSession = screen.vision
         lastPosted = null
@@ -125,8 +148,10 @@ class MainActivity : GuidanceActivity() {
         cloud = null
         resultShown = false
         opening.visibility = View.GONE
-        resultView.visibility = View.GONE
+        after.visibility = View.GONE
         screen.visibility = View.VISIBLE
+        // until the camera's first frame
+        screen.show(ScreenModel(Screen.PREPARE, "LOOK_STRAIGHT", Backdrop.LAVENDER), FrameGeometry(720, 1280, mirror = true))
         startSession()
     }
 
@@ -143,9 +168,13 @@ class MainActivity : GuidanceActivity() {
         seen.drop(releaseNs, reportedNs)
     }
 
-    /** The klink as the glow begins. An alert that starts ends a sound of ours. */
-    private fun cues(s: PerSession, tMs: Long, out: GuidanceRun.Out, look: AimLook, voice: String?) {
+    /** The sentences around calibration, and the klink as the glow begins. An alert that starts ends a sound of ours. */
+    private fun cues(s: PerSession, tMs: Long, out: GuidanceRun.Out, look: AimLook, voice: String?, progress: Double) {
         if (out.started != null) cues.stop()
+        if (cues.ready) s.calibration.update(tMs, out.state, out.conditions, progress, voice)?.let {
+            cues.say(it)
+            android.util.Log.i(TAG, "cue t=$tMs ${it.clip}")
+        }
         if (s.glow.update(tMs, look, voice)) {
             cues.klink() // no vibration: it would shake the phone and its picture while the drop is awaited
             android.util.Log.i(TAG, "cue t=$tMs glow")
@@ -173,7 +202,7 @@ class MainActivity : GuidanceActivity() {
             cameraDrop = s.cameraDrop,
         )
         val model = s.builder.update(facts)
-        cues(s, t, out, model.look, facts.voice)
+        cues(s, t, out, model.look, facts.voice, facts.calibration)
         if (foundNow) {
             cues.ding()
             screen.post { screen.pulse() }
@@ -219,8 +248,19 @@ class MainActivity : GuidanceActivity() {
         // "Süre doldu" stays while its clip plays, then the result
         val wait = player.durationsMs["TIME_UP"] ?: 0L
         screen.post {
+            record(res)
             result = res
             screen.postDelayed({ showResult() }, wait + 300)
+        }
+    }
+
+    /** Writes the drop down, and the dose it was for as done. */
+    private fun record(res: SessionResult) {
+        if (res.dropCount == 0) return
+        val now = Plans.now().toInstant()
+        val dose = SessionIntent.dose(intent)
+        Plans.get(this).update { b ->
+            b.dropAt(now).let { if (AfterSession.of(res, dose) == AfterSession.DONE) it.markDone(dose!!, now) else it }
         }
     }
 
@@ -230,17 +270,53 @@ class MainActivity : GuidanceActivity() {
         cues.release()
     }
 
+    /** What the session means for its dose ([AfterSession]), then OK back to Today. */
     private fun showResult() {
         val r = result ?: return
         resultShown = true
-        resultView.show(r, ResultText.cloud(cloud))
+        after.showCloud(ResultText.cloud(cloud))
+        val dose = SessionIntent.dose(intent)
+        if (AfterSession.of(r, dose) == AfterSession.ASK) {
+            after.ask(voice.text(Spoken.MARK_DONE), PlanText.eyeAndTime(dose!!), onYes = {
+                Plans.get(this).update { it.markDone(dose, Plans.now().toInstant()) }
+                showDone(counted = true, Spoken.WELL_DONE)
+            }, onNo = { leave() })
+            voice.say(Spoken.MARK_DONE)
+        } else {
+            showDone(r.dropCount > 0, if (r.dropCount > 0) Spoken.wellDone(r.dropCount, AfterSession.eye(r)) else null)
+        }
         screen.visibility = View.GONE
-        resultView.visibility = View.VISIBLE
+        after.visibility = View.VISIBLE
+    }
+
+    private fun showDone(counted: Boolean, say: Spoken?) {
+        val now = Plans.now()
+        after.done(counted, PlanText.next(Today.of(Plans.get(this).book, now), now.toLocalDate())) { leave() }
+        if (say != null) voice.say(say) else voice.stop()
+    }
+
+    /** Back to Today; opened by itself, back to its own opening screen. */
+    private fun leave() {
+        voice.stop()
+        if (fromHome) return finish()
+        after.visibility = View.GONE
+        opening.visibility = View.VISIBLE
+    }
+
+    override fun onStart() {
+        super.onStart()
+        DoseAlarm.sessionBegins(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        DoseAlarm.sessionEnds(this)
+        voice.stop()
     }
 
     override fun onUpload(status: UploadStatus) {
         cloud = status
-        if (resultShown) resultView.showCloud(ResultText.cloud(status))
+        if (resultShown) after.showCloud(ResultText.cloud(status))
     }
 
     companion object {

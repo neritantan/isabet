@@ -34,7 +34,9 @@ data class FrameGeometry(
  * The camera block: [content] (the camera preview, or the gallery's scene)
  * scaled to the block's width at the frame's aspect, cropped by the block
  * (rounded corners, 36 dp), centred, or moved up to keep the bottle tip in
- * ([Crop]); over it the guides: the face oval and the arrow for the bottle.
+ * ([Crop]); over it the guides: the face oval, a dashed ring around the target eye
+ * (which eye it is, nothing else: it looks the same wherever the bottle is) and the
+ * arrow for the bottle.
  * Only the picture is cropped; the models see every frame whole.
  */
 class CameraCard(ctx: Context, private val content: View, private val vision: VisionView) : ViewGroup(ctx) {
@@ -131,6 +133,8 @@ class CameraCard(ctx: Context, private val content: View, private val vision: Vi
         private val over = Theme.stroke(7 * d, Theme.WHITE)
         private val dashUnder = Theme.stroke(13 * d, Theme.NAVY, floatArrayOf(26 * d, 26 * d))
         private val dashOver = Theme.stroke(7 * d, Theme.WHITE, floatArrayOf(26 * d, 26 * d))
+        private val ringUnder = Theme.stroke(13 * d, Theme.NAVY)
+        private val ringDash = Theme.stroke(7 * d, Theme.WHITE, floatArrayOf(20 * d, 16 * d))
         private val p = Theme.stroke(1f, Theme.NAVY)
         private val path = android.graphics.Path()
 
@@ -146,12 +150,15 @@ class CameraCard(ctx: Context, private val content: View, private val vision: Vi
                 org.isabet.core.ui.Screen.PREPARE -> oval(c, w, h, 0.567f, 0.374f, m.ovalDashed)
                 else -> if (m.ovalDashed) oval(c, w, h, 0.499f, 0.328f, true)
             }
+            if (m.screen == org.isabet.core.ui.Screen.PREPARE) return
+            val radius = (1.6f * geo.eyeHalfW * width / geo.frameW).coerceIn(28 * d, 90 * d)
+            geo.eye?.takeIf { m.targetEye != null }?.let { ring(c, map(it), radius) }
             if (m.screen != org.isabet.core.ui.Screen.AIM) return
             when (m.look) {
                 AimLook.TOO_CLOSE -> {
                     // up, beside the eye, on the side towards the middle of the picture
                     val e = map(geo.eye ?: return)
-                    val beside = (1.6f * geo.eyeHalfW * width / geo.frameW).coerceIn(28 * d, 90 * d) + 25 * d
+                    val beside = radius + 25 * d
                     val x = if (e.x > w / 2) e.x - beside else e.x + beside
                     arrow(c, x, e.y - 22 * d, x, e.y - 86 * d, 18 * d, 9 * d, 20 * d)
                 }
@@ -169,6 +176,15 @@ class CameraCard(ctx: Context, private val content: View, private val vision: Vi
                 }
                 else -> {}
             }
+        }
+
+        /** White dashes over a navy line; the design's strokes are for a radius of 46 dp. */
+        private fun ring(c: Canvas, e: PointF, r: Float) {
+            val k = r / (46 * d)
+            ringUnder.strokeWidth = 13 * d * k
+            c.drawCircle(e.x, e.y, r, ringUnder)
+            ringDash.strokeWidth = 7 * d * k
+            c.drawCircle(e.x, e.y, r, ringDash)
         }
 
         private fun oval(c: Canvas, w: Float, h: Float, cyF: Float, rxF: Float, dashed: Boolean) {

@@ -113,9 +113,9 @@ class TrackFixtureTest {
         var sums = 0
         val counting = object : Correlation {
             val real = KotlinCorrelation()
-            override fun sums(area: Piece, part: Piece, out: IntArray) {
+            override fun sums(image: Piece, part: Piece, at: Places, out: IntArray) {
                 sums++
-                real.sums(area, part, out)
+                real.sums(image, part, at, out)
             }
         }
         val c = cases().first { it.name == "no tip again" }.payload
@@ -154,9 +154,9 @@ class TrackFixtureTest {
         val finder = TrackedGoneFinder(clock = { 0L }, correlation = {
             val real = KotlinCorrelation()
             object : Correlation {
-                override fun sums(area: Piece, part: Piece, out: IntArray) {
+                override fun sums(image: Piece, part: Piece, at: Places, out: IntArray) {
                     sums++
-                    real.sums(area, part, out)
+                    real.sums(image, part, at, out)
                 }
             }
         })

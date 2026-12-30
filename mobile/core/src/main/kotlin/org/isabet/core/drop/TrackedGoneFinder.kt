@@ -58,7 +58,7 @@ data class DropStopped(val releaseNs: Long, val why: String)
  * **What it costs.** Everything runs on the drop thread; the camera only leaves its strip
  * ([offer]). What arrives waits in a row and is handled in that order, in small steps
  * (a match, a frame for version 2, a motion). A call begins no new step once the camera
- * frame's share of time ([WORK_NS]) is used up; the next call goes on from there. This
+ * frame's share of time ([workNs]) is used up; the next call goes on from there. This
  * changes when a drop is reported, and nothing else: each drop is judged by what was known
  * when its last frame arrived ([Moment]).
  */
@@ -67,6 +67,8 @@ class TrackedGoneFinder(
     val gone: GoneParams = GoneParams(),
     private val clock: () -> Long = System::nanoTime,
     private val correlation: () -> Correlation = ::KotlinCorrelation,
+    /** A call begins new steps for this long per camera frame, ns. */
+    private val workNs: Long = WORK_NS,
     background: () -> Background = ::KotlinBackground,
 ) : GoneSearch {
     private val inner = GoneFinder(gone, clock, background)
@@ -169,7 +171,7 @@ class TrackedGoneFinder(
             reset()
             restarts++
         }
-        left = WORK_NS
+        left = workNs
         return arrive(s)
     }
 
@@ -199,6 +201,7 @@ class TrackedGoneFinder(
         fedNs = NONE
         gap = null
         blocks.clear()
+        view = null
         stopped = emptyList()
         left = 0
     }
@@ -406,6 +409,15 @@ class TrackedGoneFinder(
         return Patch(lx + s.x0, top, p)
     }
 
+    /** A part of a strip, corners in frame px: what is worked out for it serves every search inside it. */
+    private class View(private val s: GreyStrip, val x1: Int, val y1: Int, private val x2: Int, private val y2: Int) {
+        val grey = Piece(s.grey, (y1 - s.y0) * s.width + x1 - s.x0, s.width, x2 - x1, y2 - y1)
+
+        fun holds(o: GreyStrip, ox1: Int, oy1: Int, ox2: Int, oy2: Int) = o === s && ox1 >= x1 && oy1 >= y1 && ox2 <= x2 && oy2 <= y2
+    }
+
+    private var view: View? = null
+
     /** Where [search] put its first place, frame px. */
     private var placeX = 0
     private var placeY = 0
@@ -420,7 +432,8 @@ class TrackedGoneFinder(
         val x2 = min(left + rx + part.w, s.x0 + s.width)
         val y2 = min(top + ry + part.h, s.y0 + s.height)
         if (x2 - x1 < part.w + 2 || y2 - y1 < part.h + 2) return false
-        timed(times, DropTimes.MATCH) { like.of(Piece(s.grey, (y1 - s.y0) * s.width + x1 - s.x0, s.width, x2 - x1, y2 - y1), part) }
+        val v = view?.takeIf { it.holds(s, x1, y1, x2, y2) } ?: View(s, x1, y1, x2, y2).also { view = it }
+        timed(times, DropTimes.MATCH) { like.of(v.grey, part, Places(x1 - v.x1, y1 - v.y1, x2 - x1 - part.w + 1, y2 - y1 - part.h + 1)) }
         placeX = x1
         placeY = y1
         return true
@@ -587,12 +600,18 @@ class TrackedGoneFinder(
     ): String? {
         val rx = ceil(params.agreeSideMm / mm).toInt()
         val ry = ceil(params.agreeAlongMm / mm).toInt()
+        // the patch grows round the tip
+        val left = IntArray(ks.size) { rnd(k.tip.x - (ref.tip.x - p.left) * ks[it]) }
+        val top = IntArray(ks.size) { rnd(k.tip.y - (ref.tip.y - p.top) * ks[it]) }
+        // one view for all sizes, as far as the strip holds it
+        val x1 = max(left.min() - rx, s.x0)
+        val y1 = max(top.min() - ry, s.y0)
+        val x2 = min(ks.indices.maxOf { left[it] + scaled[it].w } + rx, s.x0 + s.width)
+        val y2 = min(ks.indices.maxOf { top[it] + scaled[it].h } + ry, s.y0 + s.height)
+        if (x2 > x1 && y2 > y1) view = View(s, x1, y1, x2, y2)
         for ((i, f) in ks.withIndex()) {
             yield(Unit)
-            // the patch grows round the tip
-            val left = rnd(k.tip.x - (ref.tip.x - p.left) * f)
-            val top = rnd(k.tip.y - (ref.tip.y - p.top) * f)
-            if (!search(s, scaled[i], left, top, rx, ry)) return "same spot: out of strip"
+            if (!search(s, scaled[i], left[i], top[i], rx, ry)) return "same spot: out of strip"
             val m = like
             val best = m.peak()
             val bx = best % m.w
@@ -614,7 +633,7 @@ class TrackedGoneFinder(
     }
 
     companion object {
-        /** A call begins new steps for this long per camera frame, ns; see [GoneFinder]. */
+        /** The default for a camera frame's share. */
         const val WORK_NS = 12_000_000L
 
         /** 1.5 s: starting afresh is better than deciding that late, and strips take memory. */

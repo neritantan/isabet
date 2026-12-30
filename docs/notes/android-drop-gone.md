@@ -140,8 +140,8 @@ come later, and `decided with the tip ... ms later` says by how much.
   it gets no `onNoTip`, and a trial recording (`drop_record`) holds all it was given,
   in its order: the PC can repeat it.
 - **Steps.** The work is cut into small steps: one match, one frame for version 2, one
-  size of the check after a drop, one motion. A call begins no new step after 12 ms per
-  camera frame; what is left waits for the next frame.
+  size of the check after a drop, one motion. A camera frame begins no new step after
+  12 ms; what is left waits for the next frame.
 - **Decisions do not depend on speed.** Each drop is judged by what was known when its
   last frame arrived (`Moment`), also when the work is done later. Tests cut the work at
   random places and get the same answers.
@@ -149,6 +149,14 @@ come later, and `decided with the tip ... ms later` says by how much.
   (`restarts`).
 - **Matching** uses whole numbers only (`Correlation`), so every implementation gives
   the same sums and the followed tips are the same as Python's to the last bit.
+  - On the phone the sums come from OpenCV's 64-bit Fourier transform
+    (`OpenCvCorrelation`), rounded. Before rounding they are off by some 1e-8 at most.
+    `matchTemplate` works in 32 bits and was off by whole units in the worst case, so it
+    is not used.
+  - At the start it is compared with the Kotlin code. If the library does not load or a
+    sum differs, Kotlin takes over; the log says which one runs (`matching: ...`).
+  - The 13 sizes of the check after a drop share one transform of the search area, and
+    each size of a patch is transformed once for all frames.
 
 On the phone:
 
@@ -164,8 +172,14 @@ adb shell am start -S -n org.isabet.app.modern/org.isabet.app.MainActivity \
 adb logcat -s IsabetDrop                      # "drop_finder track: it runs"
 ```
 
-Here a time is all work on the drop thread from one camera frame to the next. **Target:
-p95 under 16 ms under load and no tip skipped. Not measured on a phone yet.**
+Here a time is all work on the drop thread from one camera frame to the next, not
+averaged over the frames of a tip as for version 2. What to look for: `the same drops as
+in the file`, `over 16 ms` under 5% in both `all camera frames` lines, `tips skipped 0`,
+`0 restarts`, and in the log `matching: OpenCV ..., the same sums as Kotlin`. When it is
+too slow, `--ei work_ms 7` tries a smaller share of time without a new build; the drops
+then come later.
+
+**Target: p95 under 16 ms under load and no tip skipped. Not measured on a phone yet.**
 
 Tests: `TrackFixtureTest` against `track_fixture.json` (drawn strips from
 `tools/make_track_fixture.py`), and `TrackRealStripsTest` on real recordings, whose

@@ -159,7 +159,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         val trial = dropTrial != null
         val asked = intent.getStringExtra("drop_finder")
         when {
-            DropMode.trackRuns(trial, asked) -> TrackedGoneFinder(background = OpenCvBackground::orKotlin).also { Log.i(DROP_TAG, "drop_finder track: it runs") }
+            DropMode.trackRuns(trial, asked) -> TrackedGoneFinder(correlation = OpenCvCorrelation::orKotlin, background = OpenCvBackground::orKotlin).also { Log.i(DROP_TAG, "drop_finder track: it runs") }
             DropMode.goneRuns(trial, AUTOMATIC_DROP, asked) -> GoneFinder(background = OpenCvBackground::orKotlin).also { Log.i(DROP_TAG, "drop_finder gone: it runs") }
             else -> null
         }

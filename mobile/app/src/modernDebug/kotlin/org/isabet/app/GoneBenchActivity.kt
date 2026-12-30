@@ -50,6 +50,9 @@ import kotlin.math.abs
  * 2. Every recording of trial mode (`--ez drop_record true`) that is on the phone,
  *    files/drop_strips and files/bench (NAME.bin or .bin.gz).
  *
+ * `--ei work_ms 7` gives version 3 another share of time per camera frame
+ * ([TrackedGoneFinder.WORK_NS]): less is quicker per frame, and reports come later.
+ *
  * `load` threads spin meanwhile, standing in for the tip models. Writes to bench/:
  * NAME.gone.txt (times and drops, also in the log under IsabetDrop) and
  * NAME.gone.csv. Ends with "bench done". A time is ms per camera frame:
@@ -67,6 +70,7 @@ class GoneBenchActivity : ComponentActivity() {
 
     /** Version 3 ([TrackedGoneFinder]) is measured. */
     private var track = false
+    private var workNs = TrackedGoneFinder.WORK_NS
     private val unit get() = if (track) "camera frame" else "tip"
 
     private class Tip(val tNs: Long, val tip: Point, val bottle: Box)
@@ -78,6 +82,7 @@ class GoneBenchActivity : ComponentActivity() {
     private val times = DropTimes()
     private val csv = StringBuilder("source,t_ms,work_us,frames,traced,motions\n")
     private val background by lazy { OpenCvBackground.orKotlin() }
+    private val correlation by lazy { OpenCvCorrelation.orKotlin() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,6 +95,7 @@ class GoneBenchActivity : ComponentActivity() {
             "track" -> true
             else -> throw IllegalArgumentException("--es finder $f: gone or track")
         }
+        workNs = intent.getIntExtra("work_ms", (workNs / 1_000_000).toInt()) * 1_000_000L
         val name = intent.getStringExtra("name") ?: "bench"
         val dir = File(getExternalFilesDir(null), "bench")
         thread(name = "isabet-bench") {
@@ -111,8 +117,9 @@ class GoneBenchActivity : ComponentActivity() {
     }
 
     private fun run(dir: File, name: String, load: Int): String {
-        val out = StringBuilder("gone bench $name finder=${if (track) "track (version 3)" else "gone (version 2)"} load=$load\n")
+        val out = StringBuilder("gone bench $name finder=${if (track) "track (version 3)" else "gone (version 2)"} load=$load${if (track) " work_ms=${workNs / 1_000_000}" else ""}\n")
         if (background !is OpenCvBackground) out.append("OPENCV DID NOT LOAD: the image step below is the Kotlin code\n")
+        if (track && correlation !is OpenCvCorrelation) out.append("MATCHING IS THE KOTLIN CODE, not OpenCV: see the log\n")
         repeat(load) {
             thread(name = "isabet-load-$it") {
                 var x = 1L
@@ -157,7 +164,7 @@ class GoneBenchActivity : ComponentActivity() {
 
     /** Plays [feed] in real time through a new finder and adds a line to [out]; the drops. */
     private fun play(label: String, params: GoneParams, out: StringBuilder, feed: (Sink) -> Unit): List<DropGone> {
-        val tracked = if (track) TrackedGoneFinder(gone = params, background = { background }) else null
+        val tracked = if (track) TrackedGoneFinder(gone = params, correlation = { correlation }, workNs = workNs, background = { background }) else null
         val finder: GoneSearch = tracked ?: GoneFinder(params) { background }
         finder.times = times
         finder.prepare() // as the app does before a session

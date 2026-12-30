@@ -5,8 +5,14 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** [w] x [h] grey pixels (0..255) of [px]: the first at [off], the rows [stride] apart. */
-class Piece(val px: ByteArray, val off: Int, val stride: Int, val w: Int, val h: Int)
+/** [w] x [h] grey pixels (0..255) of [px]: the first at [off], the rows [stride] apart. The pixels do not change. */
+class Piece(val px: ByteArray, val off: Int, val stride: Int, val w: Int, val h: Int) {
+    /** The same pixels in memory. */
+    fun same(o: Piece?) = o != null && px === o.px && off == o.off && stride == o.stride && w == o.w && h == o.h
+}
+
+/** Places of a part in an image: its top left corner at [x0] ... [x0] + [w] - 1 and [y0] ... [y0] + [h] - 1. */
+class Places(val x0: Int, val y0: Int, val w: Int, val h: Int)
 
 /**
  * The sums behind [Likeness], which take nearly all of its time. Whole numbers, so every
@@ -14,11 +20,11 @@ class Piece(val px: ByteArray, val off: Int, val stride: Int, val w: Int, val h:
  */
 interface Correlation {
     /**
-     * For every place where [part] lies inside [area], row by row: the sum over the part of
-     * (pixel - 128) of the one times (pixel - 128) of the other, to [out]. That fits an Int
-     * for a part of up to 131,071 px.
+     * For each of the places [at] of [part] inside [image], row by row: the sum over the part
+     * of (pixel - 128) of the one times (pixel - 128) of the other, to [out]. That fits an Int
+     * for a part of up to 131,071 px. Often called with the same image or the same part again.
      */
-    fun sums(area: Piece, part: Piece, out: IntArray)
+    fun sums(image: Piece, part: Piece, at: Places, out: IntArray)
 }
 
 /** [Correlation] in plain Kotlin. Keeps its buffers; use from one thread. */
@@ -26,23 +32,23 @@ class KotlinCorrelation : Correlation {
     private var a = IntArray(0)
     private var b = IntArray(0)
 
-    override fun sums(area: Piece, part: Piece, out: IntArray) {
+    override fun sums(image: Piece, part: Piece, at: Places, out: IntArray) {
         val w = part.w
         val n = w * part.h
+        val rows = at.h + part.h - 1
         if (a.size < n) a = IntArray(n)
-        if (b.size < w * area.h) b = IntArray(w * area.h)
-        columns(part, 0, w, a)
-        val across = area.w - w + 1
-        for (x in 0 until across) {
+        if (b.size < w * rows) b = IntArray(w * rows)
+        columns(part, 0, 0, w, part.h, a)
+        for (x in 0 until at.w) {
             // the columns this place looks at, without gaps: one long sum per place
-            columns(area, x, w, b)
-            for (y in 0..area.h - part.h) out[y * across + x] = dot(a, b, y * w, n)
+            columns(image, at.x0 + x, at.y0, w, rows, b)
+            for (y in 0 until at.h) out[y * at.w + x] = dot(a, b, y * w, n)
         }
     }
 
-    private fun columns(p: Piece, x: Int, w: Int, to: IntArray) {
-        for (r in 0 until p.h) {
-            val o = p.off + r * p.stride + x
+    private fun columns(p: Piece, x: Int, y: Int, w: Int, h: Int, to: IntArray) {
+        for (r in 0 until h) {
+            val o = p.off + (y + r) * p.stride + x
             for (c in 0 until w) to[r * w + c] = (p.px[o + c].toInt() and 0xFF) - 128
         }
     }
@@ -56,7 +62,7 @@ class KotlinCorrelation : Correlation {
 }
 
 /**
- * How alike a part and each place in an area are: normalized cross-correlation, 0 where
+ * How alike a part and places in an image are: normalized cross-correlation, 0 where
  * either is flat (Python drop_gone_track.ncc, to the last bit). Holds the last result.
  */
 internal class Likeness(private val correlation: Correlation) {
@@ -67,43 +73,25 @@ internal class Likeness(private val correlation: Correlation) {
         private set
     private var v = DoubleArray(0)
     private var cross = IntArray(0)
+
+    // of the image: sums of the pixels above and left of each; all less 128, which changes no likeness
+    private var image: Piece? = null
+    private var stride = 0
     private var sum = IntArray(0)
     private var squares = IntArray(0)
 
+    /** The likeness at the place [x], [y] of those asked for. */
     operator fun get(x: Int, y: Int) = v[y * w + x]
 
-    fun of(area: Piece, part: Piece) {
-        w = area.w - part.w + 1
-        h = area.h - part.h + 1
+    fun of(area: Piece, part: Piece, at: Places) {
+        if (!area.same(image)) sums(area)
+        w = at.w
+        h = at.h
         if (v.size < w * h) {
             v = DoubleArray(w * h)
             cross = IntArray(w * h)
         }
-        correlation.sums(area, part, cross)
-        // sums of the pixels above and left of each; all less 128, which changes no likeness
-        val stride = area.w + 1
-        if (sum.size < stride * (area.h + 1)) {
-            sum = IntArray(stride * (area.h + 1))
-            squares = IntArray(stride * (area.h + 1))
-        }
-        for (x in 0 until stride) {
-            sum[x] = 0
-            squares[x] = 0
-        }
-        for (y in 0 until area.h) {
-            var s = 0
-            var q = 0
-            val o = (y + 1) * stride
-            sum[o] = 0
-            squares[o] = 0
-            for (x in 0 until area.w) {
-                val g = (area.px[area.off + y * area.stride + x].toInt() and 0xFF) - 128
-                s += g
-                q += g * g
-                sum[o + x + 1] = sum[o + x + 1 - stride] + s
-                squares[o + x + 1] = squares[o + x + 1 - stride] + q
-            }
-        }
+        correlation.sums(area, part, at, cross)
         var st = 0L
         var stt = 0L
         for (y in 0 until part.h) for (x in 0 until part.w) {
@@ -115,12 +103,39 @@ internal class Likeness(private val correlation: Correlation) {
         val spread = sqrt((n * stt - st * st).toDouble())
         for (y in 0 until h) for (x in 0 until w) {
             val i = y * w + x
-            val a = y * stride + x
+            val a = (at.y0 + y) * stride + at.x0 + x
             val b = a + part.h * stride
             val sa = (sum[b + part.w] - sum[b] - sum[a + part.w] + sum[a]).toLong()
             val saa = (squares[b + part.w] - squares[b] - squares[a + part.w] + squares[a]).toLong()
             val den = sqrt((n * saa - sa * sa).toDouble()) * spread
             v[i] = if (den > 0) (n * cross[i] - sa * st).toDouble() / den else 0.0
+        }
+    }
+
+    private fun sums(p: Piece) {
+        image = p
+        stride = p.w + 1
+        if (sum.size < stride * (p.h + 1)) {
+            sum = IntArray(stride * (p.h + 1))
+            squares = IntArray(stride * (p.h + 1))
+        }
+        for (x in 0 until stride) {
+            sum[x] = 0
+            squares[x] = 0
+        }
+        for (y in 0 until p.h) {
+            var s = 0
+            var q = 0
+            val o = (y + 1) * stride
+            sum[o] = 0
+            squares[o] = 0
+            for (x in 0 until p.w) {
+                val g = (p.px[p.off + y * p.stride + x].toInt() and 0xFF) - 128
+                s += g
+                q += g * g
+                sum[o + x + 1] = sum[o + x + 1 - stride] + s
+                squares[o + x + 1] = squares[o + x + 1 - stride] + q
+            }
         }
     }
 

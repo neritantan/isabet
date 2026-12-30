@@ -24,6 +24,7 @@ import org.isabet.core.drop.GoneSearch
 import org.isabet.core.drop.GreyStrip
 import org.isabet.core.drop.TrackedGoneFinder
 import org.isabet.app.DropBenchActivity.Companion.TAG
+import org.isabet.app.DropBenchActivity.Companion.asInFile
 import org.isabet.app.DropBenchActivity.Companion.bottleOf
 import org.isabet.app.DropBenchActivity.Companion.draw
 import org.isabet.app.DropBenchActivity.Companion.tipOf
@@ -46,7 +47,9 @@ import kotlin.math.abs
  * would, tips on a [DropWorker] as GuidanceActivity does.
  *
  * 1. The drawn strips of gone_fixture.json or track_fixture.json (no person in them).
- *    The drops must be those in the file.
+ *    The drops must be those in the file. "the drawing differs from the file" means
+ *    that the strips drawn here are not the file's: then a different drop is a fault
+ *    of the drawing and not of the finder.
  * 2. Every recording of trial mode (`--ez drop_record true`) that is on the phone,
  *    files/drop_strips and files/bench (NAME.bin or .bin.gz).
  *
@@ -77,6 +80,9 @@ class GoneBenchActivity : ComponentActivity() {
 
     /** What a source hands on, in its order. */
     private class Sink(val strip: (GreyStrip) -> Unit, val tip: (Long, Point, Box) -> Unit, val reset: () -> Unit)
+
+    /** Of the last case drawn: strips that are not those of the file. */
+    private var drawnWrong = 0
 
     private val calls = ArrayList<Call>()
     private val times = DropTimes()
@@ -131,6 +137,7 @@ class GoneBenchActivity : ComponentActivity() {
         val fixture = Json.parseToJsonElement(File(dir, if (track) "track_fixture.json" else "gone_fixture.json").readText()).jsonObject
         out.append("\ndrawn strips\n")
         var wrong = 0
+        var badDrawings = 0
         for (c in fixture.getValue("cases").jsonArray.map { it.jsonObject }) if (!stop) {
             val params = c["min_fps"]?.let { GoneParams(minFps = it.jsonPrimitive.double) } ?: GoneParams()
             val want = c.getValue("calls").jsonArray.flatMap { it.jsonObject["drops"]?.jsonArray.orEmpty() }.map { it.jsonObject }
@@ -140,7 +147,12 @@ class GoneBenchActivity : ComponentActivity() {
                 wrong++
                 out.append("  DIFFERENT from the file: $want\n")
             }
+            if (drawnWrong > 0) {
+                badDrawings++
+                out.append("  the drawing differs from the file: $drawnWrong strips\n")
+            }
         }
+        if (badDrawings > 0) out.append("the drawing differs from the file in $badDrawings cases: their drops say nothing about the finder\n")
         out.append(if (wrong == 0) "the same drops as in the file\n" else "DIFFERENT DROPS in $wrong cases\n")
         out.append(summary())
 
@@ -264,6 +276,7 @@ class GoneBenchActivity : ComponentActivity() {
                 GreyStrip(t, x0.toInt(), y0.toInt(), GreyStrip.WIDTH, GreyStrip.HEIGHT, draw(GreyStrip.WIDTH, GreyStrip.HEIGHT, x0.toInt(), y0.toInt(), call))
             }
         }
+        drawnWrong = calls.zip(strips).count { (call, strip) -> strip != null && !asInFile(call, strip.grey) }
         for ((call, strip) in calls.zip(strips)) {
             if ("reset" in call) to.reset()
             strip?.let(to.strip)

@@ -38,6 +38,7 @@ import org.isabet.core.drop.DropGone
 import org.isabet.core.drop.DropMode
 import org.isabet.core.drop.DropTrial
 import org.isabet.core.drop.DropWorker
+import org.isabet.core.drop.FinderLoad
 import org.isabet.core.drop.GoneFinder
 import org.isabet.core.drop.GoneSearch
 import org.isabet.core.drop.GreyStrip
@@ -106,6 +107,9 @@ abstract class GuidanceActivity : ComponentActivity() {
 
     /** Session thread: the CAMERA found a drop and it counted; the next frame carries the DROP. */
     protected open fun onCameraDrop(releaseNs: Long, reportedNs: Long) {}
+
+    /** Vision mode was on in this session; null: this screen has none, and no line about the drop finder is logged. */
+    protected open val visionUsed: Boolean? get() = null
 
     /** Camera thread: a camera frame arrived (for redrawing what goes stale). */
     protected open fun onCameraFrameUi(tNs: Long) {}
@@ -204,12 +208,15 @@ abstract class GuidanceActivity : ComponentActivity() {
     /** A filtered tip on its way to the finder; [tNs] is the tip's own frame. */
     private class DropTip(val tNs: Long, val tip: Point, val bottle: Box)
 
+    /** The finder's time per camera frame and its skipped tips, for one line at the end of a session. */
+    private val finderLoad = FinderLoad()
+
     /** The one thread for the finder. An error there turns automatic detection off for the session; the button stays. */
     private val dropWorker = DropWorker<DropTip>(
         DROP_MAX_WAITING,
         work = ::lookForDrop,
         reset = { goneFinder?.reset() ?: finder.reset() },
-        skipped = { stripRecorder?.skipped(it.tNs, it.tip, it.bottle) },
+        skipped = { finderLoad.skippedTip(); stripRecorder?.skipped(it.tNs, it.tip, it.bottle) },
         failed = { Log.e(DROP_TAG, "drop finder failed: automatic detection is off for this session", it) },
     )
     /** Camera and button share it, so one drop counts once (session thread only). */
@@ -485,6 +492,7 @@ abstract class GuidanceActivity : ComponentActivity() {
             dropGate.reset()
             setAiming(false)
             dropWorker.newSession()
+            dropWorker.run { finderLoad.reset() }
             sessionStartedAt = java.time.Instant.now()
             run = next
         }
@@ -570,6 +578,8 @@ abstract class GuidanceActivity : ComponentActivity() {
             run = null
             val res = r.result()
             Log.i(TAG, "result $res")
+            // the finder's cost in normal use; it only works while aiming, so all of it is in by now
+            visionUsed?.let { Log.i(DROP_TAG, "drop finder: ${finderLoad.line()} working=${dropWorker.working} vision_mode=${if (it) "yes" else "no"}") }
             onSessionResult(res, r) // the screen first: the upload's answer comes after it
             upload(res, sessionStartedAt)
         }
@@ -606,9 +616,12 @@ abstract class GuidanceActivity : ComponentActivity() {
         }
         val taken = dropWorker.beside(skipped = { stripRecorder?.strip(strip, g) }) {
             stripRecorder?.strip(strip, g) // here, so that the file has the finder's order of strips and tips
+            finderLoad.frame()
             val t0 = System.nanoTime()
             val drops = work()
-            frameWork.add(System.nanoTime() - t0, f.framesTraced, f.motions)
+            val ns = System.nanoTime() - t0
+            finderLoad.add(ns)
+            frameWork.add(ns, f.framesTraced, f.motions)
             report(drops)
         }
         if (!taken) Log.w(DROP_TAG, "drop thread behind, queue emptied")
@@ -635,6 +648,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         stripRecorder?.tip(t.tNs, t.tip, t.bottle)
         goneFinder?.let { f ->
             val drops = f.onTip(t.tNs, t.tip, t.bottle)
+            finderLoad.add(System.nanoTime() - t0)
             val w = frameWork
             val frames = if (f.stripsAreTimer) w.frames else f.framesLooked
             dropTrial?.timing(SystemClock.elapsedRealtimeNanos(), f.fps, frames, (w.ns + System.nanoTime() - t0) / 1e6, w.traced + f.framesTraced, w.motions + f.motions)

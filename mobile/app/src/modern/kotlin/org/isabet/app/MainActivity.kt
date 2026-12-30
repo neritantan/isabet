@@ -27,6 +27,7 @@ import org.isabet.core.ui.Screen
 import org.isabet.core.ui.ScreenBuilder
 import org.isabet.core.ui.ScreenModel
 import org.isabet.core.ui.TipMove
+import org.isabet.core.ui.VisionState
 import kotlin.math.hypot
 
 /**
@@ -35,7 +36,7 @@ import kotlin.math.hypot
  * DAMLA button, the countdown, time up and the result. Every frame's
  * [ScreenModel] comes from the state machine's own output ([ScreenBuilder]);
  * the screen is redrawn at most [UI_PERIOD_MS] apart, at once when what it
- * says changes. Nothing technical on screen: that is the classic app.
+ * says changes. Nothing technical on screen, except in vision mode ([GuidanceScreen]).
  */
 class MainActivity : GuidanceActivity() {
     private lateinit var preview: PreviewView
@@ -70,6 +71,13 @@ class MainActivity : GuidanceActivity() {
     private var cloud: UploadStatus? = null
     private var resultShown = false
 
+    /** What the models see, for vision mode. */
+    private val seen = VisionState(SESSION_STEP)
+
+    /** Vision mode was on in this session (for the log). */
+    @Volatile private var visionInSession = false
+    override val visionUsed: Boolean get() = visionInSession
+
     override val previewSurface: Preview.SurfaceProvider get() = preview.surfaceProvider
     override val autoStartSession: Boolean get() = false
     override val demoLanguage: Boolean get() = true
@@ -85,7 +93,10 @@ class MainActivity : GuidanceActivity() {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
-        screen = GuidanceScreen(this, preview, texts) { pressDrop() }
+        screen = GuidanceScreen(this, preview, texts, seen, onVision = { on ->
+            if (on) visionInSession = true
+            android.util.Log.i(TAG, "vision mode ${if (on) "on" else "off"}")
+        }) { pressDrop() }
         resultView = ResultView(this, texts) { begin() }.apply { visibility = View.GONE }
         opening = OpeningView(this, texts) { begin() }
         val root = FrameLayout(this).also {
@@ -107,6 +118,8 @@ class MainActivity : GuidanceActivity() {
     private fun begin() {
         cues.stop()
         session = PerSession()
+        seen.newSession()
+        visionInSession = screen.vision
         lastPosted = null
         result = null
         cloud = null
@@ -117,13 +130,17 @@ class MainActivity : GuidanceActivity() {
         startSession()
     }
 
+    override fun onCameraFrameUi(tNs: Long) = seen.frame(tNs)
+
     override fun onTipUi(safe: Box?, bottle: Box?, tNs: Long, w: Int, h: Int) {
+        seen.tips(safe, bottle, tNs, w, h)
         val top = safe?.y1 ?: bottle?.y2 ?: return
         lastTipTop = top.toFloat() to tNs
     }
 
     override fun onCameraDrop(releaseNs: Long, reportedNs: Long) {
         session.dropComing = true
+        seen.drop(releaseNs, reportedNs)
     }
 
     /** The sounds that are not alerts, with their vibration. An alert that starts ends them. */
@@ -143,6 +160,8 @@ class MainActivity : GuidanceActivity() {
     override fun onSessionFrame(f: FaceFrame, run: GuidanceRun, out: GuidanceRun.Out) {
         val s = session
         val mc = run.machine
+        fun open(blink: Double?) = if (blink == null) Float.NaN else (1 - blink).toFloat()
+        seen.face(f.points, open(out.m.blinkScoreL), open(out.m.blinkScoreR), run.tipEyeMm, f.tNs)
         val t = out.m.tMs
         val a = run.aim
         val side = a?.side ?: mc.targetSide

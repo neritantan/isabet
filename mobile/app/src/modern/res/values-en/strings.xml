@@ -45,4 +45,15 @@
     <string name="cloud_saved">Saved to the cloud</string>
     <string name="cloud_queued">Kept on the phone, will be sent later</string>
     <string name="cloud_rejected">Could not be saved to the cloud</string>
+
+    <!-- Vision mode: what the models see, for an audience (docs/android-ui.md). -->
+    <string name="vision_face">Face</string>
+    <string name="vision_left_eye">Left eye</string>
+    <string name="vision_right_eye">Right eye</string>
+    <string name="vision_bottle">Bottle</string>
+    <string name="vision_tip">Tip</string>
+    <string name="vision_n_tip">tip</string>
+    <string name="vision_n_to_eye">to eye</string>
+    <string name="vision_n_drop_yes">drop yes</string>
+    <string name="vision_n_drop_no">drop no</string>
 </resources>

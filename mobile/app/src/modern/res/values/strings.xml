@@ -48,4 +48,15 @@
     <string name="cloud_saved">Buluta kaydedildi</string>
     <string name="cloud_queued">Telefonda saklandı, sonra gönderilecek</string>
     <string name="cloud_rejected">Buluta kaydedilemedi</string>
+
+    <!-- Vision mode: what the models see, for an audience (docs/android-ui.md). -->
+    <string name="vision_face">Yüz</string>
+    <string name="vision_left_eye">Sol göz</string>
+    <string name="vision_right_eye">Sağ göz</string>
+    <string name="vision_bottle">Şişe</string>
+    <string name="vision_tip">Uç</string>
+    <string name="vision_n_tip">uç</string>
+    <string name="vision_n_to_eye">göze</string>
+    <string name="vision_n_drop_yes">damla var</string>
+    <string name="vision_n_drop_no">damla yok</string>
 </resources>

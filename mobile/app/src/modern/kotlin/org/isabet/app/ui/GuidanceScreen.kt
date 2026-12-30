@@ -1,10 +1,14 @@
 package org.isabet.app.ui
 
 import android.content.Context
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import org.isabet.core.ui.Backdrop
 import org.isabet.core.ui.Screen
 import org.isabet.core.ui.ScreenModel
+import org.isabet.core.ui.VisionState
 
 /**
  * The guidance screen (docs/android-ui.md, section 4): top padding (44 dp, or
@@ -12,10 +16,42 @@ import org.isabet.core.ui.ScreenModel
  * bottom block (224 dp, 184 below 340 dp of camera), 14 dp gaps, 12 dp sides
  * and bottom plus the navigation bar. Nothing moves between steps.
  * [cameraContent]: the preview (or the gallery's scene).
+ *
+ * Vision mode, for an audience: a double tap on the camera's top left corner (nothing
+ * shows it) hides everything but the camera, which then shows its whole picture with
+ * what the models see ([VisionView]). Another one brings the guidance back. The session
+ * and the voice go on meanwhile.
  */
-class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTexts, onDrop: () -> Unit) : ViewGroup(ctx) {
+class GuidanceScreen(
+    ctx: Context, cameraContent: View, private val texts: UiTexts, seen: VisionState = VisionState(), mirror: Boolean = true,
+    private val onVision: (Boolean) -> Unit = {}, onDrop: () -> Unit,
+) : ViewGroup(ctx) {
     val message = MessageView(ctx)
-    val camera = CameraCard(ctx, cameraContent)
+    val camera = CameraCard(ctx, cameraContent, VisionView(ctx, seen, texts, mirror))
+    private val corner = object : View(ctx) {
+        private val taps = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                vision = !vision
+                return true
+            }
+        }).apply { setIsLongpressEnabled(false) }
+
+        @Suppress("ClickableViewAccessibility") // nothing for TalkBack: it is for whoever presents the app
+        override fun onTouchEvent(e: MotionEvent): Boolean = taps.onTouchEvent(e)
+    }.apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    /** Vision mode is on. */
+    var vision = false
+        set(on) {
+            if (field == on) return
+            field = on
+            camera.showsVision = on
+            blocks()
+            requestLayout()
+            onVision(on)
+        }
     private val countdown = CountdownView(ctx)
     private val panel = PanelView(ctx)
     private val button = DropButton(ctx, onDrop)
@@ -27,7 +63,7 @@ class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTex
 
     init {
         setBackgroundColor(Theme.LAVENDER)
-        for (v in listOf(message, camera, countdown, panel, button)) addView(v)
+        for (v in listOf(message, camera, countdown, panel, button, corner)) addView(v)
         countdown.visibility = GONE
         button.visibility = GONE
     }
@@ -40,7 +76,6 @@ class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTex
     fun show(m: ScreenModel, g: FrameGeometry) {
         val prev = model
         model = m
-        setBackgroundColor(Theme.backdrop(m.backdrop))
         if (m.messageId == null && m.screen == Screen.AIM && m.look == org.isabet.core.ui.AimLook.ALIGNED) {
             message.showAligned(texts.aligned, texts.alignedSub)
         } else if (m.dropSeen) {
@@ -50,13 +85,10 @@ class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTex
         }
         val clock = m.screen == Screen.COUNTDOWN || m.screen == Screen.TIME_UP
         // the camera keeps running under the countdown (the models need it), only hidden
-        countdown.visibility = if (clock) VISIBLE else GONE
         if (clock) countdown.show(m.secondsLeft, m.arcsLeft, m.screen == Screen.TIME_UP, texts.seconds(m.secondsLeft), Theme.backdrop(m.backdrop), m.dropSeen)
-        else camera.show(m, g)
-        val aiming = m.screen == Screen.AIM
-        button.visibility = if (aiming) VISIBLE else GONE
-        panel.visibility = if (aiming) GONE else VISIBLE
-        if (aiming) {
+        if (!clock || vision) camera.show(m, g)
+        blocks()
+        if (m.screen == Screen.AIM) {
             button.show(m, texts.s(org.isabet.app.R.string.ui_drop), texts.s(org.isabet.app.R.string.ui_drop_description))
         } else {
             panel.show(m, when (m.screen) {
@@ -70,6 +102,19 @@ class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTex
         if (prev != null && prev.screen != Screen.TIME_UP && m.screen == Screen.TIME_UP) {
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         }
+    }
+
+    /** Which blocks show, and the background; in vision mode the camera alone, on navy. */
+    private fun blocks() {
+        val m = model
+        val clock = m != null && (m.screen == Screen.COUNTDOWN || m.screen == Screen.TIME_UP)
+        val aiming = m?.screen == Screen.AIM
+        fun show(v: View, on: Boolean) { v.visibility = if (on && !vision) VISIBLE else GONE }
+        setBackgroundColor(if (vision) Theme.NAVY else Theme.backdrop(m?.backdrop ?: Backdrop.LAVENDER))
+        show(message, true)
+        show(countdown, clock)
+        show(button, aiming)
+        show(panel, !aiming)
     }
 
     /** A short vibration, with the sound for "aligned" and for a drop the camera found. */
@@ -101,9 +146,16 @@ class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTex
         val d = Theme.dp(context, 1f)
         val inner = w - 2 * (12 * d).toInt() - insetLeft - insetRight
         val b = blocks(h)
+        val touch = (CORNER_DP * d).toInt()
         fun exact(v: View, ww: Int, hh: Int) = v.measure(MeasureSpec.makeMeasureSpec(ww, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(hh, MeasureSpec.EXACTLY))
+        exact(corner, touch, touch)
         exact(message, inner, b.msgH)
-        exact(camera, inner, b.camH)
+        if (vision) { // the whole picture, as large as it fits
+            val vw = minOf(w - insetLeft - insetRight, camera.pictureWidth(h - insetTop - insetBottom))
+            exact(camera, vw, camera.pictureHeight(vw))
+        } else {
+            exact(camera, inner, b.camH)
+        }
         exact(countdown, inner, b.camH)
         exact(panel, inner, b.bottomH)
         exact(button, inner, b.bottomH)
@@ -118,10 +170,22 @@ class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTex
         message.setPadding(side, 0, side, 0)
         message.layout(x, b.top, x + message.measuredWidth, b.top + b.msgH)
         val cy = b.top + b.msgH + gap
-        camera.layout(x, cy, x + camera.measuredWidth, cy + b.camH)
+        if (vision) {
+            val vx = insetLeft + (r - l - insetLeft - insetRight - camera.measuredWidth) / 2
+            val vy = insetTop + (bt - t - insetTop - insetBottom - camera.measuredHeight) / 2
+            camera.layout(vx, vy, vx + camera.measuredWidth, vy + camera.measuredHeight)
+        } else {
+            camera.layout(x, cy, x + camera.measuredWidth, cy + b.camH)
+        }
+        corner.layout(camera.left, camera.top, camera.left + corner.measuredWidth, camera.top + corner.measuredHeight)
         countdown.layout(x, cy, x + countdown.measuredWidth, cy + b.camH)
         val by = cy + b.camH + gap
         panel.layout(x, by, x + panel.measuredWidth, by + b.bottomH)
         button.layout(x, by, x + button.measuredWidth, by + b.bottomH)
+    }
+
+    private companion object {
+        /** The corner for the double tap: at least 96 dp. */
+        const val CORNER_DP = 120f
     }
 }

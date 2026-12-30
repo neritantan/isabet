@@ -37,8 +37,23 @@ data class FrameGeometry(
  * ([Crop]); over it the guides: the face oval and the ring on the eye with
  * its arrow or check. Only the picture is cropped; the models see every frame whole.
  */
-class CameraCard(ctx: Context, private val content: View) : ViewGroup(ctx) {
+class CameraCard(ctx: Context, private val content: View, private val vision: VisionView) : ViewGroup(ctx) {
     private val overlay = Overlay(ctx)
+
+    /**
+     * Vision mode: the whole picture without rounded corners, and [vision]'s drawing in
+     * place of the guides. The block must then have the picture's shape.
+     */
+    var showsVision = false
+        set(on) {
+            if (field == on) return
+            field = on
+            overlay.visibility = if (on) GONE else VISIBLE
+            vision.visibility = if (on) VISIBLE else GONE
+            if (on) vision.start() else vision.stop()
+            top = Float.NaN // the crop starts afresh
+            invalidateOutline()
+        }
     private var geo = FrameGeometry(720, 1280, true)
     private var model: ScreenModel? = null
     private var top = Float.NaN
@@ -47,18 +62,28 @@ class CameraCard(ctx: Context, private val content: View) : ViewGroup(ctx) {
         setBackgroundColor(Theme.CAMERA_BG)
         addView(content)
         addView(overlay)
+        addView(vision)
+        vision.visibility = GONE
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, Theme.dp(context, 36f))
+            override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, if (showsVision) 0f else Theme.dp(context, 36f))
         }
     }
 
     private val previewH: Float get() = width * geo.frameH / geo.frameW.toFloat()
 
+    /** The whole picture's height at the width [w], and its width at the height [h]. */
+    fun pictureHeight(w: Int): Int = (w * geo.frameH / geo.frameW.toFloat()).toInt()
+    fun pictureWidth(h: Int): Int = (h * geo.frameW / geo.frameH.toFloat()).toInt()
+
     fun show(m: ScreenModel, g: FrameGeometry) {
         val sizeChanged = g.frameW != geo.frameW || g.frameH != geo.frameH
         model = m
         geo = g
+        if (showsVision) {
+            if (sizeChanged) requestLayout()
+            return
+        }
         // the crop: only aiming and placement move it, and smoothly
         val s = width / g.frameW.toFloat()
         val margin = Theme.dp(context, 24f)
@@ -77,14 +102,16 @@ class CameraCard(ctx: Context, private val content: View) : ViewGroup(ctx) {
         val w = MeasureSpec.getSize(wSpec)
         val h = MeasureSpec.getSize(hSpec)
         setMeasuredDimension(w, h)
-        val ph = (w * geo.frameH / geo.frameW.toFloat()).toInt()
+        val ph = pictureHeight(w)
         content.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ph, MeasureSpec.EXACTLY))
         overlay.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+        vision.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         content.layout(0, 0, r - l, content.measuredHeight)
         overlay.layout(0, 0, r - l, b - t)
+        vision.layout(0, 0, r - l, b - t)
         if (top.isNaN()) {
             top = ((content.measuredHeight - (b - t)) / 2f).coerceAtLeast(0f)
             content.translationY = -top

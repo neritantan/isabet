@@ -52,7 +52,15 @@ These decisions come before the spec below.
   - "Hizada" on the screen comes with a ding (660 and 880 Hz, soft), "Hold still. Squeeze one drop." and a short vibration. The next one comes at the earliest 6 s later. It stops when the tip has been out of line for 350 ms, and at once when the tip is too close, the face is lost or a drop fell (`AlignedCue`).
   - A drop the camera found: the ding, a short vibration, a large check and "Drop detected", until "Close your eye gently" starts 1 s later. The words are not spoken: with the ding they take longer than that second. A press of the button alone shows no check.
 - **The camera's edge** is green while aligned and orange while the tip is too close. It fades in once, in 250 ms, and then stays as it is.
-- **The technical overlay** (boxes, eye lines, numbers) lives in the classic app, not here.
+- **Vision mode**, to show an audience what the app sees (`VisionView`, `core/ui/Vision.kt`).
+  - A double tap on the camera's top left corner (120 dp, nothing shows it) opens it, another one closes it. It stays open from one session to the next.
+  - Only the camera remains, larger and uncropped. Ring, arrow, texts and the button are hidden; the session and the voice go on. The result covers it.
+  - It marks the face (points and corners), both eyes with `1 - eyeBlink`, the bottle, the tip, and for 2 s a drop the CAMERA found, at the tip's place when the drop was let go. Left and right are the user's own. The face has no confidence: it is not measured.
+  - Top right: the tip in camera pixels, tip to eye in mm, whether the camera found a drop and how long after its release that was reported, camera frames per second.
+  - Nothing older than 300 ms is drawn. At most 15 drawings a second, without new objects, the points in one call. Points and bottle corners appear once, then nothing moves by itself.
+  - Marks show as soon as a session runs, also while it still measures.
+  - The classic app keeps its own overlay.
+- **One line in the log at the end of each session** (tag `IsabetDrop`, vision mode or not): `drop finder: frames=… p95_ms=… skipped_tips=… working=… vision_mode=…`. The time is the finder's work per camera frame, counted as `GoneBenchActivity` does (`FinderLoad`). `working=false`: it failed in this session and was off.
 
 ---
 
@@ -64,7 +72,7 @@ For the agent implementing the Android UI in Kotlin. All sizes were designed on 
 
 1. **Warning texts are fixed.** The voice clips are already recorded. Do not reword, shorten or re-punctuate them.
 2. **State is never shown by color alone.** Every state also changes its shape, icon and text.
-3. **Nothing technical reaches the user.** No confidence values, FPS, model names, boxes, or raw keys such as `eye: right`. Keep them in logs or a debug build.
+3. **Nothing technical reaches the user.** No confidence values, FPS, model names, boxes, or raw keys such as `eye: right`. Keep them in logs, a debug build or vision mode, which no user meets by chance.
 4. **No medical claims.** The result says "görünüyor" (it looks like), never that the drop certainly went in.
 5. **Keep drawing cheap.** No blur, no shadows, no gradients, no looping animation. Three models run at the same time.
 6. **A thick border or solid navy fill means "you can press this".** White panels without a border are not buttons.

@@ -2,6 +2,7 @@ package org.isabet.app
 
 import android.graphics.PointF
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
@@ -15,6 +16,7 @@ import org.isabet.app.ui.GuidanceScreen
 import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.ResultView
 import org.isabet.app.ui.UiTexts
+import org.isabet.core.Box
 import org.isabet.core.EnteredEye
 import org.isabet.core.SessionResult
 import org.isabet.core.SharedFiles
@@ -24,6 +26,7 @@ import org.isabet.core.ui.ResultText
 import org.isabet.core.ui.Screen
 import org.isabet.core.ui.ScreenModel
 import org.isabet.core.ui.TipMove
+import org.isabet.core.ui.VisionState
 import org.isabet.core.ui.Warnings
 
 /**
@@ -31,7 +34,7 @@ import org.isabet.core.ui.Warnings
  * models; the camera block shows the design's scene drawing. One screen per
  * launch, for screenshots:
  * `adb shell am start -n org.isabet.app.modern/org.isabet.app.GalleryActivity --es screen F07`
- * (F01..F15, D1 the camera found the drop, N1 neutral aim, N2 aim face lost, W:<alert id> a warning).
+ * (F01..F15, D1 the camera found the drop, V1 vision mode, V2 the same with a drop, N1 neutral aim, N2 aim face lost, W:<alert id> a warning).
  * A tap goes to the next one.
  */
 class GalleryActivity : ComponentActivity() {
@@ -109,6 +112,7 @@ class GalleryActivity : ComponentActivity() {
             name == "F14" -> result("left", "no", 10.0, ResultText.Cloud.REJECTED)
             name == "F15" -> result("unknown", "unsure", null, null)
             name == "D1" -> guidance(null, ScreenModel(Screen.COUNTDOWN, null, Backdrop.MINT, icon = Warnings.ICON["CLOSE_EYE_GENTLY"], secondsLeft = 10, arcsLeft = 10, dropSeen = true))
+            name == "V1" || name == "V2" -> vision(drop = name == "V2")
             name == "N1" -> guidance("F07", ScreenModel(Screen.AIM, null, lav, look = AimLook.NEUTRAL, ringEye = 'r'), eye)
             name == "N2" -> guidance("F06", ScreenModel(Screen.AIM, "FACE_NOT_VISIBLE", lav, icon = Warnings.ICON["FACE_NOT_VISIBLE"], look = AimLook.FACE_LOST, ovalDashed = true))
             name == "N3" -> guidance(null, ScreenModel(Screen.COUNTDOWN, "DONT_SQUEEZE_EYE", lav, icon = Warnings.ICON["DONT_SQUEEZE_EYE"], secondsLeft = 4, arcsLeft = 4))
@@ -117,8 +121,44 @@ class GalleryActivity : ComponentActivity() {
         }
     }
 
+    /** Vision mode over the scene, with invented places: an oval of points for the face. */
+    private fun vision(drop: Boolean): View {
+        val seen = VisionState()
+        val s = GuidanceScreen(this, SvgScene(this, "gallery/F09scene.svg"), texts, seen, mirror = false) {}
+        val points = FloatArray(2 * VisionState.MAX_POINTS)
+        fun put(i: Int, x: Double, y: Double) { points[2 * i] = (x / 390).toFloat(); points[2 * i + 1] = ((y - 80) / 441).toFloat() }
+        for (i in 0 until VisionState.MAX_POINTS) { // sunflower seeds
+            val r = Math.sqrt((i + 0.5) / VisionState.MAX_POINTS)
+            put(i, 195 + 100 * r * Math.cos(i * 2.39996), 320 + 150 * r * Math.sin(i * 2.39996))
+        }
+        fun eye(around: IntArray, iris: IntArray, cx: Double) {
+            around.forEachIndexed { k, i -> (2 * Math.PI * k / around.size).let { put(i, cx + 28 * Math.cos(it), 322 + 12 * Math.sin(it)) } }
+            put(iris[0], cx, 322.0)
+            for (k in 0..3) put(iris[k + 1], cx + 11 * Math.cos(k * Math.PI / 2), 322 + 11 * Math.sin(k * Math.PI / 2))
+        }
+        eye(VisionState.LEFT_EYE, VisionState.LEFT_IRIS, 143.0)
+        eye(VisionState.RIGHT_EYE, VisionState.RIGHT_IRIS, 247.0)
+        val feed = object : Runnable {
+            override fun run() {
+                if (!s.isAttachedToWindow) return
+                val now = SystemClock.elapsedRealtimeNanos()
+                seen.face(points, 0.93f, 0.96f, 31.4, now)
+                seen.tips(Box(243.0, 170.0, 251.0, 178.0, 0.88, "tip"), Box(218.0, 14.0, 276.0, 172.0, 0.94, "bottle"), now, 390, 441)
+                seen.frame(now)
+                s.postDelayed(this, 50)
+            }
+        }
+        s.post {
+            s.show(ScreenModel(Screen.AIM, null, Backdrop.MINT, look = AimLook.ALIGNED, ringEye = 'r'), FrameGeometry(390, 441, false))
+            s.vision = true
+            feed.run()
+            if (drop) SystemClock.elapsedRealtimeNanos().let { seen.drop(it, it + 640_000_000) }
+        }
+        return s
+    }
+
     companion object {
-        val NAMES = listOf("F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14", "F15", "D1", "N1", "N2", "N3") +
+        val NAMES = listOf("F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14", "F15", "D1", "V1", "V2", "N1", "N2", "N3") +
             Warnings.ICON.keys.map { "W:$it" }
     }
 }

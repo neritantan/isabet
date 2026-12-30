@@ -73,6 +73,7 @@ These decisions come before the spec below.
   - A drop makes the dose done only over the eye the plan names (`AfterSession`).
   - Both eyes are two doses, the right one first. Of several due doses the one whose time came last shows first.
   - Times are the phone's wall clock: 09:00 stays 09:00 in another time zone.
+- **Two tabs** (`TabBar`) below the first screens: Today and My eye care, each an icon with its name. A question, a topic of My eye care and a session take the whole screen, without tabs. Their names grow with the system font up to 1.35 times, the pages fully.
 - **The plan's questions** (`PlanQuestions`, `QuestionPage`): one on each screen, said by the recorded voice as it is written; silent while TalkBack reads.
   - Skip takes what is shown, or leaves the answer out: no name, no eye (any eye then counts), every day, once a day, the suggested time, ongoing. If every question is skipped, nothing is saved.
   - Up to 8 times a day. Suggested times lie evenly between 09:00 and 21:00; hours and minutes (5 at a time) have their own − and +.

@@ -12,11 +12,24 @@ import org.isabet.core.plan.PlannedDose
 import org.isabet.core.plan.Today
 import java.time.LocalDate
 
+/** Today without a plan: the opening screen as it was, and the way to a plan. */
+class WelcomePage(ctx: Context, texts: UiTexts, onStart: () -> Unit, onPlan: () -> Unit) : Page(ctx) {
+    init {
+        spring()
+        put(IconView(ctx).apply { drawing = Drawings.OPENING_DROP }, w = 133f, h = 165f)
+        put(Kit.title(ctx, 60f, center = true).apply { text = texts.s(R.string.app_name) }, top = 20f)
+        put(Kit.text(ctx, 30f, center = true).apply { text = texts.s(R.string.ui_opening) }, top = 20f)
+        spring()
+        put(Kit.mainButton(ctx, texts.s(R.string.ui_start), sp = 60f, minH = 170f, onClick = onStart), top = 20f)
+        put(Kit.calmButton(ctx, ctx.getString(R.string.plan_add), onClick = onPlan), top = 12f)
+    }
+}
+
 /**
  * Today with a plan: a dose whose time has come, the wait for the next one, or a finished
  * day. Whole minutes only. [onStart]: at once, for a due dose; [onEarly]: before its time.
  */
-class TodayPage(ctx: Context, private val onStart: () -> Unit, private val onEarly: () -> Unit, private val onCare: () -> Unit) : Page(ctx) {
+class TodayPage(ctx: Context, private val onStart: () -> Unit, private val onEarly: () -> Unit) : Page(ctx) {
     private enum class Kind { DUE, WAITING, OVER }
 
     private var kind: Kind? = null
@@ -100,7 +113,6 @@ class TodayPage(ctx: Context, private val onStart: () -> Unit, private val onEar
                 put(Kit.calmButton(ctx, s(R.string.today_early), onClick = onEarly), top = 20f)
             }
         }
-        put(Kit.quietButton(ctx, s(R.string.care), onClick = onCare), top = 8f)
     }
 }
 

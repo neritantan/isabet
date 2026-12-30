@@ -89,6 +89,9 @@ object Drawings {
     /** The wait for a dose. */
     val CLOCK = icon(Shape("M48 8A40 40 0 1 1 48 88A40 40 0 1 1 48 8Z", H), Shape("M48 24V48L64 58", null))
 
+    /** My eye care. */
+    val EYE = icon(Shape(OPEN_EYE, Theme.WHITE), Shape("M48 36A12 12 0 0 1 48 60A12 12 0 0 1 48 36Z", N))
+
     /** Opening screen drop with a calm face, 190 x 236 dp. */
     val OPENING_DROP = Drawing(190f, 236f, listOf(
         Shape("M95 8C95 8 182 104 182 148A87 80 0 0 1 8 148C8 104 95 8 95 8Z", H, strokeW = 7f),

@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -20,14 +21,16 @@ import org.isabet.app.ui.CarePage
 import org.isabet.app.ui.CareTopic
 import org.isabet.app.ui.MedicinePage
 import org.isabet.app.ui.MedicinesPage
-import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.Page
 import org.isabet.app.ui.PastPage
 import org.isabet.app.ui.QuestionPage
+import org.isabet.app.ui.Tab
+import org.isabet.app.ui.TabBar
 import org.isabet.app.ui.TodayDosesPage
 import org.isabet.app.ui.TodayPage
 import org.isabet.app.ui.UiTexts
 import org.isabet.app.ui.WeekPage
+import org.isabet.app.ui.WelcomePage
 import org.isabet.core.SharedFiles
 import org.isabet.core.plan.DayMark
 import org.isabet.core.plan.Dose
@@ -49,6 +52,7 @@ import org.isabet.core.plan.Today.Companion.dose
  */
 class HomeActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
+    private lateinit var tabs: TabBar
     private lateinit var texts: UiTexts
     private lateinit var voice: Voice
     private val main = Handler(Looper.getMainLooper())
@@ -88,13 +92,19 @@ class HomeActivity : ComponentActivity() {
         texts = UiTexts(this, language, SharedFiles.alerts())
         voice = Voice(this)
         root = FrameLayout(this)
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, i ->
+        tabs = TabBar(this) { if (it == Tab.TODAY) showToday() else showCare() }
+        val all = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(root, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(tabs, LinearLayout.LayoutParams(-1, -2))
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(all) { _, i ->
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             insets = intArrayOf(b.top, b.bottom, b.left, b.right)
-            for (n in 0 until root.childCount) pad(root.getChildAt(n))
+            pad()
             i
         }
-        setContentView(root)
+        setContentView(all)
         onBackPressedDispatcher.addCallback(this, onBack)
         showToday()
     }
@@ -130,29 +140,32 @@ class HomeActivity : ComponentActivity() {
         main.postDelayed(minute, 60_000 - Plans.now().toInstant().toEpochMilli() % 60_000 + 20)
     }
 
-    private fun pad(v: View) {
-        val (t, b, l, r) = insets
-        when (v) {
-            is Page -> v.setInsets(t, b, l, r)
-            is OpeningView -> v.setInsets(t, b, l, r)
-        }
+    /** Keeps the page and the tabs clear of the system bars and the keyboard. */
+    private fun pad() {
+        val (t, below, l, r) = insets
+        tabs.setInsets(below, l, r)
+        val b = if (tabs.visibility == View.VISIBLE) 0 else below
+        (root.getChildAt(0) as? Page)?.setInsets(t, b, l, r)
     }
 
-    private fun show(v: View, onBack: (() -> Unit)?) {
+    /** [tab]: the page is the first one of this tab; the others take the whole screen. */
+    private fun show(v: View, tab: Tab? = null, onBack: (() -> Unit)?) {
         voice.stop()
         today = v as? TodayPage
-        opening = v is OpeningView
+        opening = v is WelcomePage
         again = null
         back = onBack
         this.onBack.isEnabled = onBack != null
+        tabs.visibility = if (tab == null) View.GONE else View.VISIBLE
+        tab?.let(tabs::select)
         root.removeAllViews()
-        pad(v)
         root.addView(v)
+        pad()
     }
 
     /** [show] for a page of doses: [refresh] makes it anew once they are others. */
-    private fun showDoses(v: View, onBack: () -> Unit, again: () -> Unit) {
-        show(v, onBack)
+    private fun showDoses(v: View, onBack: () -> Unit, tab: Tab? = null, again: () -> Unit) {
+        show(v, tab, onBack)
         this.again = again
         madeFrom = doses()
     }
@@ -167,8 +180,8 @@ class HomeActivity : ComponentActivity() {
     private fun showToday() {
         val now = Plans.now()
         when (val t = Today.of(plans.book, now)) {
-            Today.NoPlan -> show(OpeningView(this, texts, onPlan = { ask(PlanQuestions(), null) { showToday() } }) { start(null) }, null)
-            else -> show(TodayPage(this, onStart = { startDue() }, onEarly = { askEarly() }, onCare = { showCare() }).also { it.show(t, now.toLocalDate()) }, null)
+            Today.NoPlan -> show(WelcomePage(this, texts, onStart = { start(null) }, onPlan = { ask(PlanQuestions(), null) { showToday() } }), Tab.TODAY, null)
+            else -> show(TodayPage(this, onStart = { startDue() }, onEarly = { askEarly() }).also { it.show(t, now.toLocalDate()) }, Tab.TODAY, null)
         }
     }
 
@@ -212,7 +225,7 @@ class HomeActivity : ComponentActivity() {
             }
         }
         page.show(past, asking)
-        showDoses(page, onBack = { showToday() }) { showCare() }
+        showDoses(page, onBack = { showToday() }, Tab.CARE) { showCare() }
         askPast()
     }
 

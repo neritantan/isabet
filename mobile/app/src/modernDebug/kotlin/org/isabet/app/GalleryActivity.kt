@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -22,10 +23,13 @@ import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.Page
 import org.isabet.app.ui.PastPage
 import org.isabet.app.ui.QuestionPage
+import org.isabet.app.ui.Tab
+import org.isabet.app.ui.TabBar
 import org.isabet.app.ui.TodayDosesPage
 import org.isabet.app.ui.TodayPage
 import org.isabet.app.ui.UiTexts
 import org.isabet.app.ui.WeekPage
+import org.isabet.app.ui.WelcomePage
 import org.isabet.core.Box
 import org.isabet.core.SharedFiles
 import org.isabet.core.plan.DayMark
@@ -84,15 +88,27 @@ class GalleryActivity : ComponentActivity() {
         root.removeAllViews()
         val v = build(name)
         v.setOnClickListener(null)
-        root.addView(v)
+        val tab = when {
+            v is TodayPage || v is WelcomePage -> Tab.TODAY
+            v is CarePage -> Tab.CARE
+            else -> null
+        }
+        val tabs = tab?.let { t -> TabBar(this) { next() }.apply { select(t) } }
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(v, LinearLayout.LayoutParams(-1, 0, 1f))
+            if (tabs != null) addView(tabs, LinearLayout.LayoutParams(-1, -2))
+        })
         // a tap anywhere outside the buttons: the next screen
         root.setOnClickListener { index = (index + 1) % NAMES.size; show() }
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            tabs?.setInsets(b.bottom, b.left, b.right)
+            val below = if (tabs == null) b.bottom else 0
             when (v) {
                 is GuidanceScreen -> v.setInsets(b.top, b.bottom, b.left, b.right)
-                is OpeningView -> v.setInsets(b.top, b.bottom, b.left, b.right)
-                is Page -> v.setInsets(b.top, b.bottom, b.left, b.right)
+                is OpeningView -> v.setInsets(b.top, below, b.left, b.right)
+                is Page -> v.setInsets(b.top, below, b.left, b.right)
             }
             insets
         }
@@ -145,13 +161,13 @@ class GalleryActivity : ComponentActivity() {
         val times = listOf("09:00", "15:00", "21:00").map(LocalTime::parse)
         fun plan(eye: PlanEye, medicine: String? = null) = PlanBook().add(MedicineAnswers(medicine, eye, times = times), at("08:00").toLocalDateTime(), "a")
         fun PlanBook.done(time: String, eye: Eye = Eye.RIGHT) = at(time).let { markDone(Dose("a", eye, it.toLocalDateTime()), it.toInstant()).dropAt(it.toInstant()) }
-        fun today(b: PlanBook, time: String) = TodayPage(this, { next() }, { next() }, { next() }).apply { show(Today.of(b, at(time)), at(time).toLocalDate()) }
+        fun today(b: PlanBook, time: String) = TodayPage(this, { next() }, { next() }).apply { show(Today.of(b, at(time)), at(time).toLocalDate()) }
         return when (name) {
             "T1" -> today(plan(PlanEye.RIGHT), "09:00")
             "T2" -> today(plan(PlanEye.LEFT, "Blue bottle"), "15:25")
             "T3" -> today(plan(PlanEye.RIGHT, "Blue bottle").done("09:00").done("15:00"), "18:45")
             "T4" -> today(plan(PlanEye.RIGHT).done("09:00").done("15:00").done("21:00"), "21:05")
-            "P0" -> OpeningView(this, texts, onPlan = { next() }) { next() }
+            "P0" -> WelcomePage(this, texts, { next() }, { next() })
             in PLAN -> QuestionPage(this, questions(name), voice.text(questions(name).spoken), { next() }, { next() })
             "PA" -> AskPage(this, voice.text(Spoken.PLAN_ANOTHER), getString(R.string.plan_another_no), getString(R.string.plan_another_yes), { next() }, { next() })
             "A1", "A2", "A3" -> AfterDropPage(this, texts).apply {

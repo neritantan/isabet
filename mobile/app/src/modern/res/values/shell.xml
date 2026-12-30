@@ -3,6 +3,7 @@
      Sentences with a time or a number are made in :core (PlanText), sentences that are also
      spoken come from shared/audio/en/clips.json. -->
 <resources>
+    <string name="tab_today">Today</string>
     <string name="today_now">It\'s time</string>
     <string name="today_start">Start</string>
     <string name="today_next">Next drop: {dose}</string>

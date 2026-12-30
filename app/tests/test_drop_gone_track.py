@@ -2,6 +2,7 @@
 fed through tip gaps by following the bottle."""
 
 import importlib.util
+import math
 from pathlib import Path
 
 import numpy as np
@@ -64,19 +65,27 @@ def calls(
     no_tips=(),
     size_after=1.0,
     tip_shift=None,
+    rise_at=None,
 ):
     """70 frames at 60 fps; a tip for every second one, 100 ms after its frame.
 
-    no_tips: ms when no tip reaches the finder (from, to). size_after: the bottle at
-    that size after LET_GO. tip_shift: (ms, mm sideways) for the tips from then on.
+    no_tips: ms when no tip reaches the finder (from, to); for those frames a
+    ("no tip", ns) comes instead. size_after: the bottle at that size after LET_GO.
+    tip_shift: (ms, mm sideways) for the tips from then on. rise_at: from then on the
+    bottle rises 4 px a frame and the strips stay where they were.
     """
-    out, waiting = [], []
+    out, waiting, fixed = [], [], None
     for i in range(70):
         t = i * 1000 / 60
         by = (round(t * 0.02), round(t * 0.01)) if moves else (0, 0)
         tip = (360.0 + by[0], 400.0 + by[1])
+        if rise_at is not None and t > rise_at:
+            tip = (tip[0], tip[1] - 4 * (i - math.floor(rise_at * 60 / 1000)))
         size = size_after if t > LET_GO else 1.0
         x0, y0 = int(tip[0]) - 140, int(tip[1]) - 90
+        if rise_at is not None and t > rise_at:
+            fixed = fixed or (x0, y0)
+            x0, y0 = fixed
         scene = {"shift": [-2 * by[0], by[1]], "lean": 0}
         grey = draw(
             280, 430, x0, y0, scene | {"shapes": shapes(t, tip, falls, back, size)}
@@ -85,25 +94,36 @@ def calls(
         ns = round((T0 + t) * 1e6)
         out.append(GreyStrip(ns, x0, y0, grey))
         hidden = any(a <= t <= b for a, b in no_tips)
-        if i % 2 == 0 and not hidden:
+        if i % 2 == 0:
             x = tip[0] + (tip_shift[1] / MM if tip_shift and t >= tip_shift[0] else 0.0)
-            waiting.append((t + 100, ns, (x, tip[1])))
+            waiting.append((t + 100, ns, None if hidden else (x, tip[1])))
         while waiting and waiting[0][0] <= t:
-            _, ns, (x, y) = waiting.pop(0)
-            out.append(
-                (ns, (x, y), Box(x - 50, y - 170, x + 50, y + 10, 1.0, "bottle"))
-            )
+            _, ns, at = waiting.pop(0)
+            if at is None:
+                out.append(("no tip", ns))
+            else:
+                x, y = at
+                out.append(
+                    (ns, (x, y), Box(x - 50, y - 170, x + 50, y + 10, 1.0, "bottle"))
+                )
     return out
 
 
-def play(finder, recording):
-    out = []
+def play(finder, recording, timer=False):
+    """The drops; with timer, on_no_tip for the frames without a tip, and the drops
+    with the time of the newest frame when each came, ms after T0."""
+    out, now = [], 0.0
     for c in recording:
         if isinstance(c, GreyStrip):
-            finder.on_strip(c)
+            now = c.t_ns / 1e6 - T0
+            new = finder.on_strip(c) or []  # version 2 returns None
+        elif c[0] == "no tip":
+            new = finder.on_no_tip(c[1]) if timer else []
         else:
-            out += finder.on_tip(*c)
-    return out + finder.flush()
+            new = finder.on_tip(*c)
+        out += [(d, now) for d in new] if timer else new
+    end = finder.flush()
+    return out + ([(d, None) for d in end] if timer else end)
 
 
 GAP = ((LET_GO - 150, LET_GO + 150),)
@@ -175,17 +195,45 @@ def test_the_nozzle_must_be_the_same_size_after(draw):
     assert f.dropped == []
 
 
-def test_a_bottle_that_leaves_the_strip_is_not_followed(draw):
-    """Strips stay round the last tip while the bottle moves away in a long gap."""
-    rec = calls(draw, moves=True, no_tips=((LET_GO - 150, 1200),))
-    strips = [c for c in rec if isinstance(c, GreyStrip)]
-    x0, y0 = strips[25].x0, strips[25].y0
-    rec = [
-        GreyStrip(c.t_ns, x0, y0, c.grey)
-        if isinstance(c, GreyStrip) and c.t_ns > strips[25].t_ns
-        else c
-        for c in rec
-    ]
+NO_TIP_AGAIN = ((LET_GO - 150, 2000),)
+
+
+def test_the_timer_reports_without_a_next_tip(draw):
+    """No tip comes back after the gap: the drop comes when its frames are there."""
+    rec = calls(draw, no_tips=NO_TIP_AGAIN)
+    late = play(drop_gone_track.TrackedGoneFinder(), rec)
+    timed = play(drop_gone_track.TrackedGoneFinder(), rec, timer=True)
+    assert [d for d, _ in timed] == late  # the same drop, only sooner
+    ((drop, when),) = timed
+    assert drop.release_ns / 1e6 - T0 == pytest.approx(LET_GO, abs=25)
+    assert when is not None and when - LET_GO < 204 + 100 + 34
+    # The camera clock alone: no on_no_tip at all.
+    frames_only = [c for c in rec if not (isinstance(c, tuple) and c[0] == "no tip")]
+    ((_, when),) = play(drop_gone_track.TrackedGoneFinder(), frames_only, timer=True)
+    assert when is not None and when - LET_GO < 204 + 150 + 34
+
+
+def test_the_timer_without_following_is_version_2s(draw):
+    """With every tip there is nothing to follow; on_no_tip changes nothing."""
+    rec = calls(draw, no_tips=((LET_GO + 210, 2000),))
+    assert [d for d, _ in play(drop_gone_track.TrackedGoneFinder(), rec, True)] == (
+        play(drop_gone.GoneFinder(), rec)
+    )
+
+
+def test_a_drop_followed_through_its_frames_stays_when_the_bottle_leaves(draw):
+    """The bottle rises out of the strip after the drop was decided; no tip comes back."""
+    rec = calls(draw, no_tips=NO_TIP_AGAIN, rise_at=LET_GO + 250)
+    for timer in (False, True):
+        f = drop_gone_track.TrackedGoneFinder()
+        found = [d for d, _ in play(f, rec, True)] if timer else play(f, rec)
+        (drop,) = released(found)
+        assert drop == pytest.approx(LET_GO, abs=25)
+
+
+def test_a_bottle_that_leaves_the_strip_before_the_drop_is_decided(draw):
+    """It rises out 60 ms after the release: the frames the drop needs are not there."""
+    rec = calls(draw, no_tips=NO_TIP_AGAIN, rise_at=LET_GO + 60)
     f = drop_gone_track.TrackedGoneFinder()
     assert play(f, rec) == []
 

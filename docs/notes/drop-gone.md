@@ -56,16 +56,27 @@ the bottle came towards the camera, and the nozzle grew by 5-10 %.
   the last tip is followed from frame to frame. The hanging drop is never in it. Every
   match must be clearly good and unique, and it must not jump. Otherwise there is no tip
   until the next real one. The gap is never filled with a guessed or joined position.
-- **Agreement:** drops decided with followed tips wait for the next real tip. It must be
-  where the bottle was followed: at most 2 mm sideways and 8 mm along the bottle (a tip
-  on or off a hanging drop). If not, nothing in the gap counts.
-- **Jump:** two real tips that version 2 joins must not move against the bottle more than that.
+- **Nothing after a drop takes it back.** A drop is reported as soon as version 2 has
+  the frames it needs, real or followed. Only those frames can stop it: the following
+  was lost in them, the next real tip disagrees with the followed place (2 mm sideways,
+  8 mm along the bottle), or two real tips jumped against the bottle.
 - **Same spot:** after the release, the nozzle patch from before must be found clearly,
-  where the tip says, at the same size within 4 %.
+  where the tip says, the same size within 4 % and at most 8 mm away (`still_mm`).
+- **Timer:** `on_no_tip`, for a frame without a tip, as in the Android version 2. A
+  caller without it gets the same drops, later.
+- Matches and sizes are worked out with whole numbers, so that the Android port can give
+  the same decisions to the last bit.
 
 Its settings are in `TrackParams`. They come from the exam2 proof and the tip delays
-measured on the phone, and were fixed before the other recordings were run.
-Every drop of version 2 that it does not pass on is listed in `dropped`, with the reason.
+measured on the phone; `still_mm` was chosen after the two false alarms of recording B
+(the bottle moved 16 and 20 mm, real drops at most 4 mm). Every drop of version 2 that it
+does not pass on is listed in `dropped`, with the reason.
+
+**Known gap, not changed:** a drop that version 3 drops still counts inside version 2,
+which then stays quiet for `quiet_ms` (500 ms). In recording B this is why 120.9 s is
+not reported: the dropped decision at 120.3 s silenced it; the size check never saw it.
+A real drop in such a half second would not be reported either. The recordings have no
+example of it.
 
 ## Numbers so far
 

@@ -43,13 +43,15 @@ class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTex
         setBackgroundColor(Theme.backdrop(m.backdrop))
         if (m.messageId == null && m.screen == Screen.AIM && m.look == org.isabet.core.ui.AimLook.ALIGNED) {
             message.showAligned(texts.aligned, texts.alignedSub)
+        } else if (m.dropSeen) {
+            message.showAligned(texts.dropSeen)
         } else {
-            message.showText(m.messageId?.let(texts::alert))
+            message.showText(m.messageId?.let { texts.alert(it, m.move) })
         }
         val clock = m.screen == Screen.COUNTDOWN || m.screen == Screen.TIME_UP
         // the camera keeps running under the countdown (the models need it), only hidden
         countdown.visibility = if (clock) VISIBLE else GONE
-        if (clock) countdown.show(m.secondsLeft, m.arcsLeft, m.screen == Screen.TIME_UP, texts.seconds(m.secondsLeft), Theme.backdrop(m.backdrop))
+        if (clock) countdown.show(m.secondsLeft, m.arcsLeft, m.screen == Screen.TIME_UP, texts.seconds(m.secondsLeft), Theme.backdrop(m.backdrop), m.dropSeen)
         else camera.show(m, g)
         val aiming = m.screen == Screen.AIM
         button.visibility = if (aiming) VISIBLE else GONE
@@ -64,13 +66,15 @@ class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTex
                 else -> null
             })
         }
-        // spec 7: one pulse on entering "aligned", a longer one when time is up
-        if (prev != null && prev.look != org.isabet.core.ui.AimLook.ALIGNED && m.look == org.isabet.core.ui.AimLook.ALIGNED) {
-            performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-        }
+        // spec 7: a longer pulse when time is up; the short ones come with their sounds (pulse)
         if (prev != null && prev.screen != Screen.TIME_UP && m.screen == Screen.TIME_UP) {
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
         }
+    }
+
+    /** A short vibration, with the sound for "aligned" and for a drop the camera found. */
+    fun pulse() {
+        performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
     }
 
     private data class Blocks(val top: Int, val msgH: Int, val camH: Int, val bottomH: Int)

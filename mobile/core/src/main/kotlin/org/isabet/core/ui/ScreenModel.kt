@@ -30,6 +30,10 @@ data class ScreenModel(
     val dial: Pair<Double, Double>? = null,
     /** The camera arrow towards the eye (Dial.direction8 steps), or null. */
     val arrow: Int? = null,
+    /** Not aligned: where the bottle has to go, for the text of TIP_NOT_OVER_EYE. */
+    val move: TipMove? = null,
+    /** The camera found the drop: the check and "Drop detected" until the eye has to close. */
+    val dropSeen: Boolean = false,
 )
 
 /** One session frame's facts for [ScreenBuilder]. */
@@ -54,6 +58,8 @@ data class FrameFacts(
     /** The eye nearest the last tip (the machine's aim side), or null. */
     val aimSide: Char?,
     val toleranceMm: Double,
+    /** The drop of this DROP state was found by the camera, not only by the button. */
+    val cameraDrop: Boolean = false,
 ) {
     /** [dxMm]: image coordinates (tip - eye, unmirrored); [gapMm]: eye.y - tip.y. */
     data class Aim(val side: Char, val dxMm: Double, val gapMm: Double, val cause: String?)
@@ -66,6 +72,7 @@ class ScreenBuilder(holdMs: Long = AimDisplay.HOLD_MS) {
     private var lastAim: FrameFacts.Aim? = null
     private var lastAimAt = Long.MIN_VALUE
     private var dial: Pair<Double, Double>? = null
+    private val move = MoveDisplay(holdMs)
 
     fun update(f: FrameFacts): ScreenModel {
         val shown = picker.update(f.state, f.started, f.conditions, f.voice)
@@ -91,8 +98,8 @@ class ScreenBuilder(holdMs: Long = AimDisplay.HOLD_MS) {
             }
             GuidanceState.AIMING -> aimModel(look, a, f, shown)
             GuidanceState.DROP -> ScreenModel(
-                Screen.COUNTDOWN, shown, Backdrop.LAVENDER, icon = WarningIcon.CLOSE_EYE,
-                secondsLeft = Progress.secondsLeft(0, f.closeEyeMs), arcsLeft = 10,
+                Screen.COUNTDOWN, shown, if (f.cameraDrop) Backdrop.MINT else Backdrop.LAVENDER, icon = WarningIcon.CLOSE_EYE,
+                secondsLeft = Progress.secondsLeft(0, f.closeEyeMs), arcsLeft = 10, dropSeen = f.cameraDrop,
             )
             GuidanceState.EYE_CLOSED -> {
                 val el = f.eyeClosedMs ?: 0
@@ -109,6 +116,7 @@ class ScreenBuilder(holdMs: Long = AimDisplay.HOLD_MS) {
 
     private fun aimModel(look: AimLook, a: FrameFacts.Aim?, f: FrameFacts, shown: String?): ScreenModel {
         val side = a?.side ?: f.aimSide
+        if (look != AimLook.NOT_ALIGNED) move.clear()
         return when (look) {
             AimLook.ALIGNED -> {
                 dial = null
@@ -123,8 +131,10 @@ class ScreenBuilder(holdMs: Long = AimDisplay.HOLD_MS) {
                 val next = a?.let { Dial.drop(-it.dxMm, it.gapMm, f.toleranceMm) } ?: dial
                 val d = next?.let { Dial.smooth(dial, it) }
                 dial = d
-                val dir = d?.let { Dial.direction8(it.first, it.second) }
-                ScreenModel(Screen.AIM, "TIP_NOT_OVER_EYE", Backdrop.LAVENDER, look = look, ringEye = side, dial = d, arrow = dir)
+                // the arrow says the same as the text and the voice: a tip below and beside the eye goes up first
+                val to = move.update(f.tMs, a?.let { TipMove.of(it.cause, it.dxMm) })
+                val dir = d?.let { to?.arrow ?: Dial.direction8(it.first, it.second) }
+                ScreenModel(Screen.AIM, "TIP_NOT_OVER_EYE", Backdrop.LAVENDER, look = look, ringEye = side, dial = d, arrow = dir, move = to)
             }
             AimLook.FACE_LOST -> {
                 dial = null

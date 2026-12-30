@@ -32,10 +32,10 @@ class MessageView(ctx: Context) : View(ctx) {
         relayout()
     }
 
-    private var alignedText = "" to ""
+    private var alignedText: Pair<String, String?> = "" to null
 
-    /** "Hizada" over "Damlatabilirsin", in the screen's language. */
-    fun showAligned(title: String, sub: String) {
+    /** "Hizada" over "Damlatabilirsin", in the screen's language; or a large title alone. */
+    fun showAligned(title: String, sub: String? = null) {
         if (aligned && alignedText == title to sub) return
         alignedText = title to sub
         aligned = true
@@ -61,9 +61,9 @@ class MessageView(ctx: Context) : View(ctx) {
             do {
                 main.textSize = Theme.sp(c, 58f) * k
                 sub.textSize = Theme.sp(c, 33f) * k
-                ls = listOf(layout(alignedText.first, main, w, 1.0f), layout(alignedText.second, sub, w, 1.22f))
+                ls = listOfNotNull(layout(alignedText.first, main, w, 1.0f), alignedText.second?.let { layout(it, sub, w, 1.22f) })
                 k -= 0.05f
-            } while (ls.sumOf { it.height } > height && k > 0.5f)
+            } while ((ls.sumOf { it.height } > height || ls[0].lineCount > 1) && k > 0.5f)
             ls
         } else {
             val t = text ?: ""

@@ -91,6 +91,14 @@ class CameraCard(ctx: Context, private val content: View) : ViewGroup(ctx) {
         }
     }
 
+    private companion object {
+        const val EDGE_FADE_MS = 250f
+        const val EDGE_LINE_DP = 5f
+
+        /** From the edge inwards. */
+        val EDGE_ALPHA = intArrayOf(255, 190, 125, 70, 30)
+    }
+
     /** A frame point in this block's px. */
     private fun map(p: PointF): PointF {
         val s = width / geo.frameW.toFloat()
@@ -109,14 +117,48 @@ class CameraCard(ctx: Context, private val content: View) : ViewGroup(ctx) {
         private val badge = Theme.fill(Theme.NAVY)
         private val path = android.graphics.Path()
 
+        private val edge = Theme.stroke(EDGE_LINE_DP * d, Theme.EDGE_GREEN)
+        private var edgeColor = 0
+        private var edgeSince = 0L
+
         init {
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+        /**
+         * The camera's edge: green while aligned, orange while the tip is too close.
+         * It fades in once, in [EDGE_FADE_MS], and then stays as it is. A few
+         * half-transparent lines inside each other, no blur.
+         */
+        private fun edge(c: Canvas, look: AimLook) {
+            val color = when (look) {
+                AimLook.ALIGNED -> Theme.EDGE_GREEN
+                AimLook.TOO_CLOSE -> Theme.EDGE_ORANGE
+                else -> 0
+            }
+            val now = android.os.SystemClock.uptimeMillis()
+            if (color != edgeColor) {
+                edgeColor = color
+                edgeSince = now
+            }
+            if (color == 0) return
+            val p = ((now - edgeSince) / EDGE_FADE_MS).coerceIn(0f, 1f)
+            val shown = p * p * (3 - 2 * p)
+            edge.color = color
+            for (i in EDGE_ALPHA.indices) {
+                edge.alpha = (EDGE_ALPHA[i] * shown).toInt()
+                val at = (i + 0.5f) * EDGE_LINE_DP * d
+                val r = (36 * d - at).coerceAtLeast(0f)
+                c.drawRoundRect(at, at, width - at, height - at, r, r, edge)
+            }
+            if (p < 1f) postInvalidateOnAnimation()
         }
 
         override fun onDraw(c: Canvas) {
             val m = model ?: return
             val w = width.toFloat()
             val h = height.toFloat()
+            edge(c, if (m.screen == org.isabet.core.ui.Screen.AIM) m.look else AimLook.NEUTRAL)
             when (m.screen) {
                 org.isabet.core.ui.Screen.PREPARE -> oval(c, w, h, 0.567f, 0.374f, m.ovalDashed)
                 else -> if (m.ovalDashed) oval(c, w, h, 0.499f, 0.328f, true)

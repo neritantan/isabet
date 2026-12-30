@@ -22,6 +22,10 @@ object Theme {
     val DIAL_FILL = Color.parseColor("#E4E8FB")
     val DROP_BLUE = Color.parseColor("#A9C8F3")
 
+    /** The camera's edge while aligned, and while the tip is too close: strong enough to see beside a face. */
+    val EDGE_GREEN = Color.parseColor("#2DBE7E")
+    val EDGE_ORANGE = Color.parseColor("#F5892B")
+
     /** The camera block's background while the first frame comes (the design's camera grey). */
     val CAMERA_BG = Color.parseColor("#D5DEE8")
 

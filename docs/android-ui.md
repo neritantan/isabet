@@ -43,6 +43,15 @@ These decisions come before the spec below.
   - The screen takes the session's language, so the screen and the voice always use the same one. It is `language` in `shared/rules/demo.json`: `en` for the demo, `tr` for Turkish again. The PC demo (`make demo`) reads the same file. The classic app keeps the language of `rules.json`, Turkish (`demoLanguage` in `GuidanceActivity`).
   - The English sounds are in `shared/audio/en/`, their voice and its licence in `SOURCE.md` there.
   - The English result says "You squeezed 1 drop over your right eye", "Not sure" and "The app cannot tell this yet.": never that the drop went in.
+- **Where to move the bottle.**
+  - TIP_NOT_OVER_EYE says it in words: "Move the bottle a little to the left.", "... to the right.", or "Raise the bottle." when the tip is below the eye. The text, the voice and the arrow agree (`TipMove` in `core/ui/AimVoice.kt`).
+  - Left and right are the user's own. The camera's picture is not mirrored, so `dxMm > 0` means the bottle is on the user's left and has to go right.
+  - The alert's id, its wait of 4 s and its place in `alerts.json` are unchanged. Only its clip changes, and the alert manager uses that clip's length.
+  - The texts are in `shared/audio/<lang>/clips.json`, the sounds next to it. Turkish has none, so it keeps the one sentence of `alerts.json`.
+- **Sounds that are not alerts** (`CuePlayer`). They play on a stream of their own and never cut or delay an alert; an alert that starts ends them.
+  - "Hizada" on the screen comes with a ding (660 and 880 Hz, soft), "Hold still. Squeeze one drop." and a short vibration. The next one comes at the earliest 6 s later. It stops when the tip has been out of line for 350 ms, and at once when the tip is too close, the face is lost or a drop fell (`AlignedCue`).
+  - A drop the camera found: the ding, a short vibration, a large check and "Drop detected", until "Close your eye gently" starts 1 s later. The words are not spoken: with the ding they take longer than that second. A press of the button alone shows no check.
+- **The camera's edge** is green while aligned and orange while the tip is too close. It fades in once, in 250 ms, and then stays as it is.
 - **The technical overlay** (boxes, eye lines, numbers) lives in the classic app, not here.
 
 ---
@@ -229,14 +238,14 @@ Message "Yüzün görünmüyor. Kameraya doğru bak.", dashed oval on the camera
 
 Show one warning at a time. Use the app's existing logic to choose which one, and show the text at the moment its voice clip starts.
 
-**Texts added in this design that have no voice clip yet:** "Hizada", "Damlatabilirsin", "Ölçü alıyorum", "Sesimi dinle", "Tamamlandı", the opening sentence, and the result texts. "Hizada" matters most: the user needs to hear it.
+**Texts added in this design that have no voice clip yet:** "Ölçü alıyorum", "Sesimi dinle", "Tamamlandı", the opening sentence, and the result texts. "Hizada" has a ding, and in English "Hold still. Squeeze one drop.".
 
 ### 7. Accessibility
 
 - Give DAMLA the content description "Damla düğmesi. Damlatınca bas."
 - Mark dial, ring and icons as decorative: the message already says the same thing.
 - If TalkBack is on, do not announce the warning text while the recorded clip is playing.
-- Haptics help when the user cannot look: one short pulse on entering "aligned", one on the DAMLA press, a longer one when time is up.
+- Haptics help when the user cannot look: one short pulse with the "aligned" sound and with a drop the camera found, one on the DAMLA press, a longer one when time is up.
 
 ### 8. Icons
 

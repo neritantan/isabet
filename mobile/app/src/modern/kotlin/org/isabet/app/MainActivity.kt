@@ -14,15 +14,19 @@ import org.isabet.app.ui.GuidanceScreen
 import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.ResultView
 import org.isabet.app.ui.UiTexts
+import org.isabet.core.AimInfo
 import org.isabet.core.Box
 import org.isabet.core.GuidanceState
 import org.isabet.core.SessionResult
 import org.isabet.core.UploadStatus
+import org.isabet.core.ui.AimLook
+import org.isabet.core.ui.AlignedCue
 import org.isabet.core.ui.FrameFacts
 import org.isabet.core.ui.ResultText
 import org.isabet.core.ui.Screen
 import org.isabet.core.ui.ScreenBuilder
 import org.isabet.core.ui.ScreenModel
+import org.isabet.core.ui.TipMove
 import kotlin.math.hypot
 
 /**
@@ -40,8 +44,22 @@ class MainActivity : GuidanceActivity() {
     private lateinit var opening: OpeningView
     private lateinit var texts: UiTexts
 
-    /** Replaced at each start; read by the session thread. */
-    @Volatile private var builder = ScreenBuilder()
+    /** What belongs to one session; the session thread's, replaced at each start. */
+    private class PerSession {
+        val builder = ScreenBuilder()
+        val aligned = AlignedCue()
+
+        /** The camera found a drop: the next frame has the DROP. */
+        var dropComing = false
+
+        /** The drop of the DROP state now is the camera's. */
+        var cameraDrop = false
+    }
+
+    @Volatile private var session = PerSession()
+    private lateinit var cues: CuePlayer
+    private val language get() = rules.getValue("language").jsonPrimitive.content
+    private val clips by lazy { CuePlayer.clips(this, language) }
     private var lastPostedNs = 0L
     private var lastPosted: ScreenModel? = null
 
@@ -55,9 +73,13 @@ class MainActivity : GuidanceActivity() {
     override val previewSurface: Preview.SurfaceProvider get() = preview.surfaceProvider
     override val autoStartSession: Boolean get() = false
     override val demoLanguage: Boolean get() = true
+    override val moreClips: Map<String, String> get() = CuePlayer.moves(clips)
+
+    override fun clipFor(id: String, aim: AimInfo?): String = TipMove.clipFor(id, aim?.cause, aim?.dxMm ?: 0.0, clips.keys)
 
     override fun createUi(): View {
-        texts = UiTexts(this, rules.getValue("language").jsonPrimitive.content, alerts)
+        texts = UiTexts(this, language, alerts)
+        cues = CuePlayer(this, language)
         preview = PreviewView(this).apply {
             // a TextureView: the only preview that the rounded, moved crop can clip
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -83,7 +105,8 @@ class MainActivity : GuidanceActivity() {
 
     /** "Başla" and "Yeniden başla": a new session, from preparation. */
     private fun begin() {
-        builder = ScreenBuilder()
+        cues.stop()
+        session = PerSession()
         lastPosted = null
         result = null
         cloud = null
@@ -99,25 +122,54 @@ class MainActivity : GuidanceActivity() {
         lastTipTop = top.toFloat() to tNs
     }
 
+    override fun onCameraDrop(releaseNs: Long, reportedNs: Long) {
+        session.dropComing = true
+    }
+
+    /** The sounds that are not alerts, with their vibration. An alert that starts ends them. */
+    private fun cues(s: PerSession, tMs: Long, out: GuidanceRun.Out, look: AimLook) {
+        if (out.started != null) cues.stop()
+        when (s.aligned.update(tMs, out.state, look)) {
+            AlignedCue.Do.PLAY -> {
+                cues.aligned()
+                screen.post { screen.pulse() }
+                android.util.Log.i(TAG, "cue t=$tMs aligned")
+            }
+            AlignedCue.Do.STOP -> cues.stop()
+            null -> {}
+        }
+    }
+
     override fun onSessionFrame(f: FaceFrame, run: GuidanceRun, out: GuidanceRun.Out) {
+        val s = session
         val mc = run.machine
         val t = out.m.tMs
         val a = run.aim
         val side = a?.side ?: mc.targetSide
         val eye = when (side) { 'l' -> out.m.eyeL; 'r' -> out.m.eyeR; else -> null }
+        val foundNow = s.dropComing && out.state == GuidanceState.DROP
+        s.dropComing = false
+        s.cameraDrop = out.state == GuidanceState.DROP && (s.cameraDrop || foundNow)
         val facts = FrameFacts(
             tMs = t, state = out.state, conditions = out.conditions, started = out.started?.id, voice = voiceAt(t),
             face = out.m.face, calibration = mc.calibrationProgress(), eyeClosedMs = mc.eyeClosedElapsedMs(t),
             closeEyeMs = mc.closeEyeMs, aim = a?.let { FrameFacts.Aim(it.side, it.dxMm, it.gapMm, it.cause) },
             eyeAndScale = out.m.face && eye != null && mc.guidanceMmPerPx(out.m) != null,
             aimSide = mc.targetSide, toleranceMm = mc.tipOverEyeToleranceMm,
+            cameraDrop = s.cameraDrop,
         )
-        val model = builder.update(facts)
+        val model = s.builder.update(facts)
+        cues(s, t, out, model.look)
+        if (foundNow) { // after the "aligned" sound has stopped
+            cues.ding()
+            screen.post { screen.pulse() }
+            android.util.Log.i(TAG, "cue t=$t drop found")
+        }
         val now = SystemClock.elapsedRealtimeNanos()
         val prev = lastPosted
         val changed = prev == null || prev.screen != model.screen || prev.look != model.look ||
             prev.messageId != model.messageId || prev.secondsLeft != model.secondsLeft || prev.drops != model.drops ||
-            prev.icon != model.icon || out.state == GuidanceState.RESULT
+            prev.icon != model.icon || prev.move != model.move || prev.dropSeen != model.dropSeen || out.state == GuidanceState.RESULT
         if (changed) {
             // what the screen says, for checking against the voice and the state in the run log
             android.util.Log.i(TAG, "ui t=%d state=%s screen=%s look=%s msg=%s voice=%s side=%s drops=%d secs=%d".format(
@@ -156,6 +208,12 @@ class MainActivity : GuidanceActivity() {
             result = res
             screen.postDelayed({ showResult() }, wait + 300)
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        cues.stop()
+        cues.release()
     }
 
     private fun showResult() {

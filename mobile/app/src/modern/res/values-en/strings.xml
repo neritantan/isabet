@@ -17,6 +17,7 @@
     </plurals>
     <string name="ui_drop">DROP</string>
     <string name="ui_drop_description">Drop button. Press it when you squeeze a drop.</string>
+    <string name="ui_drop_seen">Drop detected</string>
     <string name="ui_restart">Start again</string>
 
     <string name="result_eye_right">right</string>

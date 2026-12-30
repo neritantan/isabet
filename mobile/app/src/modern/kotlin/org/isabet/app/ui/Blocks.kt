@@ -251,15 +251,18 @@ class DropButton(ctx: Context, private val onDrop: () -> Unit) : View(ctx) {
 /**
  * The countdown ring (366 dp, in the camera's place): ten arcs of 24° with 12°
  * gaps, r 158, stroke 28. Solid navy: still to go; white in a navy outline:
- * gone. Time up: all mintRing with a large check. Redrawn when a second turns.
+ * gone. Time up: all mintRing with a large check. The camera found the drop: a
+ * larger check alone, without the ring. Redrawn when a second turns.
  */
 class CountdownView(ctx: Context) : View(ctx) {
     private var secondsLeft = -1
     private var arcsLeft = -1
     private var done = false
+    private var seen = false
     private var word = ""
     private val navy = Theme.stroke(28f, Theme.NAVY)
     private val inner = Theme.stroke(18f, Theme.WHITE)
+    private val disc = Theme.fill(Theme.MINT_RING)
     private val digit = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { color = Theme.NAVY; textAlign = android.graphics.Paint.Align.CENTER }
     private val small = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { color = Theme.NAVY; textAlign = android.graphics.Paint.Align.CENTER }
     private val r = RectF()
@@ -268,9 +271,10 @@ class CountdownView(ctx: Context) : View(ctx) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun show(secondsLeft: Int, arcsLeft: Int, done: Boolean, word: String, background: Int) {
+    fun show(secondsLeft: Int, arcsLeft: Int, done: Boolean, word: String, background: Int, seen: Boolean = false) {
         setBackgroundColor(background) // no camera picture under the countdown (the camera runs on)
-        if (secondsLeft == this.secondsLeft && arcsLeft == this.arcsLeft && done == this.done && word == this.word) return
+        if (secondsLeft == this.secondsLeft && arcsLeft == this.arcsLeft && done == this.done && word == this.word && seen == this.seen) return
+        this.seen = seen
         this.secondsLeft = secondsLeft
         this.arcsLeft = arcsLeft
         this.done = done
@@ -285,6 +289,12 @@ class CountdownView(ctx: Context) : View(ctx) {
         c.save()
         c.translate((width - size) / 2, (height - size) / 2)
         c.scale(k, k)
+        if (seen) {
+            c.drawCircle(183f, 183f, 158f, disc)
+            Drawings.BIG_CHECK.draw(c, 183f - 125f, 183f - 125f, 250f, 250f)
+            c.restore()
+            return
+        }
         r.set(183f - 158f, 183f - 158f, 183f + 158f, 183f + 158f)
         inner.color = if (done) Theme.MINT_RING else Theme.WHITE
         for (i in 0 until 10) {

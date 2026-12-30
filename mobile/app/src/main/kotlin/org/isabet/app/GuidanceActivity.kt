@@ -29,6 +29,7 @@ import org.isabet.app.camera.TipListener
 import org.isabet.app.camera.TipPipeline
 import org.isabet.app.camera.TipRun
 import org.isabet.app.camera.MsModel
+import org.isabet.core.AimInfo
 import org.isabet.core.Box
 import org.isabet.core.Point
 import org.isabet.core.drop.DropFinder
@@ -96,6 +97,15 @@ abstract class GuidanceActivity : ComponentActivity() {
 
     /** Take the language of demo.json (modern), or keep rules.json's (classic). Read while the class is built: a constant. */
     protected open val demoLanguage: Boolean get() = false
+
+    /** Further clips of shared/audio/<language>: name -> file. None: every alert plays its own sound (classic). */
+    protected open val moreClips: Map<String, String> get() = emptyMap()
+
+    /** Session thread: the clip that alert [id] plays, its own or one of [moreClips]. */
+    protected open fun clipFor(id: String, aim: AimInfo?): String = id
+
+    /** Session thread: the CAMERA found a drop and it counted; the next frame carries the DROP. */
+    protected open fun onCameraDrop(releaseNs: Long, reportedNs: Long) {}
 
     /** Camera thread: a camera frame arrived (for redrawing what goes stale). */
     protected open fun onCameraFrameUi(tNs: Long) {}
@@ -258,7 +268,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         stats = TipStats(this, tipFilterSettings.maxGapMs)
         val sounds = alerts.associate { it.getValue("id").jsonPrimitive.content to it.getValue("audio").jsonPrimitive.content }
-        player = AlertPlayer(this, sounds, rules.getValue("language").jsonPrimitive.content)
+        player = AlertPlayer(this, sounds + moreClips, rules.getValue("language").jsonPrimitive.content)
         setContentView(createUi())
         getSystemService(android.hardware.SensorManager::class.java)?.let { sm ->
             sm.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)?.let {
@@ -466,7 +476,7 @@ abstract class GuidanceActivity : ComponentActivity() {
     /** A new session: a fresh state machine and alert timing (the screen shows its own first step). */
     protected fun startSession() {
         val next = GuidanceRun(
-            rules, alerts, player.durationsMs, tipFilterSettings.eyeMaxDistanceMm,
+            rules, alerts, player.durationsMs, tipFilterSettings.eyeMaxDistanceMm, ::clipFor,
         )
         sessionExecutor.execute { // on the session thread, between frames
             player.stop()
@@ -540,9 +550,10 @@ abstract class GuidanceActivity : ComponentActivity() {
                 rollDeg(), offPx, offPx * a.mmPerPx, a.cause ?: "-", out.started?.id ?: "-"))
         }
         out.started?.let {
-            player.play(it)
-            speaking = it.id to it.tMs + (player.durationsMs[it.id] ?: 0)
-            Log.i(TAG, "alert t=%.1f %s%s".format(it.tMs / 1000.0, it.id, it.interrupted?.let { x -> " (cut $x)" } ?: ""))
+            val clip = out.clip ?: it.id
+            player.play(it, clip)
+            speaking = it.id to it.tMs + (player.durationsMs[clip] ?: 0)
+            Log.i(TAG, "alert t=%.1f %s%s%s".format(it.tMs / 1000.0, it.id, if (clip == it.id) "" else " clip=$clip", it.interrupted?.let { x -> " (cut $x)" } ?: ""))
         }
         if (out.state != lastState) {
             Log.i(TAG, "state t=%.1f %s".format(out.m.tMs / 1000.0, out.state))
@@ -656,7 +667,10 @@ abstract class GuidanceActivity : ComponentActivity() {
         val r = run ?: return@post
         val counts = dropGate.automatic(releaseNs / 1_000_000, nowNs / 1_000_000) != null
         Log.i(DROP_TAG, "automatic drop: release_ms=%.1f reported_ms=%.1f %s".format(releaseNs / 1e6, nowNs / 1e6, if (counts) "DROP sent" else "not counted: known already or not in AIMING"))
-        if (counts) r.drop()
+        if (counts) {
+            r.drop()
+            onCameraDrop(releaseNs, nowNs)
+        }
     }
 
     /**

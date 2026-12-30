@@ -18,6 +18,9 @@ import org.isabet.core.Wav
  * mute sonification); the media volume sets the level. All sounds are loaded in
  * the constructor; SoundPool loads asynchronously, so a start that comes before
  * its sound is ready is played as soon as it is, never dropped.
+ *
+ * [alerts]: alert id -> file, and the names of further clips that an alert can play
+ * instead of its own (GuidanceActivity.clipFor).
  */
 class AlertPlayer(context: Context, alerts: Map<String, String>, language: String) {
     private val pool = SoundPool.Builder()
@@ -36,7 +39,7 @@ class AlertPlayer(context: Context, alerts: Map<String, String>, language: Strin
     private var pending: String? = null
     private val t0 = SystemClock.elapsedRealtime()
 
-    /** Sound length per alert id, for the alert manager's timing. */
+    /** Sound length per alert id or clip name, for the alert manager's timing. */
     val durationsMs: Map<String, Long>
 
     init {
@@ -72,12 +75,13 @@ class AlertPlayer(context: Context, alerts: Map<String, String>, language: Strin
     /** True once every sound is loaded. */
     val ready: Boolean get() = synchronized(lock) { loaded.size == sounds.size }
 
-    fun play(started: Started) = synchronized(lock) {
+    /** [clip]: what the alert plays, by default its own sound. */
+    fun play(started: Started, clip: String = started.id) = synchronized(lock) {
         if (stream != 0) pool.stop(stream) // an interrupting start cuts the sound before it
         stream = 0
         pending = null
-        val sample = sounds[started.id] ?: return@synchronized
-        if (sample in loaded) startLocked(started.id, late = false) else pending = started.id
+        val sample = sounds[clip] ?: return@synchronized
+        if (sample in loaded) startLocked(clip, late = false) else pending = clip
     }
 
     private fun startLocked(id: String, late: Boolean) {

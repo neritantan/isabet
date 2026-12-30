@@ -20,6 +20,7 @@
     </plurals>
     <string name="ui_drop">DAMLA</string>
     <string name="ui_drop_description">Damla düğmesi. Damlatınca bas.</string>
+    <string name="ui_drop_seen">Damla algılandı</string>
     <string name="ui_restart">Yeniden başla</string>
 
     <string name="result_eye_right">Sağ</string>

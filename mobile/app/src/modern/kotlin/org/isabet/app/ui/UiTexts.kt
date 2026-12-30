@@ -5,10 +5,12 @@ import android.content.res.Configuration
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.isabet.app.CuePlayer
 import org.isabet.app.R
 import org.isabet.core.ui.ResultText
 import org.isabet.core.ui.Segment
 import org.isabet.core.ui.Template
+import org.isabet.core.ui.TipMove
 import java.util.Locale
 
 /**
@@ -25,8 +27,13 @@ class UiTexts(ctx: Context, val language: String, alerts: List<JsonObject>) {
         it.getValue("id").jsonPrimitive.content to it.getValue("text").jsonObject.getValue(language).jsonPrimitive.content
     }
 
-    /** A warning's text, exactly as in alerts.json. */
-    fun alert(id: String): String = alertText[id] ?: id
+    private val clips = CuePlayer.clips(ctx, language)
+
+    /**
+     * A warning's text, exactly as in alerts.json; with [move], where the bottle has to
+     * go, the text of that clip, if the language has it.
+     */
+    fun alert(id: String, move: TipMove? = null): String = move?.let { clips[it.clip] } ?: alertText[id] ?: id
 
     fun s(id: Int): String = res.getString(id)
 
@@ -35,6 +42,7 @@ class UiTexts(ctx: Context, val language: String, alerts: List<JsonObject>) {
 
     val aligned get() = s(R.string.ui_aligned)
     val alignedSub get() = s(R.string.ui_aligned_sub)
+    val dropSeen get() = s(R.string.ui_drop_seen)
 
     /** The result sentences, filled from the facts, data parts highlighted. */
     fun sentence(f: ResultText.Facts): List<Segment> {

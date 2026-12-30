@@ -1,5 +1,7 @@
 package org.isabet.core
 
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -48,4 +50,56 @@ class FaceLostTest {
         assertTrue(back.any { it.state == GuidanceState.AIMING && "TIP_NOT_OVER_EYE" in it.conditions }, "aims again with the face back")
     }
 
+    // ---- a DROP in the SETUP that AIMING fell back to (as Python test_guidance_state) ----
+
+    private class Run(rules: JsonObject) {
+        val machine = GuidanceMachine(GuidanceRules.from(mergeOverrides(rules, Sb.FAST)))
+        private var t = 0L
+
+        fun hold(ms: Long, tip: Boolean = false, event: String? = null, make: () -> Map<String, JsonElement>) = apply {
+            for (frame in Sb.Builder().add(ms, make, mapOf("tip" to if (tip) Sb.tipAbove() else null)).frames) {
+                val f = JsonObject(frame)
+                val events = listOfNotNull(event?.let { Event(it, t) })
+                machine.step(ScenarioRunner.measuresFrom(f).copy(tMs = t), ScenarioRunner.tipFrom(f), null, events)
+                t += Sb.DT
+            }
+        }
+
+        fun backInSetup(tip: Boolean = true) = apply {
+            hold(1200) { Sb.face(Sb.STRAIGHT) }.hold(Sb.DT, tip = true) { Sb.face() }.hold(1000, tip) { Sb.face() }.hold(1100) { NO_FACE }
+            assertEquals(GuidanceState.SETUP, machine.state)
+        }
+    }
+
+    @Test
+    fun `a DROP counts back in SETUP, also without a face, a SQUEEZE does not`() {
+        val run = Run(rules).backInSetup()
+        run.hold(Sb.DT, event = "SQUEEZE") { NO_FACE }
+        assertEquals(GuidanceState.SETUP, run.machine.state)
+        run.hold(Sb.DT, event = "DROP") { NO_FACE }
+        assertEquals(GuidanceState.DROP, run.machine.state)
+        assertEquals("left" to 1, run.machine.result().let { it.eye to it.dropCount })
+    }
+
+    @Test
+    fun `without a tip in AIMING the eye is unknown, whatever the DROP's frame shows`() {
+        val run = Run(rules).backInSetup(tip = false).hold(Sb.DT, tip = true, event = "DROP") { Sb.face() }
+        assertEquals(GuidanceState.DROP, run.machine.state)
+        assertEquals("unknown", run.machine.result().eye)
+    }
+
+    @Test
+    fun `the open-eye EAR is from the end of AIMING, after aiming again as always`() {
+        val shut = { Sb.face(ear = 0.1) }
+        val late = Run(rules).backInSetup().hold(1000, make = shut).hold(Sb.DT, event = "DROP", make = shut)
+        assertEquals(Sb.OPEN_EAR, late.machine.earBaseline!!.earL)
+        val again = Run(rules).backInSetup().hold(1000, make = shut).hold(Sb.DT, tip = true, make = shut)
+        assertEquals(GuidanceState.AIMING, again.machine.state)
+        again.hold(Sb.DT, tip = true, event = "DROP", make = shut)
+        assertEquals(0.1, again.machine.earBaseline!!.earL)
+    }
+
+    private companion object {
+        val NO_FACE = mapOf<String, JsonElement>("face" to JsonPrimitive(false))
+    }
 }

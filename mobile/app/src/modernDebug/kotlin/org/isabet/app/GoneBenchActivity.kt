@@ -56,7 +56,7 @@ class GoneBenchActivity : ComponentActivity() {
     @Volatile private var stop = false
 
     /** One call of [GoneFinder.onTip]. */
-    private class Call(val ms: Double, val frames: Int, val traced: Int)
+    private class Call(val ms: Double, val frames: Int, val traced: Int, val motions: Int)
 
     private class Tip(val tNs: Long, val tip: Point, val bottle: Box)
 
@@ -65,7 +65,7 @@ class GoneBenchActivity : ComponentActivity() {
 
     private val calls = ArrayList<Call>()
     private val times = DropTimes()
-    private val csv = StringBuilder("source,t_ms,work_us,frames,traced\n")
+    private val csv = StringBuilder("source,t_ms,work_us,frames,traced,motions\n")
     private val background by lazy { OpenCvBackground.orKotlin() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,7 +144,8 @@ class GoneBenchActivity : ComponentActivity() {
         val finder = GoneFinder(params) { background }
         finder.times = times
         finder.prepare() // as the app does before a session
-        val drops = ArrayList<DropGone>()
+        val drops = ArrayList<Pair<Long, DropGone>>() // with the tip that decided it
+        var last = 0L
         val from = calls.size
         var skipped = 0
         var error: Throwable? = null
@@ -152,10 +153,11 @@ class GoneBenchActivity : ComponentActivity() {
             GuidanceActivity.DROP_MAX_WAITING,
             work = { t ->
                 val t0 = System.nanoTime()
-                drops += finder.onTip(t.tNs, t.tip, t.bottle)
+                finder.onTip(t.tNs, t.tip, t.bottle).mapTo(drops) { t.tNs to it }
                 val ns = System.nanoTime() - t0
-                calls += Call(ns / 1e6, finder.framesLooked, finder.framesTraced)
-                csv.append("%s,%.1f,%d,%d,%d\n".format(label, t.tNs / 1e6, ns / 1000, finder.framesLooked, finder.framesTraced))
+                calls += Call(ns / 1e6, finder.framesLooked, finder.framesTraced, finder.motions)
+                csv.append("%s,%.1f,%d,%d,%d,%d\n".format(label, t.tNs / 1e6, ns / 1000, finder.framesLooked, finder.framesTraced, finder.motions))
+                last = t.tNs
             },
             reset = finder::reset,
             skipped = { skipped++ },
@@ -180,16 +182,16 @@ class GoneBenchActivity : ComponentActivity() {
         )
         val done = CountDownLatch(1)
         worker.run {
-            drops += finder.flush()
+            finder.flush().mapTo(drops) { last to it }
             done.countDown()
         }
         done.await(10, TimeUnit.SECONDS)
         worker.close()
         val mine = calls.subList(from, calls.size)
         out.append("%-52s %s  longest tip %.1f ms  tips skipped %d\n".format(label, perFrame(mine), mine.maxOfOrNull { it.ms } ?: 0.0, skipped))
-        for (d in drops) out.append("  %.1f ms DROP, change under the tip %.2f, score %.2f\n".format(d.releaseNs / 1e6, d.gone, d.score))
+        for ((t, d) in drops) out.append("  %.1f ms DROP, change under the tip %.2f, score %.2f, decided with the tip %.0f ms later\n".format(d.releaseNs / 1e6, d.gone, d.score, (t - d.releaseNs) / 1e6))
         error?.let { out.append("  FAILED: $it\n") }
-        return drops
+        return drops.map { it.second }
     }
 
     /** The strips and tips of a case of the fixture; every strip is drawn before the first is handed on. */
@@ -213,13 +215,15 @@ class GoneBenchActivity : ComponentActivity() {
         val seen = calls.filter { it.frames > 0 }
         val slow = seen.count { it.ms / it.frames > 16 }
         val out = StringBuilder("all tips          %s  over 16 ms: %.1f%%  longest tip %.1f ms\n".format(perFrame(calls), 100.0 * slow / maxOf(1, seen.size), calls.maxOfOrNull { it.ms } ?: 0.0))
-        out.append("tips with a trace %s  most frames of a trace in one tip: %d\n".format(perFrame(calls.filter { it.traced > 0 }), calls.maxOfOrNull { it.traced } ?: 0))
-        val frames = maxOf(1, calls.sumOf { it.frames })
-        val traced = maxOf(1, calls.sumOf { it.traced })
-        fun mean(step: Int, n: Int) = "${DropTimes.STEPS[step]} %.2f".format(times.frames.sumOf { it[step] } / 1e6 / n)
-        out.append("mean ms per frame looked at: ${mean(DropTimes.GONE, frames)}\n")
-        val steps = listOf(DropTimes.SMOOTH, DropTimes.FLOW, DropTimes.WARP, DropTimes.MEDIAN, DropTimes.NOISE, DropTimes.SUM)
-        out.append("mean ms per frame of a trace: ${steps.joinToString { mean(it, traced) }}\n")
+        out.append("tips with a trace %s\n".format(perFrame(calls.filter { it.traced + it.motions > 0 })))
+        val frames = calls.sumOf { it.frames }
+        val traced = calls.sumOf { it.traced }
+        val motions = calls.sumOf { it.motions }
+        out.append("$frames frames, $traced of them looked at for a trace, $motions motions\n")
+        fun mean(step: Int, n: Int) = "${DropTimes.STEPS[step]} %.2f".format(times.frames.sumOf { it[step] } / 1e6 / maxOf(1, n))
+        out.append("mean ms per frame: ${mean(DropTimes.GONE, frames)}\n")
+        out.append("mean ms per frame looked at for a trace: ${listOf(DropTimes.STILL, DropTimes.NOISE, DropTimes.SUM).joinToString { mean(it, traced) }}\n")
+        out.append("mean ms per motion: ${listOf(DropTimes.SMOOTH, DropTimes.FLOW, DropTimes.WARP, DropTimes.MEDIAN).joinToString { mean(it, motions) }}\n")
         calls.clear()
         times.clear()
         return out.toString()

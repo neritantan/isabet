@@ -571,7 +571,7 @@ abstract class GuidanceActivity : ComponentActivity() {
         stripRecorder?.tip(t.tNs, t.tip, t.bottle)
         goneFinder?.let { f ->
             val drops = f.onTip(t.tNs, t.tip, t.bottle)
-            dropTrial?.timing(SystemClock.elapsedRealtimeNanos(), f.fps, f.framesLooked, (System.nanoTime() - t0) / 1e6, f.framesTraced)
+            dropTrial?.timing(SystemClock.elapsedRealtimeNanos(), f.fps, f.framesLooked, (System.nanoTime() - t0) / 1e6, f.framesTraced, f.motions)
             return report(drops)
         }
         val fall = finder.onTip(t.tNs, t.tip, t.bottle)

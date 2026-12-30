@@ -105,13 +105,14 @@ class DropTrial(private val write: (String) -> Unit) {
         "frame_ms" to if (frames > 0) round(workMs / frames, 2) else null,
     )
 
-    /** The same for [GoneFinder.onTip], which worked the motion out for [traced] frames. */
-    fun timing(nowNs: Long, fps: Double, frames: Int, workMs: Double, traced: Int) = line(
+    /** The same for [GoneFinder.onTip], which looked at [traced] frames for a trace and worked out [motions]. */
+    fun timing(nowNs: Long, fps: Double, frames: Int, workMs: Double, traced: Int, motions: Int) = line(
         "timing", nowNs,
         "fps" to round(fps, 1),
         "frames" to frames,
         "frame_ms" to if (frames > 0) round(workMs / frames, 2) else null,
         "traced" to traced,
+        "motions" to motions,
         "work_ms" to round(workMs, 2),
     )
 

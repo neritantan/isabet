@@ -119,7 +119,7 @@ class DropGateTest {
         t.timing(1_400_000_000, 59.94, 2, 9.0)
         t.timing(1_500_000_000, 30.0, 0, 0.1)
         t.gone(1_600_000_000, DropGone(1_000_000_000, 3.456, 7.8912))
-        t.timing(1_700_000_000, 60.0, 3, 12.0, 2)
+        t.timing(1_700_000_000, 60.0, 3, 12.0, 2, 1)
         val j = lines.map { Json.parseToJsonElement(it).jsonObject }
         assertEquals(listOf("found", "found", "button", "timing", "timing", "gone", "timing"), j.map { it.getValue("kind").jsonPrimitive.content })
         assertEquals(
@@ -133,6 +133,6 @@ class DropGateTest {
         assertEquals(JsonNull, j[4].getValue("frame_ms"))
         assertEquals(setOf("kind", "t_ms", "fps", "frames", "frame_ms"), j[4].keys)
         assertEquals("""{"kind":"gone","t_ms":1600.0,"release_ms":1000.0,"gone":3.46,"score":7.891}""", lines[5])
-        assertEquals("""{"kind":"timing","t_ms":1700.0,"fps":60.0,"frames":3,"frame_ms":4.0,"traced":2,"work_ms":12.0}""", lines[6])
+        assertEquals("""{"kind":"timing","t_ms":1700.0,"fps":60.0,"frames":3,"frame_ms":4.0,"traced":2,"motions":1,"work_ms":12.0}""", lines[6])
     }
 }

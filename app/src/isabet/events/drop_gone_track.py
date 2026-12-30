@@ -33,14 +33,18 @@ from `before_ms` before the release to `after_ms` after it:
   by more than the same limits. A tip that jumps while the picture under it does not move
   is not "something is gone".
 - **Same spot:** in the frames version 2 looks at after the release, the nozzle patch of
-  a frame before it must be found clearly (`good`), where the tip says (the same limits),
-  the same size within `size`, and at most `still_mm` away in the picture. A bottle that
+  every frame before it must be found clearly (`good`), where the tip says (the same
+  limits); the median over all of them must be the same size within `size`, and at most
+  `still_mm` away in the picture. A bottle that
   moves towards the camera makes a hanging drop look changed (exam2, recording B,
   120.9 s), and so does a bottle moving across the background (B, 119.4 and 120.3 s).
 
-Known gap: a drop stopped here still counts inside version 2, which then stays quiet
-for `quiet_ms` (500 ms). A real drop in that half second is not reported. The
-recordings have no example of it.
+Known gaps, both without an example in the recordings:
+
+- A drop stopped here still counts inside version 2, which then stays quiet for
+  `quiet_ms` (500 ms). A real drop in that half second is not reported.
+- A drop reported with followed tips is not taken back when the next real tip
+  disagrees with the followed place.
 
 The timer: `on_no_tip`, for a frame that was looked at and has no tip, as in the
 Android version 2. Without it a drop would wait for the next tip. A caller without it
@@ -514,56 +518,59 @@ class TrackedGoneFinder:
     # ---- before and after: the same spot, the same size ------------------------------
 
     def _same_spot(self, t0: float) -> str | None:
-        """In version 2's after frames for a release at t0 ms, the nozzle patch of a
-        before frame is found clearly, where the tip says, at the same size and not far
-        away. Returns why not, or None."""
+        """In version 2's after frames for a release at t0 ms, the nozzle patch of every
+        before frame is found clearly, where the tip says; the median over all of them
+        is the same size and not far away. Returns why not, or None."""
         g, p = self.gp, self.p
-        before = [
+        before = sorted(
             k for k in self._fed if g.before_from_ms <= k / MS - t0 <= g.before_to_ms
-        ]
-        after = [
+        )
+        after = sorted(
             k for k in self._fed if g.after_from_ms <= k / MS - t0 <= g.after_to_ms
-        ]
+        )
         if not before or not after:
             return "same spot: no tips"
-        mid = (g.before_from_ms + g.before_to_ms) / 2
-        ref = min(sorted(before), key=lambda k: abs(k / MS - t0 - mid))
-        x, y, box = self._fed[ref]
-        mm = self._mm(box)
-        patch = self._patch(self._strip(ref), x, y, mm)
-        if patch is None:
-            return "same spot: no patch"
-        rect, templ = patch
-        rx, ry = math.ceil(p.agree_side_mm / mm), math.ceil(p.agree_along_mm / mm)
         ks = [1 + p.size * j / 2 for j in range(-6, 7)]
-        scaled = [resize(templ, f) for f in ks]
         sizes, moved = [], []
-        for k in sorted(after):
-            o = self._strip(k)
-            if o is None:
-                return "same spot: no frame"
-            ax, ay, _ = self._fed[k]
-            q, at = [], []
-            for f, tp in zip(ks, scaled, strict=True):
-                # the patch grows round the tip
-                left = rnd(ax - (x - rect[0]) * f)
-                top = rnd(ay - (y - rect[1]) * f)
-                found = self._search(o, tp, left, top, rx, ry)
-                if found is None:
-                    return "same spot: out of strip"
-                m, mx, my = found
-                bx, by = peak(m)
-                edge = bx in (0, m.shape[1] - 1) or by in (0, m.shape[0] - 1)
-                q.append(-1.0 if edge else float(m[by, bx]))
-                # where this puts the tip of the before frame
-                at.append((mx + bx + (x - rect[0]) * f, my + by + (y - rect[1]) * f))
-            i = int(np.argmax(q))
-            if not q[i] >= p.good:
-                return "same spot: weak"
-            d = sub(q[i - 1], q[i], q[i + 1]) if 0 < i < len(q) - 1 else 0.0
-            sizes.append(ks[i] + d * p.size / 2)
-            ex, ey = at[i][0] - x, at[i][1] - y
-            moved.append(math.sqrt(ex * ex + ey * ey) * mm)
+        for ref in before:
+            x, y, box = self._fed[ref]
+            mm = self._mm(box)
+            patch = self._patch(self._strip(ref), x, y, mm)
+            if patch is None:
+                continue  # it cannot be one to compare with
+            rect, templ = patch
+            rx, ry = math.ceil(p.agree_side_mm / mm), math.ceil(p.agree_along_mm / mm)
+            scaled = [resize(templ, f) for f in ks]
+            for k in after:
+                o = self._strip(k)
+                if o is None:
+                    return "same spot: no frame"
+                ax, ay, _ = self._fed[k]
+                q, at = [], []
+                for f, tp in zip(ks, scaled, strict=True):
+                    # the patch grows round the tip
+                    left = rnd(ax - (x - rect[0]) * f)
+                    top = rnd(ay - (y - rect[1]) * f)
+                    found = self._search(o, tp, left, top, rx, ry)
+                    if found is None:
+                        return "same spot: out of strip"
+                    m, mx, my = found
+                    bx, by = peak(m)
+                    edge = bx in (0, m.shape[1] - 1) or by in (0, m.shape[0] - 1)
+                    q.append(-1.0 if edge else float(m[by, bx]))
+                    # where this puts the tip of the before frame
+                    at.append(
+                        (mx + bx + (x - rect[0]) * f, my + by + (y - rect[1]) * f)
+                    )
+                i = int(np.argmax(q))
+                if not q[i] >= p.good:
+                    return "same spot: weak"
+                d = sub(q[i - 1], q[i], q[i + 1]) if 0 < i < len(q) - 1 else 0.0
+                sizes.append(ks[i] + d * p.size / 2)
+                ex, ey = at[i][0] - x, at[i][1] - y
+                moved.append(math.sqrt(ex * ex + ey * ey) * mm)
+        if not sizes:
+            return "same spot: no patch"
         size, far = median(sizes), median(moved)
         if abs(size - 1.0) > p.size:
             return f"size {size:.2f}"

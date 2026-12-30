@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.TextView
 import org.isabet.app.R
 import org.isabet.core.plan.CareText
 import org.isabet.core.plan.DayMark
@@ -24,7 +26,9 @@ import java.util.Locale
 enum class CareTopic { TODAY, MEDICINES, PAST, WEEK }
 
 /** My eye care: four cards under each other; the whole card is the button of its topic. */
-class CarePage(ctx: Context, book: PlanBook, now: ZonedDateTime, onGuide: () -> Unit, onOpen: (CareTopic) -> Unit) : Page(ctx) {
+class CarePage(ctx: Context, book: PlanBook, now: ZonedDateTime, onRead: () -> Unit, onGuide: () -> Unit, onOpen: (CareTopic) -> Unit) : Page(ctx) {
+    private val read = Kit.calmButton(ctx, ctx.getString(R.string.care_read), onClick = onRead)
+    private val guide = Kit.calmButton(ctx, ctx.getString(R.string.care_guide), onClick = onGuide)
     private val last = Kit.text(ctx, 26f)
     private val zone = now.zone
     private val at = now
@@ -33,6 +37,7 @@ class CarePage(ctx: Context, book: PlanBook, now: ZonedDateTime, onGuide: () -> 
         fun s(id: Int) = ctx.getString(id)
         val t = now.toLocalDateTime()
         put(Kit.title(ctx, 44f).apply { text = s(R.string.care) }, top = 8f)
+        put(read, top = 14f)
 
         val doses = book.dosesOn(t.toLocalDate(), t)
         val done = doses.count { it.state == DoseState.DONE }
@@ -54,7 +59,7 @@ class CarePage(ctx: Context, book: PlanBook, now: ZonedDateTime, onGuide: () -> 
 
         val week = card(R.string.week) { onOpen(CareTopic.WEEK) }
         put(WeekRow(ctx, DayMark.week(book, now), t.toLocalDate()), top = 14f, to = week)
-        put(Kit.calmButton(ctx, s(R.string.care_guide), onClick = onGuide), top = 18f)
+        put(guide, top = 18f)
     }
 
     private fun card(title: Int, open: () -> Unit): LinearLayout = put(Kit.card(context, open), top = 14f).also {
@@ -66,6 +71,24 @@ class CarePage(ctx: Context, book: PlanBook, now: ZonedDateTime, onGuide: () -> 
         val d = list.drops.firstOrNull()
         last.text = if (d == null) context.getString(noDrops(list, asking)) else
             Kit.together(listOfNotNull("${PastDrops.label(d.at.atZone(zone).toLocalDate(), at.toLocalDate())} ${PastDrops.time(d, zone)}", PlanText.eye(d.eye)?.lowercase()).joinToString(", "))
+    }
+
+    /** [can] null: not known yet, its place is kept; false: this phone cannot read, no button. */
+    fun showRead(can: Boolean?, reading: Boolean) {
+        read.visibility = when (can) { true -> View.VISIBLE; null -> View.INVISIBLE; false -> View.GONE }
+        Kit.set(read, context.getString(if (reading) R.string.care_read_stop else R.string.care_read).takeIf { can == true } ?: return)
+    }
+
+    /** What the page says, from top to bottom, without its two buttons. */
+    fun words(): List<String> {
+        fun of(v: View): List<String> = when {
+            v === read || v === guide || v.visibility != View.VISIBLE -> emptyList()
+            v.contentDescription != null -> listOf(v.contentDescription.toString())
+            v is TextView -> listOf(v.text.toString().replace('\u00A0', ' '))
+            v is ViewGroup -> (0 until v.childCount).flatMap { of(v.getChildAt(it)) }
+            else -> emptyList()
+        }
+        return of(column).filter { it.isNotBlank() }
     }
 
     private companion object {

@@ -62,6 +62,8 @@
     <string name="after_no">No</string>
 
     <string name="care">My eye care</string>
+    <string name="care_read">Read to me</string>
+    <string name="care_read_stop">Stop reading</string>
     <string name="care_guide">How it works</string>
     <string name="care_today">Today</string>
     <string name="care_more">and {n} more</string>

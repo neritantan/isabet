@@ -61,6 +61,7 @@ class HomeActivity : ComponentActivity() {
     private lateinit var tabs: TabBar
     private lateinit var texts: UiTexts
     private lateinit var voice: Voice
+    private lateinit var reader: ReadAloud
     private val main = Handler(Looper.getMainLooper())
     private val plans get() = Plans.get(this)
     private var insets = IntArray(4)
@@ -97,6 +98,7 @@ class HomeActivity : ComponentActivity() {
         val language = SharedFiles.rules(GuidanceActivity.RULES_OVERRIDE).getValue("language").jsonPrimitive.content
         texts = UiTexts(this, language, SharedFiles.alerts())
         voice = Voice(this)
+        reader = ReadAloud(this) { (root.getChildAt(0) as? CarePage)?.let(::showRead) }
         root = FrameLayout(this)
         tabs = TabBar(this) { if (it == Tab.TODAY) showToday() else showCare() }
         val all = LinearLayout(this).apply {
@@ -120,6 +122,7 @@ class HomeActivity : ComponentActivity() {
         ResultUploader.get(this).start() // no session now: kept results may go
         DoseAlarm.sessionEnds(this)
         DoseAlarm.clear(this)
+        if (root.getChildAt(0) is CarePage) reader.connect()
         registerReceiver(clockChanged, IntentFilter().apply {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
@@ -141,11 +144,13 @@ class HomeActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         voice.stop()
+        reader.stop()
         main.removeCallbacks(minute)
     }
 
     override fun onStop() {
         super.onStop()
+        reader.release() // nothing of it stays during a session
         unregisterReceiver(clockChanged)
     }
 
@@ -165,6 +170,7 @@ class HomeActivity : ComponentActivity() {
     /** [tab]: the page is the first one of this tab; the others take the whole screen. */
     private fun show(v: View, tab: Tab? = null, onBack: (() -> Unit)?) {
         voice.stop()
+        reader.stop()
         today = v as? TodayPage
         opening = v is WelcomePage
         again = null
@@ -248,7 +254,7 @@ class HomeActivity : ComponentActivity() {
     private var asking = false
 
     private fun showCare() {
-        val page = CarePage(this, plans.book, Plans.now(), onGuide = { guide(0, onFirstBack = { showCare() }) { showCare() } }) { topic ->
+        val page = CarePage(this, plans.book, Plans.now(), onRead = { read() }, onGuide = { guide(0, onFirstBack = { showCare() }) { showCare() } }) { topic ->
             when (topic) {
                 CareTopic.TODAY -> showTodayDoses()
                 CareTopic.MEDICINES -> showMedicines()
@@ -258,7 +264,21 @@ class HomeActivity : ComponentActivity() {
         }
         page.show(past, asking)
         showDoses(page, onBack = { showToday() }, Tab.CARE) { showCare() }
+        showRead(page)
+        reader.connect()
         askPast()
+    }
+
+    private fun showRead(page: CarePage) = page.showRead(when (reader.state) {
+        ReadAloud.State.UNKNOWN -> null
+        ReadAloud.State.READY -> true
+        ReadAloud.State.NONE -> false
+    }, reader.reading)
+
+    /** "Read to me", and the same button stops it. */
+    private fun read() {
+        if (reader.reading) return reader.stop()
+        reader.read((root.getChildAt(0) as? CarePage)?.words() ?: return)
     }
 
     /** Asks for the past list; the page that shows when the answer comes gets it. */
@@ -346,6 +366,7 @@ class HomeActivity : ComponentActivity() {
 
     private fun start(dose: Dose?) {
         voice.stop()
+        reader.release()
         ResultUploader.get(this).quiet = true // no network during the session
         startActivity(SessionIntent.make(this, dose))
     }

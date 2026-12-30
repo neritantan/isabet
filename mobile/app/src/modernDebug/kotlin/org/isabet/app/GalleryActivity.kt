@@ -189,7 +189,7 @@ class GalleryActivity : ComponentActivity() {
                 fun drop(time: String, eye: Eye?, closed: Long?) = PastDrop(at(time).toInstant(), eye, 1, closed)
                 val past = PastList(listOf(drop("15:02", Eye.RIGHT, 10), drop("09:04", null, null), PastDrop(at("09:04").minusDays(1).toInstant(), Eye.RIGHT, 2, 9)), fresh = false)
                 when (name) {
-                    "C1" -> CarePage(this, b, now, { next() }) { next() }.apply { show(past, asking = false) }
+                    "C1" -> CarePage(this, b, now, { next() }, { next() }) { next() }.apply { show(past, asking = false); showRead(true, reading = false) }
                     "C2" -> TodayDosesPage(this, b.dosesOn(now.toLocalDate(), now.toLocalDateTime())) { next() }
                     "C3" -> PastPage(this, now) { next() }.apply { show(past, asking = false) }
                     else -> WeekPage(this, DayMark.week(b, now.plusDays(1)), now.plusDays(1).toLocalDate()) { next() }

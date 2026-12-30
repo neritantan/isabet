@@ -40,26 +40,35 @@ both are tested against the same scenarios.
 | Results API on Huawei Cloud | On `main`, deployed |
 | Sending results from the app to that API | On `main`. Off until an API key is put on the phone |
 | Real bottle and tip detection, on the phone and the PC | On `main` (the model files are not public) |
-| Detecting the drop itself | The finder is on `main`, but the app does not use it yet: the user presses the DAMLA ("drop") button |
+| Detecting the drop itself | Not on `main`: a build of `main` still needs the DAMLA ("drop") button. Only the demo build (tag `demo-2026-12-31`, see below) detects a falling drop by itself |
 
 **Two Android apps** are built from the same code and can be installed side by side. They differ only in the screen:
 
 - **modern** ("İsabet") is the main app, with the screen made for users.
 - **classic** ("İsabet Test") is the technical screen, with boxes, eye lines and numbers.
 
-### Automatic drop detection (not in the app yet)
+### Automatic drop detection
 
-The drop finder ([PR #66](https://github.com/neritantan/isabet/pull/66)) looks for something
-falling from the bottle tip, without a trained model. We tested it on a PC, on recordings, imitating
-the phone's conditions:
+The demo build (tag `demo-2026-12-31`, commit `149bb56`,
+[PR #79](https://github.com/neritantan/isabet/pull/79)) detects a falling drop by itself, without a
+trained model: a drop that was under the bottle tip is gone, and something starts to fall. In the
+demo build the DAMLA ("drop") button is a backup.
 
-- It found 30 of 34 real drops, all from one person.
-- It gave no false alarm in 4.6 minutes of recordings without drops.
-- In a bright room in front of a light wall, some drops are missed.
-- It needs a 60 fps camera. At 30 fps only the button works.
+**This is not on `main` yet.** On `main` automatic detection is off, and a build of `main` still
+needs the DAMLA button for every drop.
 
-On the phone it still takes too long per frame, and we are making it faster. It sees a drop fall;
-it cannot tell whether the drop went into the eye.
+Results of the demo build's method:
+
+| Test | Drops found | False alarms in 2 minutes without drops |
+| --- | --- | --- |
+| A new recording, made after the method was frozen | 20 of 20 | 0 |
+| Live on the phone | 10 of 10 | 0 |
+
+- The two versions before it failed similar tests: 2 of 10, and 14 of 20 with 1 false alarm.
+- Limits of these tests: one person, one phone, one bottle, drops on the cheek or the closed eyelid.
+  The camera ran at 60 fps.
+
+It sees that a drop fell. It still cannot tell whether the drop went into the eye.
 
 ## Huawei technologies
 
@@ -146,7 +155,8 @@ Details and other settings: [docs/notes/android-real-tip.md](docs/notes/android-
 - In one phone trial with strong light behind the user, the tip was found less often. The cause has not been isolated: the bottle model also ran slower at that moment.
 - **Only one bottle:** the test used the same bottle as in training. No other bottle has been tried.
 - Accuracy with the app's settings is not measured. Speed was measured only in short trials on one phone.
-- The app does not detect the drop: the user presses a button. It cannot tell whether the drop went into the eye.
+- A build of `main` does not detect the drop: the user presses the DAMLA button. Only the demo build (tag `demo-2026-12-31`) detects it, and its tests used one person, one phone and one bottle, with drops on the cheek or the closed eyelid. Its speed over long use has not been measured.
+- The demo build sees that a drop fell; it cannot tell whether the drop went into the eye.
 - **Weak spot:** tips pointing sideways or up are found less often than tips pointing down (69.2% and 75.0%, against 98.1%).
 - The tip can be missed when it points straight at the camera (not covered by the final test).
 - The bottle can be missed when it is very close to the camera.
@@ -157,7 +167,7 @@ Details and other settings: [docs/notes/android-real-tip.md](docs/notes/android-
 **Next steps**
 
 1. Measure accuracy on the phone with the app's settings, including the wrong-tip filter.
-2. Make the drop finder fast enough on the phone and connect it to the app.
+2. Bring automatic drop detection to `main` (PR #78 and PR #79), and measure its speed over long use on the phone.
 3. Test with more people, bottles, phones and lighting.
 4. Replace the synthetic voice with human recordings.
 
@@ -222,7 +232,7 @@ Our own code is licensed under the [GNU AGPL-3.0](LICENSE). That does not cover 
 | [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) | Base model (YOLO26n) and training of the bottle and tip detectors | [AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE), or a paid enterprise licence |
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its [Face Landmarker model](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) | Face tracking | [Apache-2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) |
 | [MindSpore Lite](https://github.com/mindspore-ai/mindspore-lite) | Running the bottle and tip detectors on the phone | Apache-2.0 |
-| [OpenCV](https://github.com/opencv/opencv) | Finding the falling drop. In the app: the library itself (`org.opencv:opencv` 5.1.0, arm64-v8a). In `mobile/core`: DIS optical flow ported to Kotlin (`drop/Flow.kt`), used when the library does not load | [Apache-2.0](https://github.com/opencv/opencv/blob/5.x/LICENSE); the ported files carry a BSD notice, kept in `Flow.kt` |
+| [OpenCV](https://github.com/opencv/opencv) | Finding the falling drop (on `main` only in trial mode, which logs and sends nothing). In the app: the library itself (`org.opencv:opencv` 5.1.0, arm64-v8a). In `mobile/core`: DIS optical flow ported to Kotlin (`drop/Flow.kt`), used when the library does not load | [Apache-2.0](https://github.com/opencv/opencv/blob/5.x/LICENSE); the ported files carry a BSD notice, kept in `Flow.kt` |
 | [Nunito](https://github.com/googlefonts/nunito) | Digits in the modern app | [SIL OFL 1.1](mobile/app/src/modern/assets/fonts/OFL-Nunito.txt) |
 | [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) | Text in the modern app | [SIL OFL 1.1](mobile/app/src/modern/assets/fonts/OFL-AtkinsonHyperlegibleNext.txt) |
 | [CoTracker3](https://github.com/facebookresearch/co-tracker) (Meta) | Carrying hand-clicked tip labels across training frames (`cotracker3_offline`) | Mostly [CC BY-NC 4.0](https://github.com/facebookresearch/co-tracker/blob/main/LICENSE.md), non-commercial |

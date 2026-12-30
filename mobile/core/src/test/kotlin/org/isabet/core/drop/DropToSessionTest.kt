@@ -15,13 +15,14 @@ import org.junit.jupiter.api.Test
 
 /**
  * From a report to the state machine as the app does it: [DropGate] with the
- * state after every frame, [DropInbox] before the next, the real machine. The
- * camera's clock is ahead of the session's by [T0].
+ * state after every frame, the drops it let through as events of the next frame
+ * with that frame's time, the real machine. The camera's clock is ahead of the
+ * session's by [T0].
  */
 class DropToSessionTest {
     private val machine = GuidanceMachine(GuidanceRules.from(mergeOverrides(SharedFiles.rules(), Sb.FAST)))
     private val gate = DropGate(1000)
-    private val inbox = DropInbox()
+    private var drops = 0 // not sent yet, as the app's GuidanceRun
     private var t = 0L
 
     private fun frames(ms: Long, face: Boolean = true, tip: Boolean = true) = repeat((ms / Sb.DT).toInt()) {
@@ -30,18 +31,19 @@ class DropToSessionTest {
         b.add(Sb.DT, make, if (tip) mapOf("tip" to Sb.tipAbove()) else emptyMap())
         val f = b.frames.single()
         val m = ScenarioRunner.measuresFrom(JsonObject(f)).copy(tMs = t)
-        machine.step(m, ScenarioRunner.tipFrom(JsonObject(f)), null, inbox.take(t, machine.state))
+        machine.step(m, ScenarioRunner.tipFrom(JsonObject(f)), null, List(drops) { Event("DROP", t) })
+        drops = 0
         gate.state(T0 + t, machine.state)
         t += Sb.DT
     }
 
     /** A drop let go [ago] ms before now is reported now. */
     private fun camera(ago: Long) {
-        if (gate.automatic(T0 + t - ago, T0 + t) != null) inbox.add(fromCamera = true)
+        if (gate.automatic(T0 + t - ago, T0 + t) != null) drops++
     }
 
     private fun button() {
-        if (gate.button(T0 + t) != null) inbox.add(fromCamera = false)
+        if (gate.button(T0 + t) != null) drops++
     }
 
     private fun aim() {
@@ -70,29 +72,46 @@ class DropToSessionTest {
         assertEquals("left", machine.result().eye)
     }
 
-    @Test
-    fun `the face is lost and AIMING ends before the report - the drop waits until the machine can take it`() {
+    /** AIMING, then no face for longer than rules face_lost.tolerance_ms. */
+    private fun backInSetup() {
         aim()
-        frames(1100, face = false) // rules face_lost.tolerance_ms
+        frames(1100, face = false)
         assertEquals(GuidanceState.SETUP, machine.state)
-        camera(700)
-        frames(300, face = false)
-        assertEquals(GuidanceState.SETUP, machine.state)
-        assertEquals(0, machine.result().dropCount)
-        frames(200)
-        assertEquals(GuidanceState.DROP, machine.state)
-        frames(500)
-        assertEquals(1, machine.result().dropCount)
     }
 
     @Test
-    fun `a button press in SETUP is still passed over`() {
-        aim()
-        frames(1100, face = false)
+    fun `a drop let go in AIMING and reported back in SETUP counts at once, also without a face`() {
+        backInSetup()
+        camera(700)
+        frames(100, face = false)
+        assertEquals(GuidanceState.DROP, machine.state)
+        frames(400, face = false)
+        assertEquals(GuidanceState.EYE_CLOSED, machine.state)
+        assertEquals("left" to 1, machine.result().let { it.eye to it.dropCount })
+    }
+
+    @Test
+    fun `a button press back in SETUP counts too`() {
+        backInSetup()
         button()
-        frames(300)
-        assertEquals(GuidanceState.AIMING, machine.state)
-        assertEquals(0, machine.result().dropCount)
+        frames(100, face = false)
+        assertEquals(GuidanceState.DROP, machine.state)
+        assertEquals("left" to 1, machine.result().let { it.eye to it.dropCount })
+    }
+
+    @Test
+    fun `in the first SETUP neither the button nor the camera counts`() {
+        for (report in listOf<DropToSessionTest.() -> Unit>({ button() }, { camera(200) })) {
+            val s = DropToSessionTest()
+            s.frames(2000, tip = false)
+            assertEquals(GuidanceState.SETUP, s.machine.state)
+            s.report()
+            s.frames(300, tip = false)
+            assertEquals(GuidanceState.SETUP, s.machine.state)
+            s.frames(300)
+            assertEquals(GuidanceState.AIMING, s.machine.state)
+            assertEquals(0, s.machine.result().dropCount)
+        }
     }
 
     @Test
@@ -126,12 +145,16 @@ class DropToSessionTest {
     }
 
     @Test
-    fun `events carry the time of the frame they go with`() {
-        inbox.add(fromCamera = true)
-        inbox.add(fromCamera = false)
-        assertEquals(listOf(Event("DROP", 40)), inbox.take(40, GuidanceState.SETUP))
-        assertEquals(listOf(Event("DROP", 80)), inbox.take(80, GuidanceState.AIMING))
-        assertEquals(emptyList<Event>(), inbox.take(120, GuidanceState.AIMING))
+    fun `button and camera on one drop back in SETUP, in either order, count once`() {
+        for (order in listOf("button first", "camera first")) {
+            val s = DropToSessionTest()
+            s.backInSetup()
+            if (order == "button first") s.button() else s.camera(700)
+            s.frames(200, face = false)
+            if (order == "button first") s.camera(900) else s.button()
+            s.frames(1000, face = false)
+            assertEquals(1, s.machine.result().dropCount, order)
+        }
     }
 
     private companion object {

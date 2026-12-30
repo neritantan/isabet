@@ -37,14 +37,12 @@ Only with `AUTOMATIC_DROP`, never in trial mode:
 - `DropGate` counts a drop when the session was in AIMING **at the release**,
   whatever it is in by the time of the report. A button press between the release
   and the report, or within `drop.window_ms` of either, is the same drop.
-- `DropInbox` gives the event the time of the frame it goes with, so the state
-  machine's clock never goes back. The machine passes over a DROP in SETUP, where it
-  is again when the face was lost for `face_lost.tolerance_ms`; the drop waits until
-  it is out of there.
-- **Open:** if the face or the bottle does not come back, the drop keeps waiting and
-  the screen asks for the bottle again. The way out is a step from SETUP to DROP for
-  a drop let go in AIMING. That changes the contract (Event kinds: AIMING -> DROP),
-  so it is not done here. Settle it before switching `AUTOMATIC_DROP` on.
+- `GuidanceRun` sends the event with the next frame and gives it that frame's time,
+  so the state machine's clock never goes back.
+- When the face was lost for `face_lost.tolerance_ms` before the report, the session
+  is back in SETUP. The DROP counts there at once, also without a face (contracts
+  README, "Event kinds"); the button's does too. In the first SETUP of a session,
+  before any AIMING, a DROP is ignored.
 
 ## The weights
 

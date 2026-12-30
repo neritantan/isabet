@@ -597,7 +597,7 @@ abstract class GuidanceActivity : ComponentActivity() {
     /** A drop the camera saw, let go at [releaseNs]: a DROP event if it was in AIMING and is not known yet. */
     private fun sendDrop(releaseNs: Long, nowNs: Long) = post {
         val r = run ?: return@post
-        if (dropGate.automatic(releaseNs / 1_000_000, nowNs / 1_000_000) != null) r.drop(fromCamera = true)
+        if (dropGate.automatic(releaseNs / 1_000_000, nowNs / 1_000_000) != null) r.drop()
     }
 
     /** The trace finder with the weights the build staged; null, and an error in the log, without them. */

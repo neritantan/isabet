@@ -78,9 +78,11 @@ class TrackParams:
         2.0  # a real tip against the followed one, or against the bottle
     )
     agree_along_mm: float = 8.0  # along the bottle: a tip on or off a hanging drop
-    size: float = (
-        0.04  # the nozzle after against before, at most this much bigger or smaller
-    )
+    # The nozzle after against before: at most this much bigger or smaller,
+    size: float = 0.04
+    # and at most this far in the picture (None: no limit). A bottle moving across the
+    # background changes what is seen through a hanging drop.
+    still_mm: float | None = None
     # Version 2 judges a release t from the frames t + before_from_ms ... t + to_ms.
     before_ms: float = 175.0  # = GoneParams.to_ms (the trace's last frame)
     after_ms: float = 135.0  # = -GoneParams.before_from_ms
@@ -422,13 +424,13 @@ class TrackedGoneFinder:
         rect, templ = patch
         rx, ry = math.ceil(p.agree_side_mm / mm), math.ceil(p.agree_along_mm / mm)
         ks = [1 + p.size * j / 2 for j in range(-6, 7)]
-        sizes = []
+        sizes, moved = [], []
         for k in after:
             o = self._strip(k)
             if o is None:
                 return "same spot: no frame"
             ax, ay, _ = self._fed[k]
-            q = []
+            q, at = [], []
             for f in ks:
                 tp = cv2.resize(templ, None, fx=f, fy=f, interpolation=cv2.INTER_LINEAR)
                 # the patch grows round the tip
@@ -436,17 +438,24 @@ class TrackedGoneFinder:
                 found = self._search(o, tp, left, top, rx, ry)
                 if found is None:
                     return "same spot: out of strip"
-                m = found[0]
+                m, mx, my = found
                 _, best, _, (bx, by) = cv2.minMaxLoc(m)
                 edge = bx in (0, m.shape[1] - 1) or by in (0, m.shape[0] - 1)
                 q.append(-1.0 if edge else best)
+                # where this puts the tip of the before frame
+                at.append((mx + bx + (x - rect[0]) * f, my + by + (y - rect[1]) * f))
             i = int(np.argmax(q))
             if not q[i] >= p.good:
                 return "same spot: weak"
+            moved.append(math.hypot(at[i][0] - x, at[i][1] - y) * mm)
             d = 0.0
             if 0 < i < len(q) - 1:
                 den = q[i - 1] - 2 * q[i] + q[i + 1]
                 d = 0.0 if den >= 0 else 0.5 * (q[i - 1] - q[i + 1]) / den
             sizes.append(ks[i] + d * p.size / 2)
-        size = float(np.median(sizes))
-        return None if abs(size - 1.0) <= p.size else f"size {size:.2f}"
+        size, still = float(np.median(sizes)), float(np.median(moved))
+        if abs(size - 1.0) > p.size:
+            return f"size {size:.2f}"
+        if p.still_mm is not None and still > p.still_mm:
+            return f"moving {still:.0f} mm"
+        return None

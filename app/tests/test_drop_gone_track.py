@@ -188,3 +188,14 @@ def test_a_bottle_that_leaves_the_strip_is_not_followed(draw):
     ]
     f = drop_gone_track.TrackedGoneFinder()
     assert play(f, rec) == []
+
+
+def test_a_still_limit_stops_a_bottle_that_moves_across_the_background(draw):
+    """The moving drawing moves about 1.2 mm between before and after."""
+    rec = calls(draw, moves=True)
+    loose = drop_gone_track.TrackParams(still_mm=8.0)
+    (drop,) = released(play(drop_gone_track.TrackedGoneFinder(loose), rec))
+    assert drop == pytest.approx(LET_GO, abs=25)
+    f = drop_gone_track.TrackedGoneFinder(drop_gone_track.TrackParams(still_mm=0.5))
+    assert play(f, rec) == []
+    assert [w.split()[0] for _, w in f.dropped] == ["moving"]

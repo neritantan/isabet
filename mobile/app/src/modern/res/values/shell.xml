@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The screens around the session (Today, the plan, My eye care, the guide): English only.
+     Sentences with a time or a number are made in :core (PlanText), sentences that are also
+     spoken come from shared/audio/en/clips.json. -->
+<resources>
+    <string name="today_now">It\'s time</string>
+    <string name="today_start">Start</string>
+    <string name="today_next">Next drop: {dose}</string>
+    <string name="today_early">Start anyway</string>
+    <string name="today_all_done">All done for today</string>
+    <string name="today_some_missed">Nothing more for today</string>
+    <string name="today_no_doses">No drops today</string>
+    <string name="today_then">Next: {time}</string>
+    <string name="early_yes">Start now</string>
+    <string name="early_no">Not now</string>
+</resources>

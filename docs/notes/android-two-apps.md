@@ -38,7 +38,8 @@ debug APK. The default is `FLAVOR=classic`.
   The steps are the same as in [android-cloud-client.md](android-cloud-client.md)
   with `org.isabet.app.modern` in place of `org.isabet.app`. Without a key the
   app works normally and the result screen shows no cloud line.
-- Start the modern app with `adb shell am start -n org.isabet.app.modern/org.isabet.app.MainActivity`.
+- The modern app opens on `HomeActivity` (Today). `adb shell am start -n org.isabet.app.modern/org.isabet.app.MainActivity`
+  still opens the session screen by itself, for the launch extras below; it then waits for Start.
   The class keeps the package name `org.isabet.app`; only the app id differs.
   The launch extras (`--es delegate`, `--es sise`, `--ef mp_hz`, ...) work the
   same in both apps, because they are read in `GuidanceActivity`.

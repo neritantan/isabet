@@ -64,6 +64,20 @@ These decisions come before the spec below.
   - The classic app keeps its own overlay.
 - **One line in the log at the end of each session** (tag `IsabetDrop`, vision mode or not): `drop finder: frames=… p95_ms=… skipped_tips=… working=… vision_mode=…`. The time is the finder's work per camera frame, counted as `GoneBenchActivity` does (`FinderLoad`). `working=false`: it failed in this session and was off.
 
+## Around the session
+
+`HomeActivity` opens the app: Today, the plan, My eye care. It has no camera and no models. Start opens `MainActivity`, which is one session, and comes back. English only: labels in `res/values/shell.xml`, sentences with a time or a number in `:core` (`core/plan/`, tested there), sentences that are also spoken in `shared/audio/en/clips.json`.
+
+- **The plan stays on the phone.** One file in `noBackupFilesDir` (`PlanStore`), so it is in no backup and no copy to another phone. It is never sent, and no medicine name is ever logged. Without a plan, or with a file that cannot be read, the app opens with "Start" as it did before it had plans.
+- **During a session nothing else runs**: the home screen stops its refresh, and no kept result is sent.
+- **Today** (`Today`, `TodayPage`) is worked out from the phone's clock on every return to the app, at each new minute and when the clock or the time zone changes. Whole minutes, no seconds.
+  - A dose is due from its time on. It is missed when the same medicine's next dose comes, or after 24 h when none does (the last day, chosen days).
+  - Before its time: the wait, and "Start anyway", which first says when the next and the last drop are. A drop then counts as the next dose, if that one is today's (or less than an hour away). After the day's last dose a further drop counts for none: tomorrow's stays.
+  - A drop makes the dose done only over the eye the plan names (`AfterSession`).
+  - Both eyes are two doses, the right one first. Of several due doses the one whose time came last shows first.
+  - Times are the phone's wall clock: 09:00 stays 09:00 in another time zone.
+- **Pages** (`ui/Page.kt`) are one column that scrolls: with a large system font they grow, and nothing is cut. Every button is at least 64 dp high, with a TalkBack label. Nothing needs a long press or a swipe.
+
 ---
 
 ## The spec

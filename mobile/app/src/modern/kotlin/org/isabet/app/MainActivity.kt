@@ -1,6 +1,7 @@
 package org.isabet.app
 
 import android.graphics.PointF
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
@@ -19,7 +20,9 @@ import org.isabet.core.Box
 import org.isabet.core.GuidanceState
 import org.isabet.core.SessionResult
 import org.isabet.core.UploadStatus
+import org.isabet.core.plan.AfterSession
 import org.isabet.core.ui.AimLook
+import org.isabet.core.ui.Backdrop
 import org.isabet.core.ui.CalibrationLine
 import org.isabet.core.ui.CalibrationVoice
 import org.isabet.core.ui.GlowCue
@@ -35,7 +38,8 @@ import kotlin.math.hypot
 /**
  * "İsabet" (flavor modern, org.isabet.app.modern): the new screen
  * (docs/android-ui.md). Opening, then preparation, placement, aiming with the
- * DAMLA button, the countdown, time up and the result. Every frame's
+ * DAMLA button, the countdown, time up and the result. [HomeActivity] opens it for one
+ * session, which then starts at once; opened by itself it waits for Start. Every frame's
  * [ScreenModel] comes from the state machine's own output ([ScreenBuilder]);
  * the screen is redrawn at most [UI_PERIOD_MS] apart, at once when what it
  * says changes. Nothing technical on screen, except in vision mode ([GuidanceScreen]).
@@ -83,10 +87,19 @@ class MainActivity : GuidanceActivity() {
 
     override val previewSurface: Preview.SurfaceProvider get() = preview.surfaceProvider
     override val autoStartSession: Boolean get() = false
+
+    /** Opened by [HomeActivity]: one session, at once, for the dose it names. */
+    private val fromHome: Boolean get() = SessionIntent.fromHome(intent)
+    override val retriesUploadsAtStart: Boolean get() = !fromHome
     override val demoLanguage: Boolean get() = true
     override val moreClips: Map<String, String> get() = CuePlayer.moves(clips)
 
     override fun clipFor(id: String, aim: AimInfo?): String = TipMove.clipFor(id, aim?.cause, aim?.dxMm ?: 0.0, clips.keys)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (fromHome) begin()
+    }
 
     override fun createUi(): View {
         texts = UiTexts(this, language, alerts)
@@ -130,6 +143,8 @@ class MainActivity : GuidanceActivity() {
         opening.visibility = View.GONE
         resultView.visibility = View.GONE
         screen.visibility = View.VISIBLE
+        // until the camera's first frame
+        screen.show(ScreenModel(Screen.PREPARE, "LOOK_STRAIGHT", Backdrop.LAVENDER), FrameGeometry(720, 1280, mirror = true))
         startSession()
     }
 
@@ -226,8 +241,19 @@ class MainActivity : GuidanceActivity() {
         // "Süre doldu" stays while its clip plays, then the result
         val wait = player.durationsMs["TIME_UP"] ?: 0L
         screen.post {
+            record(res)
             result = res
             screen.postDelayed({ showResult() }, wait + 300)
+        }
+    }
+
+    /** Writes the drop down, and the dose it was for as done. */
+    private fun record(res: SessionResult) {
+        if (res.dropCount == 0) return
+        val now = Plans.now().toInstant()
+        val dose = SessionIntent.dose(intent)
+        Plans.get(this).update { b ->
+            b.dropAt(now).let { if (AfterSession.of(res, dose) == AfterSession.DONE) it.markDone(dose!!, now) else it }
         }
     }
 

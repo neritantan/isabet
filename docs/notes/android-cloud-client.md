@@ -56,7 +56,7 @@ data (this also makes a new device id and drops unsent results).
 | --- | --- | --- |
 | 201 | `SAVED` | done |
 | 400, 413 | `REJECTED` | dropped: the same content would be refused again |
-| 401, 429, 503, anything else, timeout, no network | `QUEUED` | kept, tried once at the next app start |
+| 401, 429, 503, anything else, timeout, no network | `QUEUED` | kept, tried once at the next app start (modern app: each time its home screen opens, never during a session) |
 | no valid settings | `DISABLED` | not sent, not kept |
 
 - One attempt per result, 5 s to connect and 5 s to read.

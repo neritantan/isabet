@@ -5,13 +5,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
 
@@ -79,7 +76,7 @@ class ResultSender(
         try {
             val text = external.readText()
             if (CloudConfig.parse(text) != null) {
-                writeAtomically(configFile, text)
+                AtomicFile.write(configFile, text)
                 log("settings imported")
             } else {
                 log("settings file is not valid")
@@ -94,7 +91,7 @@ class ResultSender(
     fun deviceId(): String {
         val old = if (deviceIdFile.isFile) deviceIdFile.readText().trim() else ""
         if (UUID_V4.matches(old)) return old
-        return UUID.randomUUID().toString().also { writeAtomically(deviceIdFile, it) }
+        return UUID.randomUUID().toString().also { AtomicFile.write(deviceIdFile, it) }
     }
 
     /** Sends one result ([bodyFor] gets the device id). One attempt; see [UploadStatus]. */
@@ -115,11 +112,13 @@ class ResultSender(
 
     /**
      * Tries the kept results once, oldest first. Stops at the first one that has to
-     * stay (401, 429, 503, no network): the others would get the same answer.
+     * stay (401, 429, 503, no network): the others would get the same answer. [stop] is
+     * asked before each: true leaves the rest for later.
      */
-    fun retryQueued() {
+    fun retryQueued(stop: () -> Boolean = { false }) {
         val config = config() ?: return
         for (file in queued()) {
+            if (stop()) return
             if (post(config, file.readText()) == UploadStatus.QUEUED) return
             file.delete()
         }
@@ -134,7 +133,7 @@ class ResultSender(
         // Names sort by age, also when the clock stands still or was set back.
         val last = queued().lastOrNull()?.nameWithoutExtension?.toLongOrNull() ?: 0
         val file = outbox.resolve("%015d.json".format(java.util.Locale.ROOT, maxOf(now(), last + 1)))
-        writeAtomically(file, body)
+        AtomicFile.write(file, body)
         queued().dropLast(MAX_QUEUED).forEach { it.delete() }
         return file
     }
@@ -177,16 +176,5 @@ class ResultSender(
         /** The platform's own certificate and host name checks, unchanged; refuses anything but https. */
         fun openHttps(url: URL): HttpURLConnection =
             url.openConnection() as? HttpsURLConnection ?: throw IOException("not an https URL")
-
-        /** All or nothing: a crash leaves the old file or the new one, never half of one. */
-        private fun writeAtomically(file: File, text: String) {
-            Files.createDirectories(file.parentFile.toPath())
-            val tmp = File(file.path + ".tmp")
-            FileOutputStream(tmp).use {
-                it.write(text.toByteArray())
-                it.fd.sync()
-            }
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        }
     }
 }

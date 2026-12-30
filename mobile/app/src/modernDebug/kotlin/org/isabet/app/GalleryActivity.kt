@@ -13,13 +13,23 @@ import androidx.core.view.WindowInsetsCompat
 import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.app.ui.FrameGeometry
 import org.isabet.app.ui.GuidanceScreen
+import org.isabet.app.ui.AskPage
 import org.isabet.app.ui.OpeningView
+import org.isabet.app.ui.Page
 import org.isabet.app.ui.ResultView
+import org.isabet.app.ui.TodayPage
 import org.isabet.app.ui.UiTexts
 import org.isabet.core.Box
 import org.isabet.core.EnteredEye
 import org.isabet.core.SessionResult
 import org.isabet.core.SharedFiles
+import org.isabet.core.plan.Dose
+import org.isabet.core.plan.Eye
+import org.isabet.core.plan.MedicineAnswers
+import org.isabet.core.plan.PlanBook
+import org.isabet.core.plan.PlanEye
+import org.isabet.core.plan.PlanText
+import org.isabet.core.plan.Today
 import org.isabet.core.ui.AimLook
 import org.isabet.core.ui.Backdrop
 import org.isabet.core.ui.ResultText
@@ -28,6 +38,9 @@ import org.isabet.core.ui.ScreenModel
 import org.isabet.core.ui.TipMove
 import org.isabet.core.ui.VisionState
 import org.isabet.core.ui.Warnings
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * Debug only: every screen of the modern app with fake data, no camera, no
@@ -35,7 +48,7 @@ import org.isabet.core.ui.Warnings
  * launch, for screenshots:
  * `adb shell am start -n org.isabet.app.modern/org.isabet.app.GalleryActivity --es screen F07`
  * (F01..F15, D1 the camera found the drop, V1 vision mode, V2 the same with a drop, N1 neutral aim, N2 aim face lost, W:<alert id> a warning).
- * A tap goes to the next one.
+ * The screens around the session: see [SHELL]. A tap goes to the next one.
  */
 class GalleryActivity : ComponentActivity() {
     private lateinit var texts: UiTexts
@@ -68,6 +81,7 @@ class GalleryActivity : ComponentActivity() {
                 is GuidanceScreen -> v.setInsets(b.top, b.bottom, b.left, b.right)
                 is ResultView -> v.setInsets(b.top, b.bottom, b.left, b.right)
                 is OpeningView -> v.setInsets(b.top, b.bottom, b.left, b.right)
+                is Page -> v.setInsets(b.top, b.bottom, b.left, b.right)
             }
             insets
         }
@@ -117,7 +131,25 @@ class GalleryActivity : ComponentActivity() {
             name == "N2" -> guidance("F06", ScreenModel(Screen.AIM, "FACE_NOT_VISIBLE", lav, icon = Warnings.ICON["FACE_NOT_VISIBLE"], look = AimLook.FACE_LOST, ovalDashed = true))
             name == "N3" -> guidance(null, ScreenModel(Screen.COUNTDOWN, "DONT_SQUEEZE_EYE", lav, icon = Warnings.ICON["DONT_SQUEEZE_EYE"], secondsLeft = 4, arcsLeft = 4))
             name.startsWith("W:") -> place(name.removePrefix("W:"))
+            name in SHELL -> shell(name)
             else -> OpeningView(this, texts) { next() }
+        }
+    }
+
+    /** The screens around the session, with an invented plan on Wednesday 2027-01-06. */
+    private fun shell(name: String): View {
+        fun at(time: String) = LocalDateTime.parse("2027-01-06T$time").atZone(ZoneId.of("Europe/Istanbul"))
+        val times = listOf("09:00", "15:00", "21:00").map(LocalTime::parse)
+        fun plan(eye: PlanEye, medicine: String? = null) = PlanBook().add(MedicineAnswers(medicine, eye, times = times), at("08:00").toLocalDateTime(), "a")
+        fun PlanBook.done(time: String, eye: Eye = Eye.RIGHT) = at(time).let { markDone(Dose("a", eye, it.toLocalDateTime()), it.toInstant()).dropAt(it.toInstant()) }
+        fun today(b: PlanBook, time: String) = TodayPage(this, { next() }, { next() }).apply { show(Today.of(b, at(time)), at(time).toLocalDate()) }
+        return when (name) {
+            "T1" -> today(plan(PlanEye.RIGHT), "09:00")
+            "T2" -> today(plan(PlanEye.LEFT, "Blue bottle"), "15:25")
+            "T3" -> today(plan(PlanEye.RIGHT, "Blue bottle").done("09:00").done("15:00"), "18:45")
+            "T4" -> today(plan(PlanEye.RIGHT).done("09:00").done("15:00").done("21:00"), "21:05")
+            else -> AskPage(this, PlanText.early(Dose("a", Eye.RIGHT, at("21:00").toLocalDateTime()), at("15:40").toInstant(), at("18:45")),
+                getString(R.string.early_yes), getString(R.string.early_no), { next() }, { next() })
         }
     }
 
@@ -170,7 +202,9 @@ class GalleryActivity : ComponentActivity() {
     }
 
     companion object {
+        /** T1 a dose is due, T2 late, T3 the wait, T4 the day is done, T5 before its time. */
+        val SHELL = listOf("T1", "T2", "T3", "T4", "T5")
         val NAMES = listOf("F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14", "F15", "D1", "V1", "V2", "N1", "N2", "N3") +
-            Warnings.ICON.keys.map { "W:$it" }
+            Warnings.ICON.keys.map { "W:$it" } + SHELL
     }
 }

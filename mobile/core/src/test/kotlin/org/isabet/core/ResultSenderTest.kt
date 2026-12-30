@@ -209,6 +209,22 @@ class ResultSenderTest {
     }
 
     @Test
+    fun `asked to stop, the retry sends nothing more and keeps the rest`() {
+        answer = { 503 }
+        val s = configured()
+        for (n in 1..3) s.sendNo(n)
+        requests.clear()
+        answer = { 201 }
+        s.retryQueued { true }
+        assertTrue(requests.isEmpty())
+        s.retryQueued { requests.size == 1 }
+        assertEquals(listOf(1), sentNumbers())
+        assertEquals(2, outbox.size)
+        s.retryQueued()
+        assertEquals(listOf(1, 2, 3), sentNumbers())
+    }
+
+    @Test
     fun `the pushed settings are taken over and deleted`() {
         configured()
         assertFalse(external.exists())

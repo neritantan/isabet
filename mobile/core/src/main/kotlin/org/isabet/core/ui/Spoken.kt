@@ -23,9 +23,16 @@ enum class Spoken(val clip: String) {
     WELL_DONE_3_LEFT("well_done_3_left"),
     WELL_DONE_3("well_done_3"),
     WELL_DONE("well_done"),
-    MARK_DONE("mark_done");
+    MARK_DONE("mark_done"),
+    GUIDE_PLACE("guide_1"),
+    GUIDE_LOOK("guide_2"),
+    GUIDE_TILT("guide_3"),
+    GUIDE_SQUEEZE("guide_4");
 
     companion object {
+        /** The guide's cards, in order. */
+        val GUIDE = listOf(GUIDE_PLACE, GUIDE_LOOK, GUIDE_TILT, GUIDE_SQUEEZE)
+
         /** After a session: how many drops were counted, over which eye if that is known. Not that they went in. */
         fun wellDone(drops: Int, eye: Eye?): Spoken =
             entries.firstOrNull { it.clip == listOfNotNull("well_done", drops, eye?.name?.lowercase()).joinToString("_") } ?: WELL_DONE

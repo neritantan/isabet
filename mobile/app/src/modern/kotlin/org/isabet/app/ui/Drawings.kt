@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import androidx.core.graphics.PathParser
 import org.isabet.core.plan.DayMark
+import org.isabet.core.ui.Spoken
 import org.isabet.core.ui.WarningIcon
 
 /** One SVG path: data, fill (null: none), stroke and its width, dashes (in the view box's units). */
@@ -88,6 +89,47 @@ object Drawings {
 
     /** The wait for a dose. */
     val CLOCK = icon(Shape("M48 8A40 40 0 1 1 48 88A40 40 0 1 1 48 8Z", H), Shape("M48 24V48L64 58", null))
+
+    /** [BOTTLE] with its tip at ([x], [y]), [k] times as large. */
+    private fun bottle(x: Float, y: Float, k: Float): String {
+        fun p(dx: Int, dy: Int) = "${x + dx * k} ${y + dy * k}"
+        return "M${p(-11, -58)}L${p(11, -58)}Q${p(14, -58)} ${p(14, -55)}L${p(14, -26)}L${p(6, -16)}L${p(3, 0)}L${p(-3, 0)}L${p(-6, -16)}L${p(-14, -26)}L${p(-14, -55)}Q${p(-14, -58)} ${p(-11, -58)}Z"
+    }
+
+    private fun scene(vararg s: Shape) = Drawing(240f, 200f, s.toList())
+
+    /** The guide's cards, in the icons' style, view box 240 x 200. */
+    val GUIDE: Map<Spoken, Drawing> = mapOf(
+        // a phone on a table, a light
+        Spoken.GUIDE_PLACE to scene(
+            Shape("M24 182H216", null),
+            Shape("M88 36H152Q164 36 164 48V170Q164 182 152 182H88Q76 182 76 170V48Q76 36 88 36Z", H),
+            Shape("M112 50H128", null), Shape("M96 104C96 84 106 76 120 76S144 84 144 104C144 122 134 132 120 132S96 122 96 104Z", Theme.WHITE),
+            Shape("M112 98V100M128 98V100M112 114Q120 120 128 114", null, strokeW = 5f),
+            Shape("M206 34A14 14 0 0 1 206 62A14 14 0 0 1 206 34Z", Theme.PEACH_BRIGHT), Shape("M206 14V20M206 76V82M172 48H178M234 48H240M182 24L187 29M230 24L225 29M182 72L187 67M230 72L225 67", null, strokeW = 5f),
+        ),
+        // a face that looks straight ahead, in the camera's frame
+        Spoken.GUIDE_LOOK to scene(
+            Shape("M60 44V28Q60 16 72 16H88M152 16H168Q180 16 180 28V44M180 156V172Q180 184 168 184H152M88 184H72Q60 184 60 172V156", null),
+            Shape("M78 96A42 46 0 0 1 162 96C162 130 144 150 120 150S78 130 78 96Z", H),
+            Shape("M90 94Q103 78 116 94Q103 110 90 94ZM124 94Q137 78 150 94Q137 110 124 94Z", Theme.WHITE, strokeW = 4f),
+            Shape("M103 89A5 5 0 0 1 103 99A5 5 0 0 1 103 89ZM137 89A5 5 0 0 1 137 99A5 5 0 0 1 137 89Z", N, null), Shape("M106 126Q120 136 134 126", null, strokeW = 5f),
+        ),
+        // a head from the side, tilted back, the bottle above its eye
+        Spoken.GUIDE_TILT to scene(
+            Shape("M112 150L104 196M158 160Q160 182 178 196", null),
+            Shape("M171 91C153 73 130 72 114 87L91 92Q86 94 89 99L93 104Q86 105 86 112Q80 112 81 119Q70 128 78 139L99 152C107 164 124 173 141 170C165 166 181 148 184 131C187 115 181 101 171 91Z", H),
+            Shape("M114 96Q124 98 126 107", null, strokeW = 5f),
+            Shape(bottle(108f, 62f, 0.72f), Theme.WHITE),
+            Shape("M190 62Q216 86 206 124M224 111L206 124L197 104", null, strokeW = 5f),
+        ),
+        // a drop on its way to an eye that closes
+        Spoken.GUIDE_SQUEEZE to scene(
+            Shape(bottle(120f, 72f, 1.05f), H),
+            Shape("M120 84C120 84 132 97 132 105A12 11 0 0 1 108 105C108 97 120 84 120 84Z", Theme.DROP_BLUE, strokeW = 5f),
+            Shape("M62 136Q120 184 178 136", null), Shape("M76 156L66 168M102 168L97 183M138 168L143 183M164 156L174 168", null),
+        ),
+    )
 
     /** My eye care. */
     val EYE = icon(Shape(OPEN_EYE, Theme.WHITE), Shape("M48 36A12 12 0 0 1 48 60A12 12 0 0 1 48 36Z", N))

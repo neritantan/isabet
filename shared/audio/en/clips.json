@@ -23,5 +23,9 @@
   "well_done_3_left": "Well done. Three drops, left eye.",
   "well_done_3": "Well done. Three drops.",
   "well_done": "Well done.",
-  "mark_done": "Mark this dose as done?"
+  "mark_done": "Mark this dose as done?",
+  "guide_1": "Place the phone upright in front of you, in good light.",
+  "guide_2": "Look straight at the camera while I measure.",
+  "guide_3": "Tilt your head back and hold the bottle above your eye. Follow my voice.",
+  "guide_4": "Squeeze one drop, then close your eye gently until I tell you. Do not touch your eye with the bottle."
 }

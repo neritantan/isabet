@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat
 import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.app.ui.FrameGeometry
 import org.isabet.app.ui.GuidanceScreen
+import org.isabet.app.ui.GuidePage
 import org.isabet.app.ui.AfterDropPage
 import org.isabet.app.ui.AskPage
 import org.isabet.app.ui.CarePage
@@ -178,6 +179,7 @@ class GalleryActivity : ComponentActivity() {
                     else -> ask(voice.text(Spoken.MARK_DONE), "Right eye, 21:00", { next() }, { next() })
                 }
             }
+            "G1", "G2", "G3", "G4" -> Spoken.GUIDE[name[1] - '1'].let { GuidePage(this, it, voice.text(it), { next() }, { next() }) }
             "C1", "C2", "C3", "C4" -> {
                 val from = LocalDateTime.parse("2027-01-04T08:00")
                 var b = PlanBook().add(MedicineAnswers("Blue bottle", PlanEye.RIGHT, times = times, length = 11), from, "a")
@@ -187,7 +189,7 @@ class GalleryActivity : ComponentActivity() {
                 fun drop(time: String, eye: Eye?, closed: Long?) = PastDrop(at(time).toInstant(), eye, 1, closed)
                 val past = PastList(listOf(drop("15:02", Eye.RIGHT, 10), drop("09:04", null, null), PastDrop(at("09:04").minusDays(1).toInstant(), Eye.RIGHT, 2, 9)), fresh = false)
                 when (name) {
-                    "C1" -> CarePage(this, b, now) { next() }.apply { show(past, asking = false) }
+                    "C1" -> CarePage(this, b, now, { next() }) { next() }.apply { show(past, asking = false) }
                     "C2" -> TodayDosesPage(this, b.dosesOn(now.toLocalDate(), now.toLocalDateTime())) { next() }
                     "C3" -> PastPage(this, now) { next() }.apply { show(past, asking = false) }
                     else -> WeekPage(this, DayMark.week(b, now.plusDays(1)), now.plusDays(1).toLocalDate()) { next() }
@@ -278,9 +280,10 @@ class GalleryActivity : ComponentActivity() {
          * P0 the opening screen without a plan, P1..P6 the questions, PA another one;
          * M1 my medicines, M2 one of them, M3 taking it out;
          * A1, A2 after a drop, A3 when the app cannot say whether the dose was done;
-         * C1 my eye care, C2 today's doses, C3 past drops without a connection, C4 this week.
+         * C1 my eye care, C2 today's doses, C3 past drops without a connection, C4 this week;
+         * G1..G4 the guide.
          */
-        val SHELL = listOf("T1", "T2", "T3", "T4", "T5", "P0") + PLAN + listOf("PA", "M1", "M2", "M3", "A1", "A2", "A3", "C1", "C2", "C3", "C4")
+        val SHELL = listOf("T1", "T2", "T3", "T4", "T5", "P0") + PLAN + listOf("PA", "M1", "M2", "M3", "A1", "A2", "A3", "C1", "C2", "C3", "C4", "G1", "G2", "G3", "G4")
         val NAMES = listOf("F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "D1", "V1", "V2", "N1", "N2", "N3") +
             Warnings.ICON.keys.map { "W:$it" } + SHELL
     }

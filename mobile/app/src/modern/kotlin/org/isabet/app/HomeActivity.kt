@@ -21,6 +21,7 @@ import org.isabet.app.ui.CarePage
 import org.isabet.app.ui.CareTopic
 import org.isabet.app.ui.MedicinePage
 import org.isabet.app.ui.MedicinesPage
+import org.isabet.app.ui.GuidePage
 import org.isabet.app.ui.Page
 import org.isabet.app.ui.PastPage
 import org.isabet.app.ui.QuestionPage
@@ -41,6 +42,8 @@ import org.isabet.core.plan.PlanQuestions
 import org.isabet.core.plan.PlanText
 import org.isabet.core.plan.Today
 import org.isabet.core.plan.Today.Companion.dose
+import org.isabet.core.ui.Spoken
+import java.io.IOException
 
 /**
  * The modern app outside a session: what is next today, and everything around it. No
@@ -106,7 +109,7 @@ class HomeActivity : ComponentActivity() {
         }
         setContentView(all)
         onBackPressedDispatcher.addCallback(this, onBack)
-        showToday()
+        if (guideSeen.exists() || plans.book.medicines.isNotEmpty()) showToday() else firstGuide()
     }
 
     override fun onStart() {
@@ -175,6 +178,24 @@ class HomeActivity : ComponentActivity() {
         plans.book.dosesOn(now.toLocalDate(), now.toLocalDateTime()) to DayMark.week(plans.book, now)
     }
 
+    // ---- the guide ----
+
+    /** Kept out of backups: another phone, another first time. */
+    private val guideSeen get() = noBackupFilesDir.resolve("guide_seen")
+
+    /** At the first start, before the plan: its last Next goes on to the plan's questions, Skip to the opening screen. */
+    private fun firstGuide() = guide(0, onFirstBack = null) { skipped ->
+        try { guideSeen.createNewFile() } catch (_: IOException) {} // no room: it shows once more
+        if (skipped) showToday() else ask(PlanQuestions(), null) { showToday() }
+    }
+
+    private fun guide(card: Int, onFirstBack: (() -> Unit)?, leave: (skipped: Boolean) -> Unit) {
+        val say = Spoken.GUIDE.getOrNull(card) ?: return leave(false)
+        show(GuidePage(this, say, voice.text(say), onNext = { guide(card + 1, onFirstBack, leave) }, onSkip = { leave(true) }),
+            onBack = if (card == 0) onFirstBack else ({ guide(card - 1, onFirstBack, leave) }))
+        voice.say(say)
+    }
+
     // ---- Today ----
 
     private fun showToday() {
@@ -216,7 +237,7 @@ class HomeActivity : ComponentActivity() {
     private var asking = false
 
     private fun showCare() {
-        val page = CarePage(this, plans.book, Plans.now()) { topic ->
+        val page = CarePage(this, plans.book, Plans.now(), onGuide = { guide(0, onFirstBack = { showCare() }) { showCare() } }) { topic ->
             when (topic) {
                 CareTopic.TODAY -> showTodayDoses()
                 CareTopic.MEDICINES -> showMedicines()

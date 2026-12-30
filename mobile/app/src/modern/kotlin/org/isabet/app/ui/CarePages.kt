@@ -24,7 +24,7 @@ import java.util.Locale
 enum class CareTopic { TODAY, MEDICINES, PAST, WEEK }
 
 /** My eye care: four cards under each other; the whole card is the button of its topic. */
-class CarePage(ctx: Context, book: PlanBook, now: ZonedDateTime, onOpen: (CareTopic) -> Unit) : Page(ctx) {
+class CarePage(ctx: Context, book: PlanBook, now: ZonedDateTime, onGuide: () -> Unit, onOpen: (CareTopic) -> Unit) : Page(ctx) {
     private val last = Kit.text(ctx, 26f)
     private val zone = now.zone
     private val at = now
@@ -54,7 +54,7 @@ class CarePage(ctx: Context, book: PlanBook, now: ZonedDateTime, onOpen: (CareTo
 
         val week = card(R.string.week) { onOpen(CareTopic.WEEK) }
         put(WeekRow(ctx, DayMark.week(book, now), t.toLocalDate()), top = 14f, to = week)
-        put(View(ctx), h = 8f)
+        put(Kit.calmButton(ctx, s(R.string.care_guide), onClick = onGuide), top = 18f)
     }
 
     private fun card(title: Int, open: () -> Unit): LinearLayout = put(Kit.card(context, open), top = 14f).also {

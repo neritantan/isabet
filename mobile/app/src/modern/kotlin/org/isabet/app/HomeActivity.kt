@@ -9,18 +9,25 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.app.ui.AskPage
+import org.isabet.app.ui.MedicinePage
+import org.isabet.app.ui.MedicinesPage
 import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.Page
+import org.isabet.app.ui.QuestionPage
 import org.isabet.app.ui.TodayPage
 import org.isabet.app.ui.UiTexts
 import org.isabet.core.SharedFiles
 import org.isabet.core.plan.Dose
+import org.isabet.core.plan.Medicine
+import org.isabet.core.plan.MedicineText
+import org.isabet.core.plan.PlanQuestions
 import org.isabet.core.plan.PlanText
 import org.isabet.core.plan.Today
 import org.isabet.core.plan.Today.Companion.dose
@@ -36,6 +43,7 @@ import org.isabet.core.plan.Today.Companion.dose
 class HomeActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var texts: UiTexts
+    private lateinit var voice: Voice
     private val main = Handler(Looper.getMainLooper())
     private val plans get() = Plans.get(this)
     private var insets = IntArray(4)
@@ -67,6 +75,7 @@ class HomeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val language = SharedFiles.rules(GuidanceActivity.RULES_OVERRIDE).getValue("language").jsonPrimitive.content
         texts = UiTexts(this, language, SharedFiles.alerts())
+        voice = Voice(this)
         root = FrameLayout(this)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, i ->
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
@@ -96,6 +105,7 @@ class HomeActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        voice.stop()
         main.removeCallbacks(minute)
     }
 
@@ -118,6 +128,7 @@ class HomeActivity : ComponentActivity() {
     }
 
     private fun show(v: View, onBack: (() -> Unit)?) {
+        voice.stop()
         today = v as? TodayPage
         opening = v is OpeningView
         back = onBack
@@ -132,8 +143,8 @@ class HomeActivity : ComponentActivity() {
     private fun showToday() {
         val now = Plans.now()
         when (val t = Today.of(plans.book, now)) {
-            Today.NoPlan -> show(OpeningView(this, texts) { start(null) }, null)
-            else -> show(TodayPage(this, onStart = { startDue() }, onEarly = { askEarly() }).also { it.show(t, now.toLocalDate()) }, null)
+            Today.NoPlan -> show(OpeningView(this, texts, onPlan = { ask(PlanQuestions(), null) { showToday() } }) { start(null) }, null)
+            else -> show(TodayPage(this, onStart = { startDue() }, onEarly = { askEarly() }, onMedicines = { showMedicines() }).also { it.show(t, now.toLocalDate()) }, null)
         }
     }
 
@@ -157,10 +168,52 @@ class HomeActivity : ComponentActivity() {
         if (t is Today.Due) return startDue() // its time has just come
         val dose = t.dose()?.dose
         val question = PlanText.early(dose ?: (t as? Today.Over)?.next?.dose, plans.book.lastDrop, now)
-        show(AskPage(this, question, getString(R.string.early_yes), getString(R.string.early_no), onYes = { showToday(); start(dose) }, onNo = { showToday() })) { showToday() }
+        show(AskPage(this, question, getString(R.string.early_yes), getString(R.string.early_no), onMain = { showToday(); start(dose) }, onOther = { showToday() })) { showToday() }
     }
 
+    // ---- the plan ----
+
+    /** The questions for a new medicine, or for a change to [id]; [leave]: Back on the first one. */
+    private fun ask(q: PlanQuestions, id: String?, leave: () -> Unit) {
+        if (q.step == PlanQuestions.Step.FINISHED) return finished(q, id)
+        fun go() = ask(q, id, leave)
+        show(QuestionPage(this, q, voice.text(q.spoken), go = { go() }, leave = leave)) { if (q.back()) go() else leave() }
+        voice.say(q.spoken)
+    }
+
+    /** Saves at once, so nothing is lost if the app is closed at "Add another?". */
+    private fun finished(q: PlanQuestions, id: String?) {
+        val answers = q.answers ?: return showToday()
+        val now = Plans.now().toLocalDateTime()
+        val saved = plans.update { if (id == null) it.add(answers, now) else it.change(id, answers, now) }
+        if (!saved) Toast.makeText(this, R.string.plan_not_saved, Toast.LENGTH_LONG).show()
+        if (id != null) return showMedicines()
+        show(AskPage(this, voice.text(q.spoken), getString(R.string.plan_another_no), getString(R.string.plan_another_yes),
+            onMain = { showToday() }, onOther = { ask(PlanQuestions(), null) { showToday() } })) { showToday() }
+        voice.say(q.spoken)
+    }
+
+    private fun showMedicines() {
+        show(MedicinesPage(this, plans.book, Plans.now().toLocalDateTime(), onOpen = { showMedicine(it) },
+            onAdd = { ask(PlanQuestions(), null) { showMedicines() } }, onBack = { showToday() })) { showToday() }
+    }
+
+    private fun showMedicine(m: Medicine) {
+        show(MedicinePage(this, plans.book, m, Plans.now().toLocalDateTime(), onChange = { ask(PlanQuestions(m.answers), m.id) { showMedicine(m) } },
+            onRemove = { askRemove(m) }, onBack = { showMedicines() })) { showMedicines() }
+    }
+
+    /** The second step of taking a medicine out: says which one, and keeping it is the large button. */
+    private fun askRemove(m: Medicine) {
+        show(AskPage(this, MedicineText.removeQuestion(m.answers), getString(R.string.medicine_keep), getString(R.string.medicine_remove_yes),
+            onMain = { showMedicine(m) },
+            onOther = { plans.update { it.remove(m.id, Plans.now().toLocalDateTime()) }; showMedicines() })) { showMedicine(m) }
+    }
+
+    // ---- the session ----
+
     private fun start(dose: Dose?) {
+        voice.stop()
         ResultUploader.get(this).quiet = true // no network during the session
         startActivity(SessionIntent.make(this, dose))
     }

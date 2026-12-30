@@ -3,5 +3,14 @@
   "tip_not_over_eye_right": "Move the bottle a little to the right.",
   "tip_not_over_eye_up": "Raise the bottle.",
   "calibration_start": "Look straight at the camera and keep still. This takes a few seconds.",
-  "calibration_done": "Good. Now bring the bottle above your eye."
+  "calibration_done": "Good. Now bring the bottle above your eye.",
+  "plan_name": "What is your medicine called?",
+  "plan_eye": "Which eye is it for?",
+  "plan_days": "Which days do you use it?",
+  "plan_which_days": "Choose the days.",
+  "plan_count": "How many times a day?",
+  "plan_first_time": "What time is the first drop?",
+  "plan_next_time": "What time is the next drop?",
+  "plan_length": "How long will you use it?",
+  "plan_another": "Add another?"
 }

@@ -214,8 +214,8 @@ class FaceView(ctx: Context) : View(ctx) {
     }
 }
 
-/** The opening screen (5.1): the drop, the app's name, the sentence and "Başla". */
-class OpeningView(ctx: Context, texts: UiTexts, onStart: () -> Unit) : LinearLayout(ctx) {
+/** The opening screen (5.1): the drop, the app's name, the sentence and "Başla"; with [onPlan], also the way to a medicine plan. */
+class OpeningView(ctx: Context, texts: UiTexts, onPlan: (() -> Unit)? = null, onStart: () -> Unit) : LinearLayout(ctx) {
     private val d = Theme.dp(ctx, 1f)
     val start: TextView
 
@@ -242,7 +242,8 @@ class OpeningView(ctx: Context, texts: UiTexts, onStart: () -> Unit) : LinearLay
             background = GradientDrawable().apply { setColor(Theme.NAVY); cornerRadius = 48 * d }
             setOnClickListener { onStart() }
         }
-        addView(start, LayoutParams(-1, (224 * d).toInt()))
+        addView(start, LayoutParams(-1, ((if (onPlan == null) 224 else 170) * d).toInt()))
+        if (onPlan != null) addView(Kit.calmButton(ctx, ctx.getString(R.string.plan_add), onClick = onPlan), LayoutParams(-1, -2).apply { topMargin = (12 * d).toInt() })
     }
 
     fun setInsets(top: Int, bottom: Int, left: Int, right: Int) {

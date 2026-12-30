@@ -21,10 +21,10 @@ class Plans private constructor(app: Context) {
     var book: PlanBook = store.load()
         private set
 
-    /** Changes the plan and writes it down. */
-    fun update(change: (PlanBook) -> PlanBook) {
+    /** Changes the plan and writes it down. False: only this run of the app knows the change. */
+    fun update(change: (PlanBook) -> PlanBook): Boolean {
         book = change(book).pruned(now().toLocalDateTime())
-        store.save(book)
+        return store.save(book)
     }
 
     companion object {

@@ -14,8 +14,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.app.ui.FrameGeometry
 import org.isabet.app.ui.GuidanceScreen
 import org.isabet.app.ui.AskPage
+import org.isabet.app.ui.MedicinePage
+import org.isabet.app.ui.MedicinesPage
 import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.Page
+import org.isabet.app.ui.QuestionPage
 import org.isabet.app.ui.ResultView
 import org.isabet.app.ui.TodayPage
 import org.isabet.app.ui.UiTexts
@@ -26,8 +29,10 @@ import org.isabet.core.SharedFiles
 import org.isabet.core.plan.Dose
 import org.isabet.core.plan.Eye
 import org.isabet.core.plan.MedicineAnswers
+import org.isabet.core.plan.MedicineText
 import org.isabet.core.plan.PlanBook
 import org.isabet.core.plan.PlanEye
+import org.isabet.core.plan.PlanQuestions
 import org.isabet.core.plan.PlanText
 import org.isabet.core.plan.Today
 import org.isabet.core.ui.AimLook
@@ -35,9 +40,11 @@ import org.isabet.core.ui.Backdrop
 import org.isabet.core.ui.ResultText
 import org.isabet.core.ui.Screen
 import org.isabet.core.ui.ScreenModel
+import org.isabet.core.ui.Spoken
 import org.isabet.core.ui.TipMove
 import org.isabet.core.ui.VisionState
 import org.isabet.core.ui.Warnings
+import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -142,15 +149,41 @@ class GalleryActivity : ComponentActivity() {
         val times = listOf("09:00", "15:00", "21:00").map(LocalTime::parse)
         fun plan(eye: PlanEye, medicine: String? = null) = PlanBook().add(MedicineAnswers(medicine, eye, times = times), at("08:00").toLocalDateTime(), "a")
         fun PlanBook.done(time: String, eye: Eye = Eye.RIGHT) = at(time).let { markDone(Dose("a", eye, it.toLocalDateTime()), it.toInstant()).dropAt(it.toInstant()) }
-        fun today(b: PlanBook, time: String) = TodayPage(this, { next() }, { next() }).apply { show(Today.of(b, at(time)), at(time).toLocalDate()) }
+        fun today(b: PlanBook, time: String) = TodayPage(this, { next() }, { next() }, { next() }).apply { show(Today.of(b, at(time)), at(time).toLocalDate()) }
         return when (name) {
             "T1" -> today(plan(PlanEye.RIGHT), "09:00")
             "T2" -> today(plan(PlanEye.LEFT, "Blue bottle"), "15:25")
             "T3" -> today(plan(PlanEye.RIGHT, "Blue bottle").done("09:00").done("15:00"), "18:45")
             "T4" -> today(plan(PlanEye.RIGHT).done("09:00").done("15:00").done("21:00"), "21:05")
+            "P0" -> OpeningView(this, texts, onPlan = { next() }) { next() }
+            in PLAN -> QuestionPage(this, questions(name), voice.text(questions(name).spoken), { next() }, { next() })
+            "PA" -> AskPage(this, voice.text(Spoken.PLAN_ANOTHER), getString(R.string.plan_another_no), getString(R.string.plan_another_yes), { next() }, { next() })
+            "M1", "M2", "M3" -> {
+                val now = at("08:30").toLocalDateTime()
+                val b = PlanBook().add(MedicineAnswers("Blue bottle", PlanEye.RIGHT, times = times, length = 9), now, "a").add(MedicineAnswers(eye = PlanEye.BOTH, times = times.take(1)), now, "b")
+                val m = b.current.first()
+                when (name) {
+                    "M1" -> MedicinesPage(this, b, now, { next() }, { next() }, { next() })
+                    "M2" -> MedicinePage(this, b, m, now, { next() }, { next() }, { next() })
+                    else -> AskPage(this, MedicineText.removeQuestion(m.answers), getString(R.string.medicine_keep), getString(R.string.medicine_remove_yes), { next() }, { next() })
+                }
+            }
             else -> AskPage(this, PlanText.early(Dose("a", Eye.RIGHT, at("21:00").toLocalDateTime()), at("15:40").toInstant(), at("18:45")),
                 getString(R.string.early_yes), getString(R.string.early_no), { next() }, { next() })
         }
+    }
+
+    private val voice by lazy { Voice(this) }
+
+    /** The plan's questions, stopped at [name]'s. */
+    private fun questions(name: String) = PlanQuestions(if (name == "P3b") MedicineAnswers(times = listOf(LocalTime.NOON), days = setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY)) else null).apply {
+        val steps = PLAN.indexOf(name)
+        if (steps > 0) name("Blue bottle")
+        if (steps > 1) eye(PlanEye.RIGHT)
+        if (name == "P3b") return@apply chooseDays()
+        if (steps > 3) everyDay()
+        if (steps > 4) { count(2); countChosen(); timeChosen() }
+        if (steps > 5) { timeChosen(); timeChosen() }
     }
 
     /** Vision mode over the scene, with invented places that follow the drawing's face. */
@@ -202,8 +235,15 @@ class GalleryActivity : ComponentActivity() {
     }
 
     companion object {
-        /** T1 a dose is due, T2 late, T3 the wait, T4 the day is done, T5 before its time. */
-        val SHELL = listOf("T1", "T2", "T3", "T4", "T5")
+        /** The plan's questions: name, eye, days, which days, how often, a time, how long. */
+        private val PLAN = listOf("P1", "P2", "P3", "P3b", "P4", "P5", "P6")
+
+        /**
+         * T1 a dose is due, T2 late, T3 the wait, T4 the day is done, T5 before its time;
+         * P0 the opening screen without a plan, P1..P6 the questions, PA another one;
+         * M1 my medicines, M2 one of them, M3 taking it out.
+         */
+        val SHELL = listOf("T1", "T2", "T3", "T4", "T5", "P0") + PLAN + listOf("PA", "M1", "M2", "M3")
         val NAMES = listOf("F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14", "F15", "D1", "V1", "V2", "N1", "N2", "N3") +
             Warnings.ICON.keys.map { "W:$it" } + SHELL
     }

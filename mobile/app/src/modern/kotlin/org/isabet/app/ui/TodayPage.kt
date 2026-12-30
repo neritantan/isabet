@@ -16,7 +16,7 @@ import java.time.LocalDate
  * Today with a plan: a dose whose time has come, the wait for the next one, or a finished
  * day. Whole minutes only. [onStart]: at once, for a due dose; [onEarly]: before its time.
  */
-class TodayPage(ctx: Context, private val onStart: () -> Unit, private val onEarly: () -> Unit) : Page(ctx) {
+class TodayPage(ctx: Context, private val onStart: () -> Unit, private val onEarly: () -> Unit, private val onMedicines: () -> Unit) : Page(ctx) {
     private enum class Kind { DUE, WAITING, OVER }
 
     private var kind: Kind? = null
@@ -80,7 +80,7 @@ class TodayPage(ctx: Context, private val onStart: () -> Unit, private val onEar
                 time = put(Kit.text(ctx, 42f, 700, center = true), top = 4f)
                 name = put(Kit.text(ctx, 28f, center = true), top = 10f)
                 spring()
-                put(Kit.mainButton(ctx, s(R.string.today_start), sp = 60f, minH = 190f, onClick = onStart), top = 20f)
+                put(Kit.mainButton(ctx, s(R.string.today_start), sp = 60f, minH = 170f, onClick = onStart), top = 20f)
             }
             Kind.WAITING -> {
                 spring()
@@ -100,6 +100,7 @@ class TodayPage(ctx: Context, private val onStart: () -> Unit, private val onEar
                 put(Kit.calmButton(ctx, s(R.string.today_early), onClick = onEarly), top = 20f)
             }
         }
+        put(Kit.quietButton(ctx, s(R.string.medicines), onClick = onMedicines), top = 8f)
     }
 }
 

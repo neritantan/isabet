@@ -76,6 +76,12 @@ These decisions come before the spec below.
   - A drop makes the dose done only over the eye the plan names (`AfterSession`).
   - Both eyes are two doses, the right one first. Of several due doses the one whose time came last shows first.
   - Times are the phone's wall clock: 09:00 stays 09:00 in another time zone.
+- **The plan's questions** (`PlanQuestions`, `QuestionPage`): one on each screen, said by the recorded voice as it is written; silent while TalkBack reads.
+  - Skip takes what is shown, or leaves the answer out: no name, no eye (any eye then counts), every day, once a day, the suggested time, ongoing. If every question is skipped, nothing is saved.
+  - Up to 8 times a day. Suggested times lie evenly between 09:00 and 21:00; hours and minutes (5 at a time) have their own − and +.
+  - It is saved after the last question, before "Add another?".
+  - A change is for the future: past days keep the plan they had, and the days of a length that is not changed go on counting. A removed medicine's name is erased from the file. Removing takes two steps, and the large button keeps it.
+  - The keyboard is told not to learn the name.
 - **Pages** (`ui/Page.kt`) are one column that scrolls: with a large system font they grow, and nothing is cut. Every button is at least 64 dp high, with a TalkBack label. Nothing needs a long press or a swipe.
 
 ---

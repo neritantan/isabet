@@ -86,6 +86,26 @@ object Kit {
     fun quietButton(ctx: Context, label: String, sp: Float = 26f, onClick: () -> Unit): TextView =
         button(ctx, label, sp, MIN_BUTTON_DP, Theme.NAVY, 600, press(Color.TRANSPARENT, 0, 32f, ctx), onClick).apply { paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG }
 
+    /** One of a few answers; the [chosen] one is blue with a check, and TalkBack says so. */
+    fun choiceButton(ctx: Context, label: String, chosen: Boolean, sp: Float = 34f, minH: Float = 88f, onClick: () -> Unit): TextView =
+        button(ctx, label, sp, minH, Theme.NAVY, 700, press(Theme.WHITE, Theme.NAVY, 36f, ctx), onClick).also { choose(it, label, chosen) }
+
+    fun choose(b: TextView, label: String, chosen: Boolean) {
+        b.background = press(if (chosen) Theme.HIGHLIGHT else Theme.WHITE, Theme.NAVY, 36f, b.context)
+        b.text = if (chosen) "✓\u00A0$label" else label
+        b.contentDescription = if (chosen) "$label, ${b.context.getString(org.isabet.app.R.string.chosen)}" else label
+    }
+
+    /** A white card with lines of text; the whole card is the button. */
+    fun card(ctx: Context, onClick: (() -> Unit)?): LinearLayout = LinearLayout(ctx).apply {
+        val d = Theme.dp(ctx, 1f)
+        orientation = LinearLayout.VERTICAL
+        setPadding((22 * d).toInt(), (20 * d).toInt(), (22 * d).toInt(), (20 * d).toInt())
+        minimumHeight = (MIN_BUTTON_DP * d).toInt()
+        background = press(Theme.WHITE, 0, 32f, ctx)
+        if (onClick != null) asButton(this, onClick)
+    }
+
     private fun button(ctx: Context, label: String, sp: Float, minH: Float, color: Int, weight: Int, bg: Drawable, onClick: () -> Unit) =
         text(ctx, sp, weight, center = true, lh = 1.15f).apply {
             text = label
@@ -129,14 +149,14 @@ object Kit {
         .replace(Regex("(Right|Left) eye, "), "$1\u00A0eye,\u00A0").replace(Regex("(day|tomorrow) (\\d\\d:)"), "$1\u00A0$2")
 }
 
-/** One question with two answers; [yes] is the large one. */
-class AskPage(ctx: Context, question: String, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit) : Page(ctx) {
+/** One question with two answers; [main] is the large one: what does no harm if it is pressed by mistake. */
+class AskPage(ctx: Context, question: String, main: String, other: String, onMain: () -> Unit, onOther: () -> Unit) : Page(ctx) {
     init {
         spring()
         // each sentence on its own line
         put(Kit.title(ctx, 38f).apply { text = Kit.together(question).replace(". ", ".\n"); setLineHeight((textSize * 1.3f).toInt()) })
         spring()
-        put(Kit.mainButton(ctx, yes, onClick = onYes), top = 24f)
-        put(Kit.calmButton(ctx, no, sp = 32f, minH = 88f, onClick = onNo), top = 14f)
+        put(Kit.mainButton(ctx, main, onClick = onMain), top = 24f)
+        put(Kit.calmButton(ctx, other, sp = 32f, minH = 88f, onClick = onOther), top = 14f)
     }
 }

@@ -13,4 +13,39 @@
     <string name="today_then">Next: {time}</string>
     <string name="early_yes">Start now</string>
     <string name="early_no">Not now</string>
+
+    <string name="back">Back</string>
+    <string name="next">Next</string>
+    <string name="skip">Skip</string>
+    <!-- After the name of a choice, for TalkBack. -->
+    <string name="chosen">chosen</string>
+    <string name="plan_add">Add my medicine</string>
+    <string name="plan_name_hint">Medicine name</string>
+    <string name="plan_right">Right eye</string>
+    <string name="plan_left">Left eye</string>
+    <string name="plan_both">Both eyes</string>
+    <string name="plan_every_day">Every day</string>
+    <string name="plan_choose_days">Choose days</string>
+    <string name="plan_no_day">Choose at least one day.</string>
+    <string name="plan_fewer">One time less</string>
+    <string name="plan_more">One time more</string>
+    <string name="plan_drop_of">Drop {n} of {all}</string>
+    <string name="plan_hour">Hour</string>
+    <string name="plan_hour_earlier">One hour earlier</string>
+    <string name="plan_hour_later">One hour later</string>
+    <string name="plan_minute">Minute</string>
+    <string name="plan_minute_earlier">Five minutes earlier</string>
+    <string name="plan_minute_later">Five minutes later</string>
+    <string name="plan_same_time">You already have a drop at {time}.</string>
+    <string name="plan_ongoing">Ongoing</string>
+    <string name="plan_another_yes">Add another</string>
+    <string name="plan_another_no">No, that is all</string>
+    <string name="plan_not_saved">The plan could not be saved on this phone.</string>
+    <string name="medicines">My medicines</string>
+    <string name="medicines_none">No medicine yet.</string>
+    <string name="medicines_add">Add a medicine</string>
+    <string name="medicine_change">Change</string>
+    <string name="medicine_remove">Remove</string>
+    <string name="medicine_keep">No, keep it</string>
+    <string name="medicine_remove_yes">Yes, remove it</string>
 </resources>

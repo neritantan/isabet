@@ -2,8 +2,8 @@
 
 A second drop finder next to the one in use (`DropFinder`). It needs no trained
 model. In trial mode it runs when asked for and only writes to the log. Outside trial
-mode version 3 (below) would send DROP if `AUTOMATIC_DROP` were on; that stays `false`,
-so today nothing is sent.
+mode version 3 (below) sends DROP: `AUTOMATIC_DROP` is on since exam3 and the live
+trial on the phone (branch `feat/automatic-drop-on`). The DAMLA button stays as a backup.
 
 **Do not merge or switch over before the exam.** The method is measured once on a
 recording that did not exist when it was made. Until then every number about how many

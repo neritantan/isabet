@@ -722,11 +722,13 @@ abstract class GuidanceActivity : ComponentActivity() {
         const val DROP_TAG = "IsabetDrop"
 
         /**
-         * Whether a fall the camera finds sends DROP. Off: the finder runs only
-         * in trial mode (`--ez drop_trial true`), which logs and sends nothing;
-         * DROP comes from the DAMLA button only. Enes decides when to turn it on.
+         * Whether a fall the camera finds sends DROP. On: outside trial mode version 3
+         * finds the drop and sends DROP; the DAMLA button stays as a backup, and
+         * [DropGate] counts a press and a camera report on the same drop once. Trial
+         * mode (`--ez drop_trial true`) still only logs and sends nothing. Turned on by
+         * Enes after exam3 (20/20, 0 false alarms) and the live trial on the phone.
          */
-        const val AUTOMATIC_DROP = false
+        const val AUTOMATIC_DROP = true
 
         /** This many tips waiting for the drop thread (~40 ms apart): it is behind. */
         const val DROP_MAX_WAITING = 3

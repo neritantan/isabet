@@ -301,8 +301,14 @@ class MainActivity : GuidanceActivity() {
         opening.visibility = View.VISIBLE
     }
 
+    override fun onStart() {
+        super.onStart()
+        DoseAlarm.sessionBegins(this)
+    }
+
     override fun onStop() {
         super.onStop()
+        DoseAlarm.sessionEnds(this)
         voice.stop()
     }
 

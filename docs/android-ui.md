@@ -85,6 +85,12 @@ These decisions come before the spec below.
   - Past drops come from `GET /v1/results` (`PastDrops`, `ResultSender.pastDrops`). The last list is kept on the phone and shows without a connection, with a line that says so. A field that is not known is not shown. They are the sessions, not the plan's doses.
   - This week, Monday to Sunday: every dose done is a full circle with a check, some of them half a circle, none an empty circle with a line through it. A day that is still open, to come or without a dose is an empty circle; the topic's screen says it in words.
   - No chart, no percent, no blame. A missed dose brings one sentence only: "Check the leaflet or ask your pharmacist."
+- **The reminder** (`Reminders` in `:core`, `DoseAlarm`): "Time for your eye drop" at a dose's time, once more 15 minutes later if it is still not done, then no more. The medicine is never named. A tap opens Today.
+  - Only the next reminder is set, as one alarm of the phone; there is no service. It is worked out anew after a change of the plan, a dose that is done, a session, a restart, an update of the app and a change of the clock or the zone.
+  - During a session none goes off. One whose time falls into it is left out; Today shows the dose afterwards.
+  - The permission is asked for once a plan is saved. Without it the app works the same.
+  - Exact alarms use `USE_EXACT_ALARM`, which Google Play allows for few kinds of apps: to be looked at again before a release in the store. Without it the reminder comes some minutes late.
+  - Some phones (Xiaomi) start no app after a restart unless "Autostart" is on for it; then the reminder is back once the app is opened.
 - **Pages** (`ui/Page.kt`) are one column that scrolls: with a large system font they grow, and nothing is cut. Every button is at least 64 dp high, with a TalkBack label. Nothing needs a long press or a swipe.
 
 ---

@@ -1,9 +1,12 @@
 package org.isabet.app
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,9 +22,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.app.ui.AskPage
 import org.isabet.app.ui.CarePage
 import org.isabet.app.ui.CareTopic
+import org.isabet.app.ui.GuidePage
 import org.isabet.app.ui.MedicinePage
 import org.isabet.app.ui.MedicinesPage
-import org.isabet.app.ui.GuidePage
 import org.isabet.app.ui.Page
 import org.isabet.app.ui.PastPage
 import org.isabet.app.ui.QuestionPage
@@ -115,10 +118,18 @@ class HomeActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         ResultUploader.get(this).start() // no session now: kept results may go
+        DoseAlarm.sessionEnds(this)
+        DoseAlarm.clear(this)
         registerReceiver(clockChanged, IntentFilter().apply {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         })
+    }
+
+    /** A tap on the notification opens Today, whatever showed. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == DoseAlarm.ACTION_TODAY) showToday()
     }
 
     override fun onResume() {
@@ -299,9 +310,19 @@ class HomeActivity : ComponentActivity() {
         val saved = plans.update { if (id == null) it.add(answers, now) else it.change(id, answers, now) }
         if (!saved) Toast.makeText(this, R.string.plan_not_saved, Toast.LENGTH_LONG).show()
         if (id != null) return showMedicines()
+        val done = {
+            showToday()
+            askToNotify()
+        }
         show(AskPage(this, voice.text(q.spoken), getString(R.string.plan_another_no), getString(R.string.plan_another_yes),
-            onMain = { showToday() }, onOther = { ask(PlanQuestions(), null) { showToday() } })) { showToday() }
+            onMain = done, onOther = { ask(PlanQuestions(), null) { done() } })) { done() }
         voice.say(q.spoken)
+    }
+
+    /** Once a plan is saved, not over its last question. Refused: the app works the same, and Android asks no third time. */
+    private fun askToNotify() {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(permission), 0)
     }
 
     private fun showMedicines() {

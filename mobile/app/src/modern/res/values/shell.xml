@@ -15,6 +15,10 @@
     <string name="early_yes">Start now</string>
     <string name="early_no">Not now</string>
 
+    <string name="notify_dose">Time for your eye drop</string>
+    <!-- The name of these notifications in the phone's settings. -->
+    <string name="notify_channel">Eye drop reminders</string>
+
     <string name="back">Back</string>
     <string name="next">Next</string>
     <string name="skip">Skip</string>

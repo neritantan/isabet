@@ -15,7 +15,7 @@ import java.time.ZonedDateTime
  * is in no backup and no phone-to-phone copy; nothing here sends it anywhere. A plan that
  * cannot be read counts as none. Main thread only.
  */
-class Plans private constructor(app: Context) {
+class Plans private constructor(private val app: Context) {
     private val store = PlanStore(app.noBackupFilesDir.resolve("plan/plan.json")) { Log.w(TAG, it) }
 
     var book: PlanBook = store.load()
@@ -24,7 +24,7 @@ class Plans private constructor(app: Context) {
     /** Changes the plan and writes it down. False: only this run of the app knows the change. */
     fun update(change: (PlanBook) -> PlanBook): Boolean {
         book = change(book).pruned(now().toLocalDateTime())
-        return store.save(book)
+        return store.save(book).also { DoseAlarm.set(app) }
     }
 
     companion object {

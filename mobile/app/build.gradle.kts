@@ -189,44 +189,7 @@ abstract class StageTipModels : DefaultTask() {
     }
 }
 
-// The weights of the drop finder's second way (:core TraceFinder; trial mode with
-// `--es drop_finder trace`): version 1, frozen on 2026-12-30. They were learned from
-// recordings of a face, so they are not in git. Staged as drop/surum1.bin from
-// $ISABET_DATA/models/drop_trace when the sha256 is that of version 1, else the build
-// fails. Without the file (CI) the app is built without them and says so in its log.
-abstract class StageDropModel : DefaultTask() {
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val model: ConfigurableFileCollection
-
-    @get:OutputDirectory
-    abstract val outDir: DirectoryProperty
-
-    @TaskAction
-    fun stage() {
-        val out = outDir.get().asFile.resolve("drop")
-        out.deleteRecursively()
-        val f = model.singleFile
-        if (!f.isFile) {
-            logger.warn("drop trace: no $f, the app is built without it")
-            return
-        }
-        val got = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
-        if (got != SHA256) throw GradleException("$f: sha256 $got, version 1 has $SHA256")
-        f.copyTo(out.resolve(f.name))
-    }
-
-    private companion object {
-        const val SHA256 = "41cc2b7c0b0cdb23aa5beba25e89fe614a672c364c073c1c3a8e3168e802d48c"
-    }
-}
-
 val tipModelDir = file(System.getenv("ISABET_DATA") ?: "/srv/isabet-data").resolve("models/real_v2")
-
-val stageDropModel = tasks.register<StageDropModel>("stageDropModel") {
-    model.from(tipModelDir.resolve("../drop_trace/surum1.bin"))
-    outDir.set(layout.buildDirectory.dir("generated/dropAssets"))
-}
 
 val stageTipModels = tasks.register<StageTipModels>("stageTipModels") {
     sourceDir.set(tipModelDir)
@@ -260,10 +223,7 @@ val extractMindSpore = tasks.register<Copy>("extractMindSpore") {
 }
 
 androidComponents {
-    onVariants { v ->
-        v.sources.assets?.addGeneratedSourceDirectory(stageTipModels, StageTipModels::outDir)
-        v.sources.assets?.addGeneratedSourceDirectory(stageDropModel, StageDropModel::outDir)
-    }
+    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(stageTipModels, StageTipModels::outDir) }
 }
 
 kotlin {

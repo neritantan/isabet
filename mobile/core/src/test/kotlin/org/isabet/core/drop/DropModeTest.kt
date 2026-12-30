@@ -13,12 +13,12 @@ class DropModeTest {
     }
 
     @Test
-    fun `automatic DROPs come from the trace finder, a trial uses the one asked for`() {
-        assertEquals(true, DropMode.traceRuns(trial = false, automatic = true, asked = null))
-        assertEquals(false, DropMode.traceRuns(trial = false, automatic = false, asked = "trace"))
+    fun `automatic DROPs come from the gone finder, a trial uses the one asked for`() {
+        assertEquals(true, DropMode.goneRuns(trial = false, automatic = true, asked = null))
+        assertEquals(false, DropMode.goneRuns(trial = false, automatic = false, asked = "gone"))
         for (automatic in listOf(false, true)) {
-            assertEquals(false, DropMode.traceRuns(trial = true, automatic, asked = null))
-            assertEquals(true, DropMode.traceRuns(trial = true, automatic, asked = "trace"))
+            assertEquals(false, DropMode.goneRuns(trial = true, automatic, asked = null))
+            assertEquals(true, DropMode.goneRuns(trial = true, automatic, asked = "gone"))
         }
     }
 }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modern debug and device builds only, no camera: every screen with fake data (GalleryActivity),
      the drop finder's cost and decisions, Kotlin next to OpenCV (DropBenchActivity), and the
-     trace finder's (TraceBenchActivity). -->
+     gone finder's (GoneBenchActivity). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
@@ -13,7 +13,7 @@
             android:exported="true"
             android:screenOrientation="portrait" />
         <activity
-            android:name=".TraceBenchActivity"
+            android:name=".GoneBenchActivity"
             android:exported="true"
             android:screenOrientation="portrait" />
     </application>

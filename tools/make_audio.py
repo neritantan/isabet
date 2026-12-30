@@ -1,8 +1,8 @@
 """Generate draft alert audio with Piper: shared/audio/<lang>/<id lowercase>.wav.
 
 Also the clips that are not alerts of their own, where a language has them
-(shared/audio/<lang>/clips.json, <name>: <text>, to <name>.wav), and the two notes
-of shared/audio/ding.wav, which "aligned" begins with.
+(shared/audio/<lang>/clips.json, <name>: <text>, to <name>.wav), and the two sounds
+without words, shared/audio/ding.wav and klink.wav.
 
 Run with `make audio`. The voice is downloaded once into $ISABET_DATA/models/piper/.
 These are drafts; the final audio is a human voice (docs/plan.md WP5). The
@@ -30,10 +30,6 @@ VOICES = {"tr": "tr_TR-dfki-medium", "en": "en_US-ljspeech-high"}
 # English is spoken slower than the voice does by itself, with a pause between
 # sentences: the listener looks up and cannot read along.
 SPEECH = {"en": SynthesisConfig(length_scale=1.2, sentence_silence=0.25)}
-
-
-# Clips that begin with the ding: the seconds from its start to the first word.
-DING_FIRST = {"aligned": 0.5}
 RATE = 22050  # of both voices
 
 
@@ -52,14 +48,20 @@ def ding(rate: int = RATE) -> list[float]:
     return out
 
 
-def speech(voice: PiperVoice, text: str, config: SynthesisConfig) -> list[float]:
-    """The words alone, without the silence before and after them."""
-    pause = bytes(2 * int(config.sentence_silence * RATE))
-    raw = pause.join(c.audio_int16_bytes for c in voice.synthesize(text, config))
-    pcm = [s / 32768 for s in array("h", raw)]
-    loud = [i for i, s in enumerate(pcm) if abs(s) > 0.01]
-    edge = RATE // 100
-    return pcm[max(0, loud[0] - edge) : loud[-1] + edge]
+def klink(rate: int = RATE) -> list[float]:
+    """Short and bright, 1300 and 2000 Hz: swells for 8 ms, rings out in 180 ms."""
+    n = int(0.18 * rate)
+    out = [0.0] * n
+    for start, hz, loud in ((0.0, 1300, 0.22), (0.025, 2000, 0.16)):
+        first = int(start * rate)
+        for i in range(n - first):
+            t = i / rate
+            swell = 0.5 - 0.5 * math.cos(math.pi * min(1.0, t / 0.008))
+            fade = math.exp(-t / 0.045) * (
+                0.5 + 0.5 * math.cos(math.pi * i / (n - first))
+            )
+            out[first + i] += loud * swell * fade * math.sin(2 * math.pi * hz * t)
+    return out
 
 
 def write_wav(path: Path, samples: list[float]) -> None:
@@ -69,15 +71,6 @@ def write_wav(path: Path, samples: list[float]) -> None:
         wav.setsampwidth(2)
         wav.setframerate(RATE)
         wav.writeframes(pcm.tobytes())
-
-
-def ding_then(words: list[float], after_s: float) -> list[float]:
-    at = int(after_s * RATE)
-    out = ding()
-    out += [0.0] * max(0, at + len(words) - len(out))
-    for i, s in enumerate(words):
-        out[at + i] += s
-    return out
 
 
 def voice_dir() -> Path:
@@ -114,16 +107,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{path.relative_to(REPO)}: {text}")
         clips = out / "clips.json"
         if clips.is_file():
-            config = SPEECH.get(lang) or SynthesisConfig()
             for name, text in json.loads(clips.read_text(encoding="utf-8")).items():
-                if name in DING_FIRST:
-                    words = speech(voice, text, config)
-                    write_wav(out / f"{name}.wav", ding_then(words, DING_FIRST[name]))
-                else:
-                    with wave.open(str(out / f"{name}.wav"), "wb") as wav:
-                        voice.synthesize_wav(text, wav, syn_config=config)
+                with wave.open(str(out / f"{name}.wav"), "wb") as wav:
+                    voice.synthesize_wav(text, wav, syn_config=SPEECH.get(lang))
                 print(f"{(out / name).relative_to(REPO)}.wav: {text}")
     write_wav(SHARED / "audio" / "ding.wav", ding())
+    write_wav(SHARED / "audio" / "klink.wav", klink())
     return 0
 
 

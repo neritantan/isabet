@@ -35,14 +35,19 @@ class AimDisplayTest {
         assertEquals(AimLook.TOO_CLOSE, d.update(i(433, "too_close")))
     }
 
-    @Test fun leavingAlignedIsAtOnce() {
+    @Test fun leavingAlignedWaitsAMomentTooCloseDoesNot() {
         val d = AimDisplay()
         d.update(i(0)); d.update(i(400))
+        assertEquals(AimLook.ALIGNED, d.update(i(433, "below")))
+        // the time since the last aligned frame counts, whatever comes instead
+        assertEquals(AimLook.ALIGNED, d.update(i(600, tip = false)))
+        assertEquals(AimLook.NOT_ALIGNED, d.update(i(683, "below")))
+        d.update(i(700)); d.update(i(1050))
         assertEquals(AimLook.ALIGNED, d.look)
-        assertEquals(AimLook.NOT_ALIGNED, d.update(i(433, "below")))
-        d.update(i(0 + 466)); d.update(i(900))
+        assertEquals(AimLook.TOO_CLOSE, d.update(i(1083, "too_close")))
+        d.update(i(1100)); d.update(i(1450))
         assertEquals(AimLook.ALIGNED, d.look)
-        assertEquals(AimLook.NEUTRAL, d.update(i(933, tip = false)))
+        assertEquals(AimLook.NEUTRAL, d.update(i(1483, aiming = false)))
     }
 
     @Test fun neverAlignedWhileAContradictingVoicePlays() {
@@ -207,13 +212,14 @@ class ScreenBuilderTest {
     private val over = FrameFacts.Aim('r', 0.5, 20.0, null)
     private val beside = FrameFacts.Aim('r', 12.0, 20.0, "dx")
 
-    @Test fun neverHizadaWithoutAFreshTip() {
+    @Test fun neverAlignedWithoutAFreshTip() {
         val b = ScreenBuilder()
         b.update(f(0, aim = over)); b.update(f(400, aim = over))
         assertEquals(AimLook.ALIGNED, b.update(f(433, aim = over)).look)
-        // the tip stops reaching the guidance: Hizada goes once it is no longer fresh
+        // the tip stops reaching the guidance: the glow goes 250 ms after it is no longer fresh
         assertEquals(AimLook.ALIGNED, b.update(f(500)).look)
-        val m = b.update(f(540))
+        assertEquals(AimLook.ALIGNED, b.update(f(540)).look)
+        val m = b.update(f(790))
         assertEquals(AimLook.NEUTRAL, m.look)
         assertNull(m.dial)
         assertTrue(m.messageId != "TIP_NOT_OVER_EYE")

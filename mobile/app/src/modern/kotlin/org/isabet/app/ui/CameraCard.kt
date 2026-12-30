@@ -22,7 +22,7 @@ data class FrameGeometry(
     val frameW: Int,
     val frameH: Int,
     val mirror: Boolean,
-    /** The ring's eye, or null. */
+    /** The target eye, or null. */
     val eye: PointF? = null,
     /** Half the eye's width (corner to corner), px. */
     val eyeHalfW: Float = 0f,
@@ -34,8 +34,8 @@ data class FrameGeometry(
  * The camera block: [content] (the camera preview, or the gallery's scene)
  * scaled to the block's width at the frame's aspect, cropped by the block
  * (rounded corners, 36 dp), centred, or moved up to keep the bottle tip in
- * ([Crop]); over it the guides: the face oval and the ring on the eye with
- * its arrow or check. Only the picture is cropped; the models see every frame whole.
+ * ([Crop]); over it the guides: the face oval and the arrow for the bottle.
+ * Only the picture is cropped; the models see every frame whole.
  */
 class CameraCard(ctx: Context, private val content: View, private val vision: VisionView) : ViewGroup(ctx) {
     private val overlay = Overlay(ctx)
@@ -118,14 +118,6 @@ class CameraCard(ctx: Context, private val content: View, private val vision: Vi
         }
     }
 
-    private companion object {
-        const val EDGE_FADE_MS = 250f
-        const val EDGE_LINE_DP = 5f
-
-        /** From the edge inwards. */
-        val EDGE_ALPHA = intArrayOf(255, 190, 125, 70, 30)
-    }
-
     /** A frame point in this block's px. */
     private fun map(p: PointF): PointF {
         val s = width / geo.frameW.toFloat()
@@ -139,103 +131,43 @@ class CameraCard(ctx: Context, private val content: View, private val vision: Vi
         private val over = Theme.stroke(7 * d, Theme.WHITE)
         private val dashUnder = Theme.stroke(13 * d, Theme.NAVY, floatArrayOf(26 * d, 26 * d))
         private val dashOver = Theme.stroke(7 * d, Theme.WHITE, floatArrayOf(26 * d, 26 * d))
-        private val ringDash = Theme.stroke(7 * d, Theme.WHITE, floatArrayOf(20 * d, 16 * d))
         private val p = Theme.stroke(1f, Theme.NAVY)
-        private val badge = Theme.fill(Theme.NAVY)
         private val path = android.graphics.Path()
-
-        private val edge = Theme.stroke(EDGE_LINE_DP * d, Theme.EDGE_GREEN)
-        private var edgeColor = 0
-        private var edgeSince = 0L
 
         init {
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-
-        /**
-         * The camera's edge: green while aligned, orange while the tip is too close.
-         * It fades in once, in [EDGE_FADE_MS], and then stays as it is. A few
-         * half-transparent lines inside each other, no blur.
-         */
-        private fun edge(c: Canvas, look: AimLook) {
-            val color = when (look) {
-                AimLook.ALIGNED -> Theme.EDGE_GREEN
-                AimLook.TOO_CLOSE -> Theme.EDGE_ORANGE
-                else -> 0
-            }
-            val now = android.os.SystemClock.uptimeMillis()
-            if (color != edgeColor) {
-                edgeColor = color
-                edgeSince = now
-            }
-            if (color == 0) return
-            val p = ((now - edgeSince) / EDGE_FADE_MS).coerceIn(0f, 1f)
-            val shown = p * p * (3 - 2 * p)
-            edge.color = color
-            for (i in EDGE_ALPHA.indices) {
-                edge.alpha = (EDGE_ALPHA[i] * shown).toInt()
-                val at = (i + 0.5f) * EDGE_LINE_DP * d
-                val r = (36 * d - at).coerceAtLeast(0f)
-                c.drawRoundRect(at, at, width - at, height - at, r, r, edge)
-            }
-            if (p < 1f) postInvalidateOnAnimation()
         }
 
         override fun onDraw(c: Canvas) {
             val m = model ?: return
             val w = width.toFloat()
             val h = height.toFloat()
-            edge(c, if (m.screen == org.isabet.core.ui.Screen.AIM) m.look else AimLook.NEUTRAL)
             when (m.screen) {
                 org.isabet.core.ui.Screen.PREPARE -> oval(c, w, h, 0.567f, 0.374f, m.ovalDashed)
                 else -> if (m.ovalDashed) oval(c, w, h, 0.499f, 0.328f, true)
             }
-            if (m.screen == org.isabet.core.ui.Screen.PREPARE) return
-            val eye = geo.eye?.takeIf { m.ringEye != null } ?: return
-            val e = map(eye)
-            val s = width / geo.frameW.toFloat()
-            val r = (1.6f * geo.eyeHalfW * s).coerceIn(28 * d, 90 * d)
-            val k = r / (46 * d) // the design's strokes are for r = 46
+            if (m.screen != org.isabet.core.ui.Screen.AIM) return
             when (m.look) {
-                AimLook.ALIGNED -> {
-                    ring(c, e, r * 47 / 46, 19 * d * k, Theme.NAVY, 12 * d * k, Theme.MINT_BRIGHT, null)
-                    val bx = e.x + 39 * d * k
-                    val by = e.y + 40 * d * k
-                    badge.color = Theme.NAVY
-                    c.drawCircle(bx, by, 23 * d * k, badge)
-                    p.color = Theme.MINT_BRIGHT; p.strokeWidth = 4 * d * k; p.pathEffect = null
-                    c.drawCircle(bx, by, 23 * d * k, p)
-                    path.reset()
-                    path.moveTo(bx - 11 * d * k, by); path.lineTo(bx - 3 * d * k, by + 8 * d * k); path.lineTo(bx + 11 * d * k, by - 8 * d * k)
-                    p.color = Theme.WHITE; p.strokeWidth = 6 * d * k
-                    c.drawPath(path, p)
-                }
                 AimLook.TOO_CLOSE -> {
-                    ring(c, e, r, 11 * d * k, Theme.NAVY, 5 * d * k, Theme.PEACH_BRIGHT, null)
-                    // up arrow beside the ring, on the side towards the middle of the picture
-                    val x = if (e.x > w / 2) e.x - r - 25 * d else e.x + r + 25 * d
+                    // up, beside the eye, on the side towards the middle of the picture
+                    val e = map(geo.eye ?: return)
+                    val beside = (1.6f * geo.eyeHalfW * width / geo.frameW).coerceIn(28 * d, 90 * d) + 25 * d
+                    val x = if (e.x > w / 2) e.x - beside else e.x + beside
                     arrow(c, x, e.y - 22 * d, x, e.y - 86 * d, 18 * d, 9 * d, 20 * d)
                 }
-                AimLook.NOT_ALIGNED, AimLook.NEUTRAL -> {
-                    under.strokeWidth = 13 * d * k
-                    c.drawCircle(e.x, e.y, r, under)
-                    ringDash.strokeWidth = 7 * d * k
-                    c.drawCircle(e.x, e.y, r, ringDash)
-                    val dir = m.arrow
-                    val tip = geo.tipCentre
-                    if (m.look == AimLook.NOT_ALIGNED && dir != null && tip != null) {
-                        // next to the tip, pointing (8 ways) towards the eye
-                        val t = map(tip)
-                        val a = dir * Math.PI / 4
-                        val ux = cos(a).toFloat()
-                        val uy = sin(a).toFloat()
-                        val len = 52 * d
-                        val sx = (t.x - ux * 10 * d).coerceIn(30 * d, w - 30 * d)
-                        val sy = (t.y - uy * 10 * d).coerceIn(30 * d, h - 30 * d)
-                        arrow(c, sx, sy, sx + ux * len, sy + uy * len, 17 * d, 9 * d, 17 * d)
-                    }
+                AimLook.NOT_ALIGNED -> {
+                    val dir = m.arrow ?: return
+                    // next to the tip, pointing (8 ways) towards the eye
+                    val t = map(geo.tipCentre ?: return)
+                    val a = dir * Math.PI / 4
+                    val ux = cos(a).toFloat()
+                    val uy = sin(a).toFloat()
+                    val len = 52 * d
+                    val sx = (t.x - ux * 10 * d).coerceIn(30 * d, w - 30 * d)
+                    val sy = (t.y - uy * 10 * d).coerceIn(30 * d, h - 30 * d)
+                    arrow(c, sx, sy, sx + ux * len, sy + uy * len, 17 * d, 9 * d, 17 * d)
                 }
-                AimLook.FACE_LOST -> {}
+                else -> {}
             }
         }
 
@@ -248,16 +180,6 @@ class CameraCard(ctx: Context, private val content: View, private val vision: Vi
             c.drawOval(r, if (dashed) dashOver else over)
         }
 
-        private fun ring(c: Canvas, e: PointF, r: Float, uw: Float, uc: Int, ow: Float, oc: Int, dash: FloatArray?) {
-            p.pathEffect = null
-            p.color = uc; p.strokeWidth = uw
-            c.drawCircle(e.x, e.y, r, p)
-            p.color = oc; p.strokeWidth = ow
-            p.pathEffect = dash?.let { android.graphics.DashPathEffect(it, 0f) }
-            c.drawCircle(e.x, e.y, r, p)
-            p.pathEffect = null
-        }
-
         /** Navy-under-white arrow from (x0, y0) to (x1, y1), head [head] long. */
         private fun arrow(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, uw: Float, ow: Float, head: Float) {
             val a = kotlin.math.atan2(y1 - y0, x1 - x0)
@@ -268,7 +190,6 @@ class CameraCard(ctx: Context, private val content: View, private val vision: Vi
                 path.moveTo(x1 + (cos(b) * head * 1.41f).toFloat(), y1 + (sin(b) * head * 1.41f).toFloat())
                 path.lineTo(x1, y1)
             }
-            p.pathEffect = null
             p.color = Theme.NAVY; p.strokeWidth = uw
             c.drawPath(path, p)
             p.color = Theme.WHITE; p.strokeWidth = ow

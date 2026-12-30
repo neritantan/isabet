@@ -14,5 +14,5 @@ its own speed. The texts are this project's (`shared/alerts/alerts.json`, `clips
 
 So these files may be shared and changed without conditions, unlike those in `tr/`.
 
-The two notes at the start of `aligned.wav` (also `../ding.wav`) are computed by
+The two sounds without words, `../ding.wav` and `../klink.wav`, are computed by
 `tools/make_audio.py`.

@@ -12,7 +12,7 @@ enum class Screen { PREPARE, PLACE, AIM, COUNTDOWN, TIME_UP, RESULT }
  */
 data class ScreenModel(
     val screen: Screen,
-    /** The alert whose alerts.json text the message block shows, or null (aligned: "Hizada"). */
+    /** The alert whose alerts.json text the message block shows, or null (aligned: the screen's own "Squeeze one drop"). */
     val messageId: String?,
     val backdrop: Backdrop,
     /** The panel's (or, aiming with the face lost, the button's) warning icon. */
@@ -22,8 +22,8 @@ data class ScreenModel(
     val drops: Int = 0,
     /** Preparation and face lost: the face oval is dashed. */
     val ovalDashed: Boolean = false,
-    /** The target eye ('l' / 'r', MediaPipe's side) for the ring, or null. */
-    val ringEye: Char? = null,
+    /** Aiming: the target eye ('l' / 'r', MediaPipe's side), or null. */
+    val targetEye: Char? = null,
     val secondsLeft: Int = 0,
     val arcsLeft: Int = 0,
     /** The dial's drop in its view box, or null (neutral, face lost). */
@@ -93,7 +93,6 @@ class ScreenBuilder(holdMs: Long = AimDisplay.HOLD_MS) {
                 ScreenModel(
                     Screen.PLACE, id, Warnings.backdrop(id), icon = id?.let { Warnings.ICON[it] },
                     ovalDashed = id == "FACE_NOT_VISIBLE",
-                    ringEye = if (id == "BOTTLE_NOT_VISIBLE") f.aimSide else null,
                 )
             }
             GuidanceState.AIMING -> aimModel(look, a, f, shown)
@@ -120,11 +119,11 @@ class ScreenBuilder(holdMs: Long = AimDisplay.HOLD_MS) {
         return when (look) {
             AimLook.ALIGNED -> {
                 dial = null
-                ScreenModel(Screen.AIM, null, Backdrop.MINT, look = look, ringEye = side)
+                ScreenModel(Screen.AIM, null, Backdrop.LAVENDER, look = look, targetEye = side)
             }
             AimLook.TOO_CLOSE -> {
                 dial = null
-                ScreenModel(Screen.AIM, "TIP_TOO_CLOSE", Backdrop.PEACH, look = look, ringEye = side, arrow = 6)
+                ScreenModel(Screen.AIM, "TIP_TOO_CLOSE", Backdrop.PEACH, look = look, targetEye = side, arrow = 6)
             }
             AimLook.NOT_ALIGNED -> {
                 // the dial and the arrow in the MIRRORED picture: the bottle's side on screen
@@ -134,7 +133,7 @@ class ScreenBuilder(holdMs: Long = AimDisplay.HOLD_MS) {
                 // the arrow says the same as the text and the voice: a tip below and beside the eye goes up first
                 val to = move.update(f.tMs, a?.let { TipMove.of(it.cause, it.dxMm) })
                 val dir = d?.let { to?.arrow ?: Dial.direction8(it.first, it.second) }
-                ScreenModel(Screen.AIM, "TIP_NOT_OVER_EYE", Backdrop.LAVENDER, look = look, ringEye = side, dial = d, arrow = dir, move = to)
+                ScreenModel(Screen.AIM, "TIP_NOT_OVER_EYE", Backdrop.LAVENDER, look = look, targetEye = side, dial = d, arrow = dir, move = to)
             }
             AimLook.FACE_LOST -> {
                 dial = null
@@ -143,7 +142,7 @@ class ScreenBuilder(holdMs: Long = AimDisplay.HOLD_MS) {
             AimLook.NEUTRAL -> {
                 dial = null
                 val id = shown?.takeIf { it !in AimDisplay.CONTRADICTING }
-                ScreenModel(Screen.AIM, id, Backdrop.LAVENDER, look = look, ringEye = side)
+                ScreenModel(Screen.AIM, id, Backdrop.LAVENDER, look = look, targetEye = side)
             }
         }
     }

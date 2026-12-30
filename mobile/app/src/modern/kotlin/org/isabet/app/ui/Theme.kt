@@ -15,16 +15,14 @@ object Theme {
     val PEACH = Color.parseColor("#FCE6D2")
     const val WHITE = Color.WHITE
     val HIGHLIGHT = Color.parseColor("#B9CFF7")
-    val MINT_BRIGHT = Color.parseColor("#C6F0DB")
     val MINT_RING = Color.parseColor("#8FD9B6")
     val PEACH_BRIGHT = Color.parseColor("#FFDDBC")
     val DIAL_BLUE = Color.parseColor("#4450A8")
     val DIAL_FILL = Color.parseColor("#E4E8FB")
     val DROP_BLUE = Color.parseColor("#A9C8F3")
 
-    /** The camera's edge while aligned, and while the tip is too close: strong enough to see beside a face. */
-    val EDGE_GREEN = Color.parseColor("#2DBE7E")
-    val EDGE_ORANGE = Color.parseColor("#F5892B")
+    /** The glow from the screen's edges ([GlowView]). */
+    val GLOW = Color.parseColor("#14E07A")
 
     /** The camera block's background while the first frame comes (the design's camera grey). */
     val CAMERA_BG = Color.parseColor("#D5DEE8")

@@ -62,50 +62,24 @@ class MoveDisplay(private val holdMs: Long = AimDisplay.HOLD_MS) {
 }
 
 /**
- * When the sound for "aligned" plays (ding, "Hold still. Squeeze one drop.", a
- * short vibration) and when it has to stop. It follows the screen's
- * [AimLook.ALIGNED], so it waits for the same hold and never starts while a
- * warning plays.
- *
- * - Once each time the tip comes into line, at the earliest [repeatMs] after the
- *   last one. In line again sooner than that, it waits for the time to pass and
- *   then plays if the tip is still there.
- * - It must not ask for a drop once the tip is out of line: it stops after
- *   [leaveMs] out of line, and at once when the tip is too close, when the face
- *   is lost or when aiming is over (a drop fell).
+ * When the short "klink" plays: as the glow of [AimLook.ALIGNED] begins, once. Never
+ * while a warning plays, and not sooner than [gapMs] after the last one: a glow that
+ * begins earlier than that is silent.
  */
-class AlignedCue(private val repeatMs: Long = REPEAT_MS, private val leaveMs: Long = AimDisplay.HOLD_MS) {
-    enum class Do { PLAY, STOP }
-
-    private var due = false
-    private var was = false
+class GlowCue(private val gapMs: Long = GAP_MS) {
+    private var glowing = false
     private var last: Long? = null
-    private var playing = false
-    private var outSince: Long? = null
 
-    fun update(tMs: Long, state: GuidanceState, look: AimLook): Do? {
-        val aligned = state == GuidanceState.AIMING && look == AimLook.ALIGNED
-        if (aligned && !was) due = true
-        was = aligned
-        if (aligned) {
-            outSince = null
-            if (!due || last?.let { tMs - it < repeatMs } == true) return null
-            due = false
-            last = tMs
-            playing = true
-            return Do.PLAY
-        }
-        due = false
-        if (!playing) return null
-        val since = outSince ?: tMs.also { outSince = it }
-        val now = state != GuidanceState.AIMING || look == AimLook.TOO_CLOSE || look == AimLook.FACE_LOST
-        if (!now && tMs - since < leaveMs) return null
-        playing = false
-        outSince = null
-        return Do.STOP
+    /** One frame; true: play it now. [voice]: the alert clip playing now, or null. */
+    fun update(tMs: Long, look: AimLook, voice: String?): Boolean {
+        val begins = look == AimLook.ALIGNED && !glowing
+        glowing = look == AimLook.ALIGNED
+        if (!begins || voice != null || last?.let { tMs - it < gapMs } == true) return false
+        last = tMs
+        return true
     }
 
     companion object {
-        const val REPEAT_MS = 6000L
+        const val GAP_MS = 3000L
     }
 }

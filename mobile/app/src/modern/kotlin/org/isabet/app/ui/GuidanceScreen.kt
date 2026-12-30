@@ -5,6 +5,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import org.isabet.core.ui.AimLook
 import org.isabet.core.ui.Backdrop
 import org.isabet.core.ui.Screen
 import org.isabet.core.ui.ScreenModel
@@ -42,6 +43,9 @@ class GuidanceScreen(
         override fun onTouchEvent(e: MotionEvent): Boolean = taps.onTouchEvent(e)
     }.apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
+    /** Aligned: from the edges of the whole screen, over everything. */
+    private val glow = GlowView(ctx)
+
     /** Vision mode is on. */
     var vision = false
         set(on) {
@@ -63,7 +67,7 @@ class GuidanceScreen(
 
     init {
         setBackgroundColor(Theme.LAVENDER)
-        for (v in listOf(message, camera, countdown, panel, button, corner)) addView(v)
+        for (v in listOf(message, camera, countdown, panel, button, corner, glow)) addView(v)
         countdown.visibility = GONE
         button.visibility = GONE
     }
@@ -76,10 +80,10 @@ class GuidanceScreen(
     fun show(m: ScreenModel, g: FrameGeometry) {
         val prev = model
         model = m
-        if (m.messageId == null && m.screen == Screen.AIM && m.look == org.isabet.core.ui.AimLook.ALIGNED) {
-            message.showAligned(texts.aligned, texts.alignedSub)
-        } else if (m.dropSeen) {
-            message.showAligned(texts.dropSeen)
+        if (m.dropSeen) {
+            message.showTitle(texts.dropSeen)
+        } else if (m.screen == Screen.AIM && m.look == AimLook.ALIGNED) {
+            message.showText(texts.squeeze)
         } else {
             message.showText(m.messageId?.let { texts.alert(it, m.move) })
         }
@@ -115,9 +119,10 @@ class GuidanceScreen(
         show(countdown, clock)
         show(button, aiming)
         show(panel, !aiming)
+        glow.on = aiming && m?.look == AimLook.ALIGNED && !vision
     }
 
-    /** A short vibration, with the sound for "aligned" and for a drop the camera found. */
+    /** A short vibration, for a drop the camera found. */
     fun pulse() {
         performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
     }
@@ -149,6 +154,7 @@ class GuidanceScreen(
         val touch = (CORNER_DP * d).toInt()
         fun exact(v: View, ww: Int, hh: Int) = v.measure(MeasureSpec.makeMeasureSpec(ww, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(hh, MeasureSpec.EXACTLY))
         exact(corner, touch, touch)
+        exact(glow, w, h)
         exact(message, inner, b.msgH)
         if (vision) { // the whole picture, as large as it fits
             val vw = minOf(w - insetLeft - insetRight, camera.pictureWidth(h - insetTop - insetBottom))
@@ -178,6 +184,7 @@ class GuidanceScreen(
             camera.layout(x, cy, x + camera.measuredWidth, cy + b.camH)
         }
         corner.layout(camera.left, camera.top, camera.left + corner.measuredWidth, camera.top + corner.measuredHeight)
+        glow.layout(0, 0, r - l, bt - t)
         countdown.layout(x, cy, x + countdown.measuredWidth, cy + b.camH)
         val by = cy + b.camH + gap
         panel.layout(x, by, x + panel.measuredWidth, by + b.bottomH)

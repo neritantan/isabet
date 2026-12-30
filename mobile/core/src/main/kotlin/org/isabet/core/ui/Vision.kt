@@ -25,7 +25,7 @@ class VisionState(
 
     private val bottle = FloatArray(5) // x1, y1, x2, y2, score
     private var bottleNs = NEVER
-    private val tip = FloatArray(3) // x, y, score
+    private val tip = FloatArray(5) // x1, y1, x2, y2, score
     private var tipNs = NEVER
     private var tipPxX = 0
     private var tipPxY = 0
@@ -70,27 +70,29 @@ class VisionState(
     @Synchronized
     fun tips(tip: Box?, bottle: Box?, tNs: Long, w: Int, h: Int) {
         if (bottle != null) {
-            this.bottle[0] = (bottle.x1 / w).toFloat()
-            this.bottle[1] = (bottle.y1 / h).toFloat()
-            this.bottle[2] = (bottle.x2 / w).toFloat()
-            this.bottle[3] = (bottle.y2 / h).toFloat()
-            this.bottle[4] = bottle.score.toFloat()
+            share(bottle, w, h, this.bottle)
             bottleNs = tNs
         }
         if (tip != null) {
             val x = (tip.x1 + tip.x2) / 2
             val y = (tip.y1 + tip.y2) / 2
-            this.tip[0] = (x / w).toFloat()
-            this.tip[1] = (y / h).toFloat()
-            this.tip[2] = tip.score.toFloat()
+            share(tip, w, h, this.tip)
             tipPxX = (x * step).toInt()
             tipPxY = (y * step).toInt()
             tipNs = tNs
             pastNs[pastAt] = tNs
-            pastX[pastAt] = this.tip[0]
-            pastY[pastAt] = this.tip[1]
+            pastX[pastAt] = (x / w).toFloat()
+            pastY[pastAt] = (y / h).toFloat()
             pastAt = (pastAt + 1) % PAST
         }
+    }
+
+    private fun share(b: Box, w: Int, h: Int, to: FloatArray) {
+        to[0] = (b.x1 / w).toFloat()
+        to[1] = (b.y1 / h).toFloat()
+        to[2] = (b.x2 / w).toFloat()
+        to[3] = (b.y2 / h).toFloat()
+        to[4] = b.score.toFloat()
     }
 
     /** The CAMERA found a drop that was let go at [releaseNs]. */
@@ -143,9 +145,7 @@ class VisionState(
         out.bottle = fresh(bottleNs)
         bottle.copyInto(out.bottleBox)
         out.tip = fresh(tipNs)
-        out.tipX = tip[0]
-        out.tipY = tip[1]
-        out.tipScore = tip[2]
+        tip.copyInto(out.tipBox)
         out.tipPxX = tipPxX
         out.tipPxY = tipPxY
         out.toEyeMm = if (out.tip && fresh(eyeMmNs)) Math.round(eyeMm).toInt() else -1
@@ -169,9 +169,8 @@ class VisionState(
         /** x1, y1, x2, y2, score. */
         val bottleBox = FloatArray(5)
         var tip = false
-        var tipX = 0f
-        var tipY = 0f
-        var tipScore = 0f
+        /** x1, y1, x2, y2, score. */
+        val tipBox = FloatArray(5)
         var tipPxX = 0
         var tipPxY = 0
         /** -1: unknown. */
@@ -197,6 +196,22 @@ class VisionState(
         /** MediaPipe's face mesh: the eyes' outlines (as in the classic app), the user's own sides. */
         val LEFT_EYE = intArrayOf(263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466)
         val RIGHT_EYE = intArrayOf(33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
+
+        /**
+         * The face's lines, as pairs of points: outline, eyebrows and lips (outer and inner
+         * edge). MediaPipe's own tables; the eyes have their own colour ([LEFT_EYE]).
+         */
+        val FACE_LINES: IntArray = listOf(
+            closed(10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152,
+                148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109),
+            open(276, 283, 282, 295, 285), open(300, 293, 334, 296, 336), // the user's left eyebrow
+            open(46, 53, 52, 65, 55), open(70, 63, 105, 66, 107),
+            closed(61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185),
+            closed(78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191),
+        ).flatten().toIntArray()
+
+        private fun open(vararg p: Int) = p.toList().zipWithNext().flatMap { listOf(it.first, it.second) }
+        private fun closed(vararg p: Int) = open(*p) + listOf(p.last(), p.first())
 
         /** The iris: its centre, then four points on its edge. */
         val LEFT_IRIS = intArrayOf(473, 474, 475, 476, 477)

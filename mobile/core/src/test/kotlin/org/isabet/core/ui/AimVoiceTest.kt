@@ -106,61 +106,60 @@ class TipMoveTest {
     }
 }
 
-/** When the sound for "aligned" plays and stops. */
-class AlignedCueTest {
-    private val cue = AlignedCue()
-    private fun at(t: Long, look: AimLook, state: GuidanceState = GuidanceState.AIMING) = cue.update(t, state, look)
-
-    /** The cue behind the screen's real hold, 30 frames a second: when it plays. */
-    private fun plays(untilMs: Long, cause: (Long) -> String?): List<Long> {
+/** When the glow begins and ends, and its klink. */
+class GlowCueTest {
+    /** The screen's own hold, 30 frames a second: the times of the klink, and when the glow switches. */
+    private fun run(untilMs: Long, voice: (Long) -> String? = { null }, cause: (Long) -> String?): Pair<List<Long>, List<Long>> {
         val d = AimDisplay()
-        return (0L..untilMs step 33).filter { t ->
-            at(t, d.update(AimInput(t, true, true, true, true, cause(t), null))) == AlignedCue.Do.PLAY
+        val cue = GlowCue()
+        val klinks = ArrayList<Long>()
+        val switches = ArrayList<Long>()
+        var on = false
+        for (t in 0L..untilMs step 33) {
+            val look = d.update(AimInput(t, true, true, true, true, cause(t), voice(t)))
+            if (cue.update(t, look, voice(t))) klinks += t
+            if ((look == AimLook.ALIGNED) != on) { on = !on; switches += t }
         }
+        return klinks to switches
     }
 
     @Test
-    fun `it waits for the same 350 ms as the screen and plays once`() {
-        assertEquals(listOf(363L), plays(20_000) { null })
+    fun `one klink as the glow begins, and the glow stays`() {
+        assertEquals(listOf(363L) to listOf(363L), run(20_000) { null })
     }
 
     @Test
-    fun `a shaking hand hears it at most every 6 seconds`() {
-        // out of line for 0.2 s in every second
-        val p = plays(20_000) { t -> if (t % 1000 < 200) "dx" else null }
-        assertTrue(p.size in 3..4, "$p")
-        assertTrue(p.zipWithNext { a, b -> b - a }.all { it >= 6000 }, "$p")
+    fun `a hand trembling at the border does not switch the glow`() {
+        // 0.2 s out of line in every 0.5 s, from 1 s on: it stays on
+        assertEquals(listOf(363L) to listOf(363L), run(20_000) { t -> if (t > 1000 && t % 500 < 200) "dx" else null })
+        // the same tremble without ever being in line for 350 ms: it stays off
+        assertEquals(emptyList<Long>() to emptyList<Long>(), run(20_000) { t -> if (t % 500 < 200) "dx" else null })
     }
 
     @Test
-    fun `in line again too soon, it plays when the 6 seconds are over`() {
-        assertEquals(AlignedCue.Do.PLAY, at(0, AimLook.ALIGNED))
-        assertNull(at(3000, AimLook.ALIGNED))
-        at(3100, AimLook.NOT_ALIGNED)
-        assertNull(at(4000, AimLook.ALIGNED))
-        assertNull(at(5999, AimLook.ALIGNED))
-        assertEquals(AlignedCue.Do.PLAY, at(6000, AimLook.ALIGNED))
-        assertNull(at(12_500, AimLook.ALIGNED)) // stays in line: said once
+    fun `out of line it ends before the voice says where to go`() {
+        val (_, switches) = run(3000) { t -> if (t >= 1000) "dx" else null }
+        assertEquals(2, switches.size)
+        assertTrue(switches[1] in 1200..1299, "$switches")
     }
 
     @Test
-    fun `it stops when the tip leaves, but not for one bad frame`() {
-        at(0, AimLook.ALIGNED)
-        assertNull(at(500, AimLook.NOT_ALIGNED))
-        assertNull(at(533, AimLook.ALIGNED))
-        assertNull(at(800, AimLook.NEUTRAL))
-        assertEquals(AlignedCue.Do.STOP, at(1150, AimLook.NOT_ALIGNED))
-        assertNull(at(1200, AimLook.NOT_ALIGNED))
+    fun `klinks are 3 seconds apart, a glow that begins sooner is silent`() {
+        // in line for 1 s, out for 0.6 s
+        val (klinks, switches) = run(20_000) { t -> if (t % 1600 >= 1000) "dx" else null }
+        assertTrue(switches.size > 20)
+        assertTrue(klinks.size >= 4)
+        assertTrue(klinks.zipWithNext { a, b -> b - a }.all { it >= 3000 }, "$klinks")
+        assertTrue(klinks.all { it in switches }, "only as a glow begins")
     }
 
     @Test
-    fun `it stops at once when the tip is too close, the face is lost or a drop fell`() {
-        at(0, AimLook.ALIGNED)
-        assertEquals(AlignedCue.Do.STOP, at(33, AimLook.TOO_CLOSE))
-        at(7000, AimLook.ALIGNED)
-        assertEquals(AlignedCue.Do.STOP, at(7033, AimLook.FACE_LOST))
-        at(14_000, AimLook.ALIGNED)
-        assertEquals(AlignedCue.Do.STOP, at(14_033, AimLook.NEUTRAL, GuidanceState.DROP))
+    fun `no klink while a warning plays`() {
+        assertEquals(emptyList<Long>() to emptyList<Long>(), run(3000, voice = { "TIP_NOT_OVER_EYE" }) { null })
+        assertTrue(!GlowCue().update(0, AimLook.ALIGNED, "TIP_NOT_OVER_EYE"))
+        val (klinks, _) = run(5000, voice = { if (it < 2000) "TIP_NOT_OVER_EYE" else null }) { null }
+        assertEquals(1, klinks.size)
+        assertTrue(klinks[0] >= 2350)
     }
 }
 
@@ -210,15 +209,20 @@ class ClipFilesTest {
     private fun ms(path: String) = Wav.durationMs(audio.resolve(path).readBytes())
 
     @Test
-    fun `English has a text and a sound for each direction and for aligned`() {
+    fun `English has a text and a sound for each direction`() {
         val clips = Json.parseToJsonElement(audio.resolve("en/clips.json").readText()).jsonObject
-        assertEquals(TipMove.entries.map { it.clip }.toSet() + "aligned", clips.keys)
+        assertEquals(TipMove.entries.map { it.clip }.toSet(), clips.keys)
         for (name in clips.keys) assertTrue(ms("en/$name.wav") in 500..5000, name)
     }
 
     @Test
     fun `the ding for a drop is over before close your eye gently can start`() {
         assertTrue(ms("ding.wav") < GuidanceRules.from(SharedFiles.rules("demo")).dropWindowMs)
+    }
+
+    @Test
+    fun `the klink is shorter than 200 ms`() {
+        assertTrue(ms("klink.wav") in 100..199)
     }
 }
 
@@ -232,5 +236,27 @@ class DropSeenTest {
         assertTrue(b.update(f(0, GuidanceState.DROP, true)).dropSeen)
         assertTrue(!b.update(f(1000, GuidanceState.EYE_CLOSED, true)).dropSeen)
         assertTrue(!ScreenBuilder().update(f(0, GuidanceState.DROP, false)).dropSeen)
+    }
+}
+
+/** Aligned: no sign on the screen that the place is right, only the glow (and "Squeeze one drop"). */
+class AlignedClaimsNothingTest {
+    private fun f(t: Long, cause: String?) = FrameFacts(
+        t, GuidanceState.AIMING, emptyList(), null, null, true, 1.0, null, 10_000, FrameFacts.Aim('r', if (cause == null) 0.5 else 12.0, 20.0, cause), true, 'r', 8.0,
+    )
+
+    @Test
+    fun `no alert text, the same background, no dial and no arrow`() {
+        val b = ScreenBuilder()
+        for (t in 0L..400L step 33) b.update(f(t, "dx"))
+        val before = b.update(f(420, "dx"))
+        for (t in 450L..900L step 33) b.update(f(t, null))
+        val m = b.update(f(930, null))
+        assertEquals(AimLook.ALIGNED, m.look)
+        assertNull(m.messageId)
+        assertNull(m.dial)
+        assertNull(m.arrow)
+        assertNull(m.icon)
+        assertEquals(before.backdrop, m.backdrop)
     }
 }

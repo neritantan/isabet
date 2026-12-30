@@ -6,8 +6,7 @@
     <string name="app_name">İsabet</string>
     <string name="ui_opening">Let\'s do your eye drops together. My voice will guide you.</string>
     <string name="ui_start">Start</string>
-    <string name="ui_aligned">Aligned</string>
-    <string name="ui_aligned_sub">Squeeze one drop</string>
+    <string name="ui_squeeze">Squeeze one drop</string>
     <string name="ui_measuring">Measuring</string>
     <string name="ui_listen">Listen to my voice</string>
     <string name="ui_done">Done</string>

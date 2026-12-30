@@ -88,8 +88,8 @@ class GalleryActivity : ComponentActivity() {
         }
         val eye = FrameGeometry(390, 441, false, eye = pt(247f, 322f), eyeHalfW = 28.75f)
         val lav = Backdrop.LAVENDER
-        fun place(id: String, scene: String = "F04", g: FrameGeometry = FrameGeometry(390, 441, false), ring: Char? = null) =
-            guidance(scene, ScreenModel(Screen.PLACE, id, Warnings.backdrop(id), icon = Warnings.ICON[id], ovalDashed = id == "FACE_NOT_VISIBLE", ringEye = ring), g)
+        fun place(id: String, scene: String = "F04", g: FrameGeometry = FrameGeometry(390, 441, false)) =
+            guidance(scene, ScreenModel(Screen.PLACE, id, Warnings.backdrop(id), icon = Warnings.ICON[id], ovalDashed = id == "FACE_NOT_VISIBLE"), g)
         fun result(eyeS: String, decision: String, closed: Double?, cloud: ResultText.Cloud?): View =
             ResultView(this, texts) { next() }.apply {
                 show(SessionResult(eyeS, EnteredEye(null, decision), null, 1, closed, false, true), cloud)
@@ -99,12 +99,12 @@ class GalleryActivity : ComponentActivity() {
             name == "F02" -> guidance("F02", ScreenModel(Screen.PREPARE, "LOOK_STRAIGHT", lav, drops = 3))
             name == "F03" -> guidance("F03", ScreenModel(Screen.PREPARE, "TOO_FAR", lav, icon = Warnings.ICON["TOO_FAR"], ovalDashed = true, drops = 3))
             name == "F04" -> place("TILT_HEAD_BACK")
-            name == "F05" -> place("BOTTLE_NOT_VISIBLE", "F05", eye, ring = 'r')
+            name == "F05" -> place("BOTTLE_NOT_VISIBLE", "F05")
             name == "F06" -> place("FACE_NOT_VISIBLE", "F06")
-            name == "F07" -> guidance("F07", ScreenModel(Screen.AIM, "TIP_NOT_OVER_EYE", lav, look = AimLook.NOT_ALIGNED, ringEye = 'r', dial = 276.0 to 82.0, arrow = 4, move = TipMove.LEFT),
+            name == "F07" -> guidance("F07", ScreenModel(Screen.AIM, "TIP_NOT_OVER_EYE", lav, look = AimLook.NOT_ALIGNED, targetEye = 'r', dial = 276.0 to 82.0, arrow = 4, move = TipMove.LEFT),
                 eye.copy(tipCentre = pt(305f, 258f), tipTop = 150f))
-            name == "F08" -> guidance("F08", ScreenModel(Screen.AIM, "TIP_TOO_CLOSE", Backdrop.PEACH, look = AimLook.TOO_CLOSE, ringEye = 'r', arrow = 6), eye.copy(tipTop = 150f))
-            name == "F09" -> guidance("F09", ScreenModel(Screen.AIM, null, Backdrop.MINT, look = AimLook.ALIGNED, ringEye = 'r'), eye.copy(tipTop = 150f))
+            name == "F08" -> guidance("F08", ScreenModel(Screen.AIM, "TIP_TOO_CLOSE", Backdrop.PEACH, look = AimLook.TOO_CLOSE, targetEye = 'r', arrow = 6), eye.copy(tipTop = 150f))
+            name == "F09" -> guidance("F09", ScreenModel(Screen.AIM, null, lav, look = AimLook.ALIGNED, targetEye = 'r'), eye.copy(tipTop = 150f))
             name == "F10" -> guidance(null, ScreenModel(Screen.COUNTDOWN, "CLOSE_EYE_GENTLY", lav, icon = Warnings.ICON["CLOSE_EYE_GENTLY"], secondsLeft = 7, arcsLeft = 7))
             name == "F11" -> guidance(null, ScreenModel(Screen.TIME_UP, "TIME_UP", Backdrop.MINT, icon = Warnings.ICON["TIME_UP"]))
             name == "F12" -> result("right", "yes", 10.2, ResultText.Cloud.SAVED)
@@ -113,7 +113,7 @@ class GalleryActivity : ComponentActivity() {
             name == "F15" -> result("unknown", "unsure", null, null)
             name == "D1" -> guidance(null, ScreenModel(Screen.COUNTDOWN, null, Backdrop.MINT, icon = Warnings.ICON["CLOSE_EYE_GENTLY"], secondsLeft = 10, arcsLeft = 10, dropSeen = true))
             name == "V1" || name == "V2" -> vision(drop = name == "V2")
-            name == "N1" -> guidance("F07", ScreenModel(Screen.AIM, null, lav, look = AimLook.NEUTRAL, ringEye = 'r'), eye)
+            name == "N1" -> guidance("F07", ScreenModel(Screen.AIM, null, lav, look = AimLook.NEUTRAL, targetEye = 'r'), eye)
             name == "N2" -> guidance("F06", ScreenModel(Screen.AIM, "FACE_NOT_VISIBLE", lav, icon = Warnings.ICON["FACE_NOT_VISIBLE"], look = AimLook.FACE_LOST, ovalDashed = true))
             name == "N3" -> guidance(null, ScreenModel(Screen.COUNTDOWN, "DONT_SQUEEZE_EYE", lav, icon = Warnings.ICON["DONT_SQUEEZE_EYE"], secondsLeft = 4, arcsLeft = 4))
             name.startsWith("W:") -> place(name.removePrefix("W:"))
@@ -121,7 +121,7 @@ class GalleryActivity : ComponentActivity() {
         }
     }
 
-    /** Vision mode over the scene, with invented places: an oval of points for the face. */
+    /** Vision mode over the scene, with invented places that follow the drawing's face. */
     private fun vision(drop: Boolean): View {
         val seen = VisionState()
         val s = GuidanceScreen(this, SvgScene(this, "gallery/F09scene.svg"), texts, seen, mirror = false) {}
@@ -136,6 +136,18 @@ class GalleryActivity : ComponentActivity() {
             put(iris[0], cx, 322.0)
             for (k in 0..3) put(iris[k + 1], cx + 11 * Math.cos(k * Math.PI / 2), 322 + 11 * Math.sin(k * Math.PI / 2))
         }
+        // the lines' points: [n] lines from the [from]th on, whose points lie at f(0), f(1), ...
+        fun line(from: Int, n: Int, f: (Int) -> Pair<Double, Double>) {
+            for (k in 0..n) f(k).let { put(VisionState.FACE_LINES[if (k < n) 2 * (from + k) else 2 * (from + n) - 1], it.first, it.second) }
+        }
+        fun round(from: Int, n: Int, cx: Double, cy: Double, rx: Double, ry: Double, start: Double, turn: Int) =
+            line(from, n) { k -> (start + turn * 2 * Math.PI * k / n).let { cx + rx * Math.cos(it) to cy + ry * Math.sin(it) } }
+        round(0, 36, 195.0, 328.0, 104.0, 156.0, -Math.PI / 2, -1)
+        for ((i, side) in listOf(143.0 to -1, 247.0 to 1).withIndex()) for ((j, up) in listOf(0, 9).withIndex()) {
+            line(36 + 8 * i + 4 * j, 4) { k -> side.first + side.second * (32 - 16.0 * k) to 300.0 - up - k * (4 - k) * 2 }
+        }
+        round(52, 20, 195.0, 446.0, 36.0, 14.0, 0.0, 1)
+        round(72, 20, 195.0, 446.0, 28.0, 4.0, 0.0, 1)
         eye(VisionState.LEFT_EYE, VisionState.LEFT_IRIS, 143.0)
         eye(VisionState.RIGHT_EYE, VisionState.RIGHT_IRIS, 247.0)
         val feed = object : Runnable {
@@ -149,7 +161,7 @@ class GalleryActivity : ComponentActivity() {
             }
         }
         s.post {
-            s.show(ScreenModel(Screen.AIM, null, Backdrop.MINT, look = AimLook.ALIGNED, ringEye = 'r'), FrameGeometry(390, 441, false))
+            s.show(ScreenModel(Screen.AIM, null, Backdrop.LAVENDER, look = AimLook.ALIGNED, targetEye = 'r'), FrameGeometry(390, 441, false))
             s.vision = true
             feed.run()
             if (drop) SystemClock.elapsedRealtimeNanos().let { seen.drop(it, it + 640_000_000) }

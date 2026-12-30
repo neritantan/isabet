@@ -10,33 +10,29 @@ import org.isabet.core.ui.TipMove
 import java.io.FileNotFoundException
 
 /**
- * The sounds that are not alerts: the ding (shared/audio/ding.wav) and "aligned", the
- * ding with "Hold still. Squeeze one drop." (shared/audio/<language>/aligned.wav; a
- * language without it has the ding alone). One at a time, on a stream of its own, so
- * a cue can never cut or delay an alert. The caller stops it when an alert starts.
+ * The sounds that are not alerts and have no words: the ding (shared/audio/ding.wav) for a
+ * drop the camera found, and the klink (shared/audio/klink.wav) as the glow begins. One
+ * at a time, on a stream of its own, so a cue can never cut or delay an alert. The
+ * caller stops it when an alert starts.
  */
-class CuePlayer(context: Context, language: String) {
+class CuePlayer(context: Context) {
     private val pool = SoundPool.Builder().setMaxStreams(1).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
     ).build()
     private val ding = load(context, "ding.wav")
-    private val aligned = load(context, "$language/aligned.wav") ?: ding
+    private val klink = load(context, "klink.wav")
     private var stream = 0
 
-    private fun load(c: Context, path: String): Int? = try {
-        c.assets.openFd(path).use { pool.load(it, 1) }
-    } catch (_: FileNotFoundException) {
-        null
-    }
+    private fun load(c: Context, path: String): Int = c.assets.openFd(path).use { pool.load(it, 1) }
 
-    fun aligned() = play(aligned)
+    fun klink() = play(klink)
 
     fun ding() = play(ding)
 
     @Synchronized
-    private fun play(sound: Int?) {
+    private fun play(sound: Int) {
         stop()
-        if (sound != null) stream = pool.play(sound, 1f, 1f, 1, 0, 1f)
+        stream = pool.play(sound, 1f, 1f, 1, 0, 1f)
     }
 
     @Synchronized

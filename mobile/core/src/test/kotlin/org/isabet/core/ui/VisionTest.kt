@@ -20,10 +20,9 @@ class VisionStateTest {
         tip(100, 90.0, 320.0)
         val s = at(150)
         assertTrue(s.tip && s.bottle)
-        assertEquals(0.25f, s.tipX)
-        assertEquals(0.5f, s.tipY)
+        assertEquals(listOf(88f / 360, 318f / 640, 92f / 360, 322f / 640), s.tipBox.take(4))
         assertEquals(180 to 640, s.tipPxX to s.tipPxY)
-        assertEquals(0.88f, s.tipScore)
+        assertEquals(0.88f, s.tipBox[4])
         assertEquals(0.94f, s.bottleBox[4])
     }
 
@@ -67,6 +66,16 @@ class VisionStateTest {
         assertEquals(60, at(1200).fps)
         for (i in 1..80) state.frame(1_166_666_666L + i * 1_000_000_000L / 30)
         assertTrue(at(3800).fps in 29..31, "${seen.fps}")
+    }
+}
+
+class FaceLinesTest {
+    @Test
+    fun `outline, eyebrows and lips are lines between points of the mesh`() {
+        val l = VisionState.FACE_LINES
+        assertEquals(2 * (36 + 16 + 40), l.size)
+        assertTrue(l.all { it in 0 until 468 })
+        assertEquals(l.size / 2, l.toList().chunked(2).map { it.toSet() }.toSet().size, "no line twice")
     }
 }
 

@@ -9,8 +9,7 @@
     <string name="app_name">İsabet</string>
     <string name="ui_opening">Damlanı birlikte damlatalım. Seni sesle yönlendireceğim.</string>
     <string name="ui_start">Başla</string>
-    <string name="ui_aligned">Hizada</string>
-    <string name="ui_aligned_sub">Damlatabilirsin</string>
+    <string name="ui_squeeze">Damlatabilirsin</string>
     <string name="ui_measuring">Ölçü alıyorum</string>
     <string name="ui_listen">Sesimi dinle</string>
     <string name="ui_done">Tamamlandı</string>

@@ -92,8 +92,9 @@ class PanelView(ctx: Context) : View(ctx) {
 /**
  * The DAMLA button: the whole bottom block while aiming. Counts on touch-down
  * (a trembling finger slides), ignores repeats for [DEBOUNCE_MS], vibrates
- * shortly. White with a 5 dp navy border, or navy when aligned. In it the dial
- * (view box 320 x 168 at 267 x 140 dp) or, the face lost, its icon.
+ * shortly. White with a 5 dp navy border, also when aligned: it does not say that
+ * the bottle is in the right place. In it the dial (view box 320 x 168 at
+ * 267 x 140 dp), aligned a plain drop, or, the face lost, its icon.
  */
 class DropButton(ctx: Context, private val onDrop: () -> Unit) : View(ctx) {
     private var model: ScreenModel? = null
@@ -102,7 +103,7 @@ class DropButton(ctx: Context, private val onDrop: () -> Unit) : View(ctx) {
     private val d = Theme.dp(ctx, 1f)
     private val bg = Theme.fill(Theme.WHITE)
     private val border = Theme.stroke(5 * d, Theme.NAVY)
-    private val text = TextPaint(TextPaint.ANTI_ALIAS_FLAG)
+    private val text = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { color = Theme.NAVY }
     private val fill = Theme.fill(Theme.NAVY)
     private val line = Theme.stroke(1f, Theme.NAVY)
     private val path = Path()
@@ -146,13 +147,10 @@ class DropButton(ctx: Context, private val onDrop: () -> Unit) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         val m = model ?: return
-        val aligned = m.look == AimLook.ALIGNED
         r.set(2.5f * d, 2.5f * d, width - 2.5f * d, height - 2.5f * d)
-        bg.color = if (aligned) Theme.NAVY else Theme.WHITE
         c.drawRoundRect(r, 48 * d, 48 * d, bg)
-        if (!aligned) c.drawRoundRect(r, 48 * d, 48 * d, border)
+        c.drawRoundRect(r, 48 * d, 48 * d, border)
         text.typeface = Theme.text(context, 700)
-        text.color = if (aligned) Theme.WHITE else Theme.NAVY
         text.textSize = Theme.sp(context, 52f)
         val l = centred(label, text, width - (32 * d).toInt())
         val gap = 4 * d
@@ -183,22 +181,15 @@ class DropButton(ctx: Context, private val onDrop: () -> Unit) : View(ctx) {
             line.strokeWidth = w; line.color = col
             line.pathEffect = dash?.let { android.graphics.DashPathEffect(it, 0f) }
         }
-        fun drop(x: Float, y: Float, s: Float, fillC: Int, strokeW: Float?) {
+        fun drop(x: Float, y: Float, s: Float, fillC: Int, strokeW: Float) {
             c.save(); c.translate(x, y); c.scale(s, s)
             fill.color = fillC
             c.drawPath(dropPath, fill)
-            if (strokeW != null) { stroke(strokeW, Theme.NAVY); c.drawPath(dropPath, line) }
+            stroke(strokeW, Theme.NAVY); c.drawPath(dropPath, line)
             c.restore()
         }
         when (m.look) {
-            AimLook.ALIGNED -> {
-                fill.color = Theme.NAVY
-                c.drawCircle(cx, cy, 72f, fill)
-                stroke(10f, Theme.MINT_BRIGHT); c.drawCircle(cx, cy, 72f, line)
-                drop(160f, 82f, 1.25f, Theme.MINT_BRIGHT, null)
-                path.reset(); path.moveTo(145f, 90f); path.lineTo(156f, 101f); path.lineTo(177f, 78f)
-                stroke(8f, Theme.NAVY); c.drawPath(path, line)
-            }
+            AimLook.ALIGNED -> drop(cx, cy + 6f, 1.8f, Theme.DROP_BLUE, 3f) // what the button is for, nothing about the aim
             AimLook.TOO_CLOSE -> {
                 drop(160f, 81f, 2f, Theme.PEACH_BRIGHT, 2.6f)
                 stroke(6f, Theme.NAVY, floatArrayOf(11f, 10f)); c.drawCircle(160f, 98f, 32f, line)

@@ -20,7 +20,7 @@ import org.isabet.core.GuidanceState
 import org.isabet.core.SessionResult
 import org.isabet.core.UploadStatus
 import org.isabet.core.ui.AimLook
-import org.isabet.core.ui.AlignedCue
+import org.isabet.core.ui.GlowCue
 import org.isabet.core.ui.FrameFacts
 import org.isabet.core.ui.ResultText
 import org.isabet.core.ui.Screen
@@ -48,7 +48,7 @@ class MainActivity : GuidanceActivity() {
     /** What belongs to one session; the session thread's, replaced at each start. */
     private class PerSession {
         val builder = ScreenBuilder()
-        val aligned = AlignedCue()
+        val glow = GlowCue()
 
         /** The camera found a drop: the next frame has the DROP. */
         var dropComing = false
@@ -87,7 +87,7 @@ class MainActivity : GuidanceActivity() {
 
     override fun createUi(): View {
         texts = UiTexts(this, language, alerts)
-        cues = CuePlayer(this, language)
+        cues = CuePlayer(this)
         preview = PreviewView(this).apply {
             // a TextureView: the only preview that the rounded, moved crop can clip
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -143,17 +143,12 @@ class MainActivity : GuidanceActivity() {
         seen.drop(releaseNs, reportedNs)
     }
 
-    /** The sounds that are not alerts, with their vibration. An alert that starts ends them. */
-    private fun cues(s: PerSession, tMs: Long, out: GuidanceRun.Out, look: AimLook) {
+    /** The klink as the glow begins. An alert that starts ends a sound of ours. */
+    private fun cues(s: PerSession, tMs: Long, out: GuidanceRun.Out, look: AimLook, voice: String?) {
         if (out.started != null) cues.stop()
-        when (s.aligned.update(tMs, out.state, look)) {
-            AlignedCue.Do.PLAY -> {
-                cues.aligned()
-                screen.post { screen.pulse() }
-                android.util.Log.i(TAG, "cue t=$tMs aligned")
-            }
-            AlignedCue.Do.STOP -> cues.stop()
-            null -> {}
+        if (s.glow.update(tMs, look, voice)) {
+            cues.klink() // no vibration: it would shake the phone and its picture while the drop is awaited
+            android.util.Log.i(TAG, "cue t=$tMs glow")
         }
     }
 
@@ -178,8 +173,8 @@ class MainActivity : GuidanceActivity() {
             cameraDrop = s.cameraDrop,
         )
         val model = s.builder.update(facts)
-        cues(s, t, out, model.look)
-        if (foundNow) { // after the "aligned" sound has stopped
+        cues(s, t, out, model.look, facts.voice)
+        if (foundNow) {
             cues.ding()
             screen.post { screen.pulse() }
             android.util.Log.i(TAG, "cue t=$t drop found")
@@ -193,7 +188,7 @@ class MainActivity : GuidanceActivity() {
             // what the screen says, for checking against the voice and the state in the run log
             android.util.Log.i(TAG, "ui t=%d state=%s screen=%s look=%s msg=%s voice=%s side=%s drops=%d secs=%d".format(
                 t, out.state, model.screen, model.look, model.messageId ?: "-", facts.voice ?: "-",
-                model.ringEye ?: "-", model.drops, model.secondsLeft))
+                model.targetEye ?: "-", model.drops, model.secondsLeft))
         }
         if (!changed && now - lastPostedNs < UI_PERIOD_MS * 1_000_000) return
         lastPosted = model
@@ -202,7 +197,7 @@ class MainActivity : GuidanceActivity() {
         screen.post { if (!resultShown) screen.show(model, g) }
     }
 
-    /** The ring's eye, its half width (eye corners) and the tip, in the session frame's px. */
+    /** The target eye, its half width (eye corners) and the tip, in the session frame's px. */
     private fun geometry(f: FaceFrame, eye: org.isabet.core.Point?, side: Char?, tip: Box?, now: Long): FrameGeometry {
         val p = f.points
         var half = 0f

@@ -11,16 +11,18 @@ import org.isabet.app.R
 import org.isabet.core.ui.Appear
 import org.isabet.core.ui.CharLine
 import org.isabet.core.ui.VisionState
+import org.isabet.core.ui.VisionState.Companion.FACE_LINES
 import org.isabet.core.ui.VisionState.Companion.LEFT_EYE
 import org.isabet.core.ui.VisionState.Companion.LEFT_IRIS
 import org.isabet.core.ui.VisionState.Companion.RIGHT_EYE
 import org.isabet.core.ui.VisionState.Companion.RIGHT_IRIS
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * Vision mode's drawing over the whole camera picture: the face's points, both eyes,
- * bottle, tip and the drop the camera found, with small labels, and a few numbers at
- * the top right (docs/android-ui.md). It draws itself [HZ] times a second at most and
+ * Vision mode's drawing over the whole camera picture: the face's points and lines, both
+ * eyes, boxes around bottle and tip, and the drop the camera found, with small labels,
+ * and a few numbers at the top right (docs/android-ui.md). It draws itself [HZ] times a second at most and
  * only what [VisionState] calls fresh. Nothing is made anew while drawing, and the
  * points go to the canvas in one call. The view covers the picture exactly; [mirror]:
  * the picture is mirrored, as the preview is (the gallery's scenes already are).
@@ -31,9 +33,11 @@ class VisionView(ctx: Context, private val state: VisionState, texts: UiTexts, p
 
     private val dots = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; strokeWidth = 2.2f * d; strokeCap = Paint.Cap.ROUND; alpha = 215 }
     private val white = Theme.stroke(2.5f * d, Color.WHITE)
+    private val whiteLine = Theme.stroke(1.5f * d, Color.WHITE)
     private val cyan = Theme.stroke(2f * d, CYAN)
-    private val yellow = Theme.stroke(3f * d, YELLOW)
-    private val pink = Theme.stroke(3f * d, PINK)
+    private val yellow = Theme.stroke(5f * d, YELLOW)
+    private val yellowLine = Theme.stroke(1.5f * d, YELLOW)
+    private val pink = Theme.stroke(2.5f * d, PINK)
     private val green = Theme.stroke(3f * d, GREEN)
     private val greenFill = Theme.fill(GREEN)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Theme.text(ctx, 700); textSize = 14 * d }
@@ -43,6 +47,7 @@ class VisionView(ctx: Context, private val state: VisionState, texts: UiTexts, p
 
     private val dropPath = PathParser.createPathFromPathData("M0 -12C0 -12 9 -1 9 5A9 8.5 0 0 1 -9 5C-9 -1 0 -12 0 -12Z")
     private val xy = FloatArray(2 * VisionState.MAX_POINTS)
+    private val lines = FloatArray(2 * FACE_LINES.size)
     private val outline = FloatArray(4 * LEFT_EYE.size)
     private val corners = FloatArray(32)
     private val line = CharLine()
@@ -123,7 +128,7 @@ class VisionView(ctx: Context, private val state: VisionState, texts: UiTexts, p
             if (py > y2) y2 = py
         }
         // from the forehead down to the chin
-        val down = y1 + (y2 - y1) * shown
+        val down = if (shown < 1f) y1 + (y2 - y1) * shown else Float.MAX_VALUE
         var n = 0
         for (i in 0 until s.n) {
             val py = y(s.points[2 * i + 1])
@@ -132,12 +137,31 @@ class VisionView(ctx: Context, private val state: VisionState, texts: UiTexts, p
             xy[n++] = py
         }
         c.drawPoints(xy, 0, n, dots)
+        faceLines(c, s, down)
         val pad = 14 * d
         corners(c, x1 - pad, y1 - pad, x2 + pad, y2 + pad, 22 * d, white)
         label(c, line.clear().add(tFace), x1 - pad, y1 - pad - 7 * d, Color.WHITE, Paint.Align.LEFT)
         if (shown < 0.6f) return
         eye(c, s, LEFT_EYE, LEFT_IRIS, tLeft, s.openL, left = true)
         eye(c, s, RIGHT_EYE, RIGHT_IRIS, tRight, s.openR, left = false)
+    }
+
+    /** Outline, eyebrows and lips, as far as the points have appeared. */
+    private fun faceLines(c: Canvas, s: VisionState.Seen, down: Float) {
+        var n = 0
+        for (i in FACE_LINES.indices step 2) {
+            val a = FACE_LINES[i]
+            val b = FACE_LINES[i + 1]
+            if (a >= s.n || b >= s.n) continue
+            val ay = y(s.points[2 * a + 1])
+            val by = y(s.points[2 * b + 1])
+            if (ay > down || by > down) continue
+            lines[n++] = x(s.points[2 * a])
+            lines[n++] = ay
+            lines[n++] = x(s.points[2 * b])
+            lines[n++] = by
+        }
+        c.drawLines(lines, 0, n, whiteLine)
     }
 
     /** [left]: the user's own left eye, which a mirror shows on the left; its label runs outwards. */
@@ -165,11 +189,12 @@ class VisionView(ctx: Context, private val state: VisionState, texts: UiTexts, p
 
     private fun bottle(c: Canvas, s: VisionState.Seen, shown: Float) {
         val b = s.bottleBox
-        val out = (1 - shown) * 28 * d // the corners come from outside
+        val out = (1 - shown) * 28 * d // the box comes from outside
         val x1 = minOf(x(b[0]), x(b[2])) - out
         val x2 = maxOf(x(b[0]), x(b[2])) + out
         val y1 = y(b[1]) - out
         val y2 = y(b[3]) + out
+        c.drawRect(x1, y1, x2, y2, yellowLine)
         corners(c, x1, y1, x2, y2, minOf(20 * d, (x2 - x1) / 3), yellow)
         line.clear().add(tBottle).percent(b[4])
         // above the box, or beside it when the box begins at the top of the picture
@@ -177,12 +202,14 @@ class VisionView(ctx: Context, private val state: VisionState, texts: UiTexts, p
     }
 
     private fun tip(c: Canvas, s: VisionState.Seen) {
-        val px = x(s.tipX)
-        val py = y(s.tipY)
-        val r = 11 * d
-        c.drawLine(px - r, py, px + r, py, pink)
-        c.drawLine(px, py - r, px, py + r, pink)
-        label(c, line.clear().add(tTip).percent(s.tipScore), px + r + 6 * d, py + 5 * d, PINK, Paint.Align.LEFT)
+        val b = s.tipBox
+        val px = (x(b[0]) + x(b[2])) / 2
+        val py = (y(b[1]) + y(b[3])) / 2
+        // the model's box, but large enough to see
+        val rx = maxOf(abs(x(b[2]) - x(b[0])) / 2, TIP_MIN_DP / 2 * d)
+        val ry = maxOf((y(b[3]) - y(b[1])) / 2, TIP_MIN_DP / 2 * d)
+        c.drawRect(px - rx, py - ry, px + rx, py + ry, pink)
+        label(c, line.clear().add(tTip).percent(b[4]), px + rx + 6 * d, py + 5 * d, PINK, Paint.Align.LEFT)
     }
 
     private fun drop(c: Canvas, s: VisionState.Seen) {
@@ -249,6 +276,7 @@ class VisionView(ctx: Context, private val state: VisionState, texts: UiTexts, p
         const val PERIOD_MS = 1000L / HZ + 1
         const val FACE_MS = 500L
         const val BOTTLE_MS = 250L
+        private const val TIP_MIN_DP = 14f
         val CYAN = Color.parseColor("#4DE8FF")
         val YELLOW = Color.parseColor("#FFD93B")
         val PINK = Color.parseColor("#FF5FA8")

@@ -1,6 +1,7 @@
 """Version 3 of the gone finder (events/drop_gone_track.py) on drawn strips: version 2
 fed through tip gaps by following the bottle."""
 
+import hashlib
 import importlib.util
 import math
 from pathlib import Path
@@ -247,3 +248,10 @@ def test_a_still_limit_stops_a_bottle_that_moves_across_the_background(draw):
     f = drop_gone_track.TrackedGoneFinder(drop_gone_track.TrackParams(still_mm=0.5))
     assert play(f, rec) == []
     assert [w.split()[0] for _, w in f.dropped] == ["moving"]
+
+
+def test_version_3_is_the_frozen_file():
+    """Version 3 does not change: a new attempt is a new file."""
+    frozen = "9ebad9e1cfce73eedd2c0e0f096253e46fe11ecfb7d1324c72a48eaa98437063"
+    code = Path(drop_gone_track.__file__).read_bytes()
+    assert hashlib.sha256(code).hexdigest() == frozen

@@ -23,6 +23,7 @@ internal fun draw(w: Int, h: Int, x0: Int, y0: Int, scene: JsonObject): ByteArra
     val (sx, sy) = scene.getValue("shift").jsonArray.map { it.jsonPrimitive.int }
     val lean = scene.getValue("lean").jsonPrimitive.int
     val shapes = scene.getValue("shapes").jsonArray.map { s -> s.jsonArray.map { it.jsonPrimitive.long } }
+    val bottle = scene["paint"]?.jsonArray?.map { it.jsonPrimitive.long }
     return ByteArray(w * h) { i ->
         val x = x0 + i % w
         val y = y0 + i / w
@@ -35,6 +36,17 @@ internal fun draw(w: Int, h: Int, x0: Int, y0: Int, scene: JsonObject): ByteArra
             val dy = (y * 16 - cy) * rx
             if (dx * dx + dy * dy <= rx * ry * rx * ry) v += level.toInt()
         }
-        v.coerceIn(0, 255).toByte()
+        (bottle?.let { bottle(x, y, it) } ?: v.coerceIn(0, 255)).toByte()
     }
+}
+
+/** The bottle's grey at (x, y), as `paint_bottle` in tools/make_track_fixture.py; null beside it. */
+private fun bottle(x: Int, y: Int, paint: List<Long>): Int? {
+    val (cx, cy, mm) = paint
+    val up = (cy - y * 16) * 16
+    val side = (x * 16 - cx) * 16
+    val body = up > 6 * mm && up < 40 * mm && kotlin.math.abs(side) * 10 < minOf(60 * mm, 24 * mm + 4 * (up - 6 * mm))
+    if (!body) return null
+    val ring = up * 2 > 24 * mm && up * 2 < 27 * mm
+    return (150 - Math.floorDiv(side * 6, mm) - if (ring) 70 else 0).coerceIn(0, 255).toInt()
 }

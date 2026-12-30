@@ -2,8 +2,8 @@
 
 A second drop finder next to the one in use (`DropFinder`). It needs no trained
 model. In trial mode it runs when asked for and only writes to the log. Outside trial
-mode it would send DROP if `AUTOMATIC_DROP` were on; that stays `false`, so today it
-sends nothing.
+mode version 3 (below) would send DROP if `AUTOMATIC_DROP` were on; that stays `false`,
+so today nothing is sent.
 
 **Do not merge or switch over before the exam.** The method is measured once on a
 recording that did not exist when it was made. Until then every number about how many
@@ -50,6 +50,31 @@ Only with `AUTOMATIC_DROP`, never in trial mode:
   is back in SETUP. The DROP counts there at once, also without a face (contracts
   README, "Event kinds"); the button's does too. In the first SETUP of a session,
   before any AIMING, a DROP is ignored.
+
+- **Too early to tell.** The finder needs the frames up to some 0.1 s after the release.
+  When AIMING ends before that, the camera does not report the drop and only the button
+  counts it.
+- **An error in the finder**, on the drop thread or while the camera cuts a strip, turns
+  automatic detection off until the next session (`drop finder failed` in the log).
+  **A phone that cannot keep up** empties the queue and the finder starts afresh; what
+  fell in between is not reported. In both cases camera, session and button go on: none
+  of them waits for the drop thread. A crash inside a native library is not caught.
+- The log (`IsabetDrop`) has one line per report: `automatic drop: ... DROP sent` or
+  `not counted`.
+
+**To turn it on**, one line in `GuidanceActivity.kt` (it holds for both flavors):
+
+```kotlin
+const val AUTOMATIC_DROP = true
+```
+
+```bash
+(cd mobile && ./gradlew :app:assembleModernDevice)
+adb install -r mobile/app/build/outputs/apk/modern/device/app-modern-device.apk
+adb logcat -s IsabetDrop      # "drop_finder track: it runs" at the start
+```
+
+Start the app without `drop_trial`: trial mode never sends a DROP.
 
 ## Work per frame
 
@@ -128,3 +153,71 @@ come later, and `decided with the tip ... ms later` says by how much.
   `tools/make_gone_fixture.py`. No picture of a person is in it.
 - `GoneRealStripsTest` (`:core`): real recordings against the frozen Python. Recordings
   and answers stay in `$ISABET_DATA/drop_gone`; without them the test is skipped.
+
+## Version 3: the bottle is followed when there is no tip
+
+`TrackedGoneFinder`, the port of `app/src/isabet/events/drop_gone_track.py`, frozen at
+1126203 (`docs/notes/drop-gone.md`). Version 2 stays as it is inside it. It has not
+passed an exam yet, so it runs in trial mode only. It is the one `AUTOMATIC_DROP` would
+use.
+
+- **Threads.** The camera thread only leaves the strip (`offer`). All else runs on the
+  drop thread, in the order in which strips and tips came. The strips are its clock, so
+  it gets no `onNoTip`, and a trial recording (`drop_record`) holds all it was given,
+  in its order: the PC can repeat it.
+- **Steps.** The work is cut into small steps: one match, one frame for version 2, one
+  size of the check after a drop, one motion. A camera frame begins no new step after
+  9 ms; what is left waits for the next frame.
+- **Decisions do not depend on speed.** Each drop is judged by what was known when its
+  last frame arrived (`Moment`), also when the work is done later. Tests cut the work at
+  random places and get the same answers.
+- **Too far behind.** With 1.5 s of frames waiting it starts afresh and counts that
+  (`restarts`).
+- **Matching** uses whole numbers only (`Correlation`), so every implementation gives
+  the same sums and the followed tips are the same as Python's to the last bit.
+  - On the phone the sums come from OpenCV's 64-bit Fourier transform
+    (`OpenCvCorrelation`), rounded. Before rounding they are off by some 1e-8 at most.
+    `matchTemplate` works in 32 bits and was off by whole units in the worst case, so it
+    is not used.
+  - At the start it is compared with the Kotlin code. If the library does not load or a
+    sum differs, Kotlin takes over; the log says which one runs (`matching: ...`).
+  - The 13 sizes of the check after a drop share one transform of the search area, and
+    each size of a patch is transformed once for all frames.
+
+On the phone:
+
+```bash
+D=/sdcard/Android/data/org.isabet.app.modern/files
+adb push mobile/core/src/test/resources/track_fixture.json $D/bench/
+adb shell am start -S -n org.isabet.app.modern/org.isabet.app.GoneBenchActivity \
+    --es finder track --ei load 6 --es name track_load
+adb shell cat $D/bench/track_load.gone.txt    # after "bench done" in the log
+
+adb shell am start -S -n org.isabet.app.modern/org.isabet.app.MainActivity \
+    --ez drop_trial true --es drop_finder track
+adb logcat -s IsabetDrop                      # "drop_finder track: it runs"
+```
+
+Here a time is all work on the drop thread from one camera frame to the next, not
+averaged over the frames of a tip as for version 2. What to look for: `the same drops as
+in the file`, `over 16 ms` under 5% in both `all camera frames` lines, `tips skipped 0`,
+`0 restarts`, and in the log `matching: OpenCV ..., the same sums as Kotlin`. When it is
+too slow, `--ei work_ms 7` tries a smaller share of time without a new build; the drops
+then come later.
+
+**Target: p95 under 16 ms under load and no tip skipped. Not measured on a phone yet.**
+An estimate for the ten phone recordings, from the steps' times measured for version 2 on
+the phone under load (for version 2 it gives p95 4.6 and 11.0 ms where the phone took 4.7
+and 10.4):
+
+| Share per frame | p95 of the worst recording | Same, all steps 1.3 to 1.5 times slower | Reports later than Python's, median and most |
+|---|---|---|---|
+| 12 ms | 15.5 ms | - | 33 to 67 ms, 250 ms |
+| **9 ms** | **13.8 ms** | 15.3 ms | 33 to 100 ms, 233 ms |
+| 7 ms | 11.9 ms | - | 33 to 166 ms, 782 ms |
+
+Tests: `TrackFixtureTest` against `track_fixture.json` (drawn strips from
+`tools/make_track_fixture.py`), and `TrackRealStripsTest` on real recordings, whose
+answers stay in `$ISABET_DATA/drop_track`; without them it is skipped.
+`AutomaticDropTest`: version 3, `DropGate` and the real state machine together, with the
+button on the same drop, late reports, an error and a drop thread that stands still.

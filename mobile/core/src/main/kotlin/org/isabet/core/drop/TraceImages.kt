@@ -28,6 +28,9 @@ internal class TraceFrame(val number: Int, val tNs: Long) {
     /** When its starts were due: the newest frame, which had no next one yet to be judged by. */
     var newest = NOT_YET
 
+    /** What [GoneFinder.note] was at that time. */
+    var note: Any? = null
+
     companion object {
         const val NOT_YET = Int.MAX_VALUE
     }

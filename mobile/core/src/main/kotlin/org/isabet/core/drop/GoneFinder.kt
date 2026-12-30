@@ -57,6 +57,9 @@ data class DropGone(
     val score: Double,
 )
 
+/** A drop with the [GoneFinder.note] of the call that brought the last frame it needed. */
+internal class Decision(val drop: DropGone, val note: Any?)
+
 /**
  * Finds a drop by two things at the same moment (Python drop_gone): something the
  * size of a drop was under the nozzle just before and is not there just after
@@ -85,7 +88,7 @@ class GoneFinder(
     val params: GoneParams = GoneParams(),
     private val clock: () -> Long = System::nanoTime,
     background: () -> Background = ::KotlinBackground,
-) {
+) : GoneSearch {
     private val ring = StripRing(params.ringMs)
     private val look = GoneLook(params.grey)
     private val images = TraceImages(params.floor, background)
@@ -105,25 +108,26 @@ class GoneFinder(
     private var decided = 0 // frames before this one are decided
     private var lastNs = Long.MIN_VALUE
     private var lastTip = Point(0.0, 0.0)
+    private var nowMs = Double.NEGATIVE_INFINITY // all frames up to here are there
     private var heardNs = Long.MIN_VALUE // the newest frame heard of, with a tip or without
     private var quietMs = Double.NEGATIVE_INFINITY // the last moment that was a drop
 
     /** Frames the last call brought a tip for. */
-    var framesLooked = 0
+    override var framesLooked = 0
         private set
 
     /** Frames of traces the last call looked at, and motions between two frames it worked out for them. */
-    var framesTraced = 0
+    override var framesTraced = 0
         private set
-    var motions = 0
+    override var motions = 0
         private set
 
     /** The camera's rate at the last [onTip], from the median time between strips; 0 when unknown. */
-    var fps = 0.0
+    override var fps = 0.0
         private set
 
     /** Profiling only, one entry per call; null: nothing is timed. */
-    var times: DropTimes? by images::times
+    override var times: DropTimes? by images::times
 
     /**
      * For the tests: every frame's change under the tip, and every start's trace that was
@@ -132,15 +136,32 @@ class GoneFinder(
     internal var onGone: ((tNs: Long, gone: Double) -> Unit)? = null
     internal var onTrace: ((startMs: Double, score: Double) -> Unit)? = null
 
+    /** Kept with the frames that get decidable now, and handed back with their drops ([TrackedGoneFinder]). */
+    internal var note: Any? = null
+
+    /** When the oldest frame is from that has all it needs and is not decided yet, ms. */
+    internal val waitsSinceMs: Double
+        get() = frames.getOrNull(decided)?.takeIf { it.newest != TraceFrame.NOT_YET }?.tMs ?: Double.POSITIVE_INFINITY
+
     /** Every camera frame, in time order. */
     fun onStrip(s: GreyStrip) = ring.add(s)
+
+    override val stripsAreTimer get() = false
+
+    override fun offer(s: GreyStrip): (() -> List<DropGone>)? {
+        onStrip(s)
+        return null
+    }
+
+    /** The background step, created if it was not yet. */
+    internal fun step(): Background = images.prepare()
 
     /**
      * Creates the background step now (loading a library takes a while), and goes
      * through everything on made-up strips: Android runs new code slowly at first,
      * and the first drop of a session should not have to wait for that.
      */
-    fun prepare() {
+    override fun prepare() {
         val step = images.prepare()
         val other = GoneFinder(params.copy(gone = -1.0, minFps = 0.0), clock) { step } // looks for a trace everywhere
         // no two frames alike, or the motion would never be needed
@@ -156,17 +177,17 @@ class GoneFinder(
     }
 
     /** Forgets everything, e.g. when the session leaves AIMING. */
-    fun reset() {
+    override fun reset() {
         ring.clear()
         frames.clear()
         measured = 0
         decided = 0
         lastNs = Long.MIN_VALUE
+        nowMs = Double.NEGATIVE_INFINITY
         heardNs = Long.MIN_VALUE
         quietMs = Double.NEGATIVE_INFINITY
-        framesLooked = 0
-        framesTraced = 0
-        motions = 0
+        note = null
+        newCall()
         fps = 0.0
     }
 
@@ -175,20 +196,31 @@ class GoneFinder(
      * [bottle] box it was found in (frame px). Returns the drops decided with it:
      * nearly always none.
      */
-    fun onTip(tNs: Long, tip: Point, bottle: Box): List<DropGone> {
+    override fun onTip(tNs: Long, tip: Point, bottle: Box): List<DropGone> {
+        newCall()
+        val start = clock()
+        if (!take(tNs, tip, bottle)) return emptyList()
+        return settle(start + min(MOST_FRAMES, heard(tNs)) * WORK_NS).map { it.drop }
+    }
+
+    /** A new call from outside: its frames and steps count from here. */
+    internal fun newCall() {
         framesLooked = 0
         framesTraced = 0
         motions = 0
-        val start = clock()
+    }
+
+    /** What [onTip] does at once, without the traces: those wait for [settle]. False: the tip is no use. */
+    internal fun take(tNs: Long, tip: Point, bottle: Box): Boolean {
         val strips = ring.all()
-        if (strips.isEmpty() || (lastNs != Long.MIN_VALUE && tNs <= lastNs)) return emptyList()
-        val until = start + min(MOST_FRAMES, heard(strips, tNs)) * WORK_NS
+        if (strips.isEmpty() || (lastNs != Long.MIN_VALUE && tNs <= lastNs)) return false
         val new = addFrames(strips, tNs, tip, bottle)
         lastNs = tNs
         lastTip = tip
         fps = rate(strips)
         if (fps >= params.minFps) judge(new, strips.last().tNs)
-        return advance(tNs / 1e6, until)
+        time(tNs / 1e6)
+        return true
     }
 
     /**
@@ -201,24 +233,34 @@ class GoneFinder(
      * joined to the last one ([GoneParams.tipGapMs]), and while the last tip's frame
      * has no camera frame after it.
      */
-    fun onNoTip(tNs: Long): List<DropGone> {
-        framesLooked = 0
-        framesTraced = 0
-        motions = 0
+    override fun onNoTip(tNs: Long): List<DropGone> {
+        newCall()
         val start = clock()
-        if (lastNs == Long.MIN_VALUE || tNs <= lastNs) return emptyList()
-        val strips = ring.all()
+        if (!pass(tNs)) return emptyList()
+        return settle(start + min(MOST_FRAMES, heard(tNs)) * WORK_NS).map { it.drop }
+    }
+
+    /** What [onNoTip] does at once. False: nothing, no tip has come before it. */
+    internal fun pass(tNs: Long): Boolean {
+        if (lastNs == Long.MIN_VALUE || tNs <= lastNs) return false
         val gap = tNs - lastNs
-        val still = gap <= params.tipGapMs * MS || (gap <= params.ringMs * MS && strips.none { it.tNs > lastNs && it.tNs <= tNs })
-        return advance((if (still) lastNs else tNs) / 1e6, start + min(MOST_FRAMES, heard(strips, tNs)) * WORK_NS)
+        val still = gap <= params.tipGapMs * MS || (gap <= params.ringMs * MS && ring.all().none { it.tNs > lastNs && it.tNs <= tNs })
+        time((if (still) lastNs else tNs) / 1e6)
+        return true
     }
 
     /** The recording is over: what is still undecided. */
-    fun flush(): List<DropGone> = advance(Double.POSITIVE_INFINITY, Long.MAX_VALUE)
+    override fun flush(): List<DropGone> {
+        end()
+        return settle(Long.MAX_VALUE).map { it.drop }
+    }
+
+    /** No more frames will come. */
+    internal fun end() = time(Double.POSITIVE_INFINITY)
 
     /** How many camera frames went by since the last call. */
-    private fun heard(strips: List<GreyStrip>, tNs: Long): Int {
-        val n = strips.count { it.tNs in heardNs + 1..tNs }
+    private fun heard(tNs: Long): Int {
+        val n = ring.all().count { it.tNs in heardNs + 1..tNs }
         heardNs = max(heardNs, tNs)
         return n
     }
@@ -264,8 +306,9 @@ class GoneFinder(
         }
     }
 
-    /** All frames up to [now] (ms) are there: what they decide, with no step of the work begun after [until] on the [clock]. */
-    private fun advance(now: Double, until: Long): List<DropGone> {
+    /** All frames up to [now] (ms) are there: the first check on those that have their neighbours, and which ones can be decided. */
+    private fun time(now: Double) {
+        nowMs = now
         while (measured < frames.size && frames[measured].tMs + params.afterToMs <= now) {
             val f = frames[measured++]
             f.gone = timed(times, DropTimes.GONE) { gone(f) }
@@ -274,12 +317,19 @@ class GoneFinder(
         for (i in decided until frames.size) {
             val f = frames[i]
             if (f.tMs + params.roundMs + params.afterToMs > now) break
-            if (f.newest == TraceFrame.NOT_YET) f.newest = frames.last().number
+            if (f.newest == TraceFrame.NOT_YET) {
+                f.newest = frames.last().number
+                f.note = note
+            }
         }
+    }
+
+    /** What the frames decide, as far as [time] went. Begins no step of the work after [until] on the [clock]. */
+    internal fun settle(until: Long): List<Decision> {
         val waiting = work(until)
-        val out = ArrayList<DropGone>(0)
+        val out = ArrayList<Decision>(0)
         while (decided < waiting && frames[decided].newest != TraceFrame.NOT_YET) decide(decided++, out)
-        val old = min(now, frames.getOrNull(decided)?.tMs ?: now) - KEEP_MS
+        val old = min(nowMs, frames.getOrNull(decided)?.tMs ?: nowMs) - KEEP_MS
         while (decided > 0 && frames[0].tMs < old) {
             frames.removeAt(0)
             measured--
@@ -310,10 +360,14 @@ class GoneFinder(
     /** The [j]-th of the starts of [f], the latest first (ms). */
     private fun start(f: TraceFrame, j: Int) = f.tMs - j.toDouble() / STARTS * params.frameMs
 
-    /** The strongest change of the frames round a start, of those measured so far. */
-    private fun strongest(startMs: Double): Double {
+    /**
+     * The strongest change of the frames round a start, of those measured so far. For a start
+     * in [s], those that were there when it was due: a tip that came late may add frames since.
+     */
+    private fun strongest(startMs: Double, s: TraceFrame? = null): Double {
+        val newest = s?.newest ?: TraceFrame.NOT_YET
         var v = 0.0
-        for (g in frames) if (abs(g.tMs - startMs) <= params.roundMs) v = max(v, g.gone)
+        for (g in frames) if (abs(g.tMs - startMs) <= params.roundMs && g.number <= newest) v = max(v, g.gone)
         return v
     }
 
@@ -345,7 +399,7 @@ class GoneFinder(
             if (s.mm == 0.0) continue
             for (j in 0 until STARTS) {
                 val t = start(s, j)
-                if (strongest(t) <= params.gone) continue
+                if (strongest(t, s) <= params.gone) continue
                 for (k in i + 1..min(i + params.frames, frames.size - 1)) {
                     val f = frames[k]
                     if (f.maps != null || !counts(s, t, f) || !falls.reach(s, t, f, null)) continue
@@ -393,17 +447,17 @@ class GoneFinder(
     }
 
     /** The starts of frame [i], in their order in time. */
-    private fun decide(i: Int, out: MutableList<DropGone>) {
+    private fun decide(i: Int, out: MutableList<Decision>) {
         val f = frames[i]
         if (f.mm == 0.0) return
         for (j in STARTS - 1 downTo 0) {
             val t = start(f, j)
-            val gone = strongest(t)
+            val gone = strongest(t, f)
             if (gone <= params.gone) continue
             val score = timed(times, DropTimes.SUM) { score(i, t) }
             onTrace?.invoke(t, score)
             if (score <= params.score) continue
-            if (t - quietMs > params.quietMs) out.add(DropGone(pyRound(t * MS).toLong(), gone, score))
+            if (t - quietMs > params.quietMs) out.add(Decision(DropGone(pyRound(t * MS).toLong(), gone, score), f.note))
             quietMs = t
         }
     }

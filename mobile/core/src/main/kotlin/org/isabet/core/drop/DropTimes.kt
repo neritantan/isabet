@@ -46,8 +46,11 @@ class DropTimes {
         const val NOISE = 8
         const val SUM = 9
 
+        /** Of [TrackedGoneFinder], which has all of [GoneFinder]'s: comparing pieces of the bottle. */
+        const val MATCH = 10
+
         /** Step names, by index. */
-        val STEPS = listOf("smooth", "flow", "warp", "median", "threshold", "blobs", "gone", "still", "noise", "sum")
+        val STEPS = listOf("smooth", "flow", "warp", "median", "threshold", "blobs", "gone", "still", "noise", "sum", "match")
     }
 }
 

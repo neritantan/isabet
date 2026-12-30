@@ -19,6 +19,14 @@ class DropModeTest {
         for (automatic in listOf(false, true)) {
             assertEquals(false, DropMode.goneRuns(trial = true, automatic, asked = null))
             assertEquals(true, DropMode.goneRuns(trial = true, automatic, asked = "gone"))
+            assertEquals(false, DropMode.goneRuns(trial = true, automatic, asked = "track"))
         }
+    }
+
+    @Test
+    fun `version 3 runs only in a trial that asks for it`() {
+        assertEquals(true, DropMode.trackRuns(trial = true, asked = "track"))
+        assertEquals(false, DropMode.trackRuns(trial = false, asked = "track"))
+        for (asked in listOf(null, "gone")) assertEquals(false, DropMode.trackRuns(trial = true, asked))
     }
 }

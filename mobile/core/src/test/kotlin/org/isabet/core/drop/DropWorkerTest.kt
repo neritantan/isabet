@@ -51,6 +51,34 @@ class DropWorkerTest {
     }
 
     @Test
+    fun `work beside the items runs in order with them and is skipped with them`() {
+        fun strip(n: Int) = worker.beside({ log.add("skipped strip $n") }) { log.add("strip $n") }
+        worker.offer(HOLD)
+        started.await(5, TimeUnit.SECONDS)
+        repeat(4) { strip(it) } // does not make the thread behind
+        assertEquals(listOf(true, true, true), (1..3).map { worker.offer(it) })
+        strip(4)
+        assertFalse(worker.offer(4))
+        strip(5)
+        worker.offer(5)
+        go.countDown()
+        settle()
+        val skipped = List(4) { "skipped strip $it" } + listOf("skipped 1", "skipped 2", "skipped 3", "skipped strip 4", "skipped 4")
+        assertEquals(skipped + listOf("work $HOLD", "reset", "strip 5", "work 5", "reset"), log)
+    }
+
+    @Test
+    fun `too much work beside the items is skipped too`() {
+        worker.offer(HOLD)
+        started.await(5, TimeUnit.SECONDS)
+        val taken = (0..DropWorker.MOST_BESIDE).map { worker.beside({ log.add("skipped") }) { log.add("strip") } }
+        assertEquals(List(DropWorker.MOST_BESIDE) { true } + false, taken)
+        go.countDown()
+        settle()
+        assertEquals(List(DropWorker.MOST_BESIDE + 1) { "skipped" } + listOf("work $HOLD", "reset", "reset"), log)
+    }
+
+    @Test
     fun `other work that waits does not make the thread behind`() {
         worker.offer(HOLD)
         started.await(5, TimeUnit.SECONDS)

@@ -128,3 +128,45 @@ come later, and `decided with the tip ... ms later` says by how much.
   `tools/make_gone_fixture.py`. No picture of a person is in it.
 - `GoneRealStripsTest` (`:core`): real recordings against the frozen Python. Recordings
   and answers stay in `$ISABET_DATA/drop_gone`; without them the test is skipped.
+
+## Version 3: the bottle is followed when there is no tip
+
+`TrackedGoneFinder`, the port of `app/src/isabet/events/drop_gone_track.py`. Version 2
+stays as it is inside it. It also has not passed an exam: trial mode only, and
+`AUTOMATIC_DROP` would still use version 2.
+
+- **Threads.** The camera thread only leaves the strip (`offer`). All else runs on the
+  drop thread, in the order in which strips and tips came. The strips are its clock, so
+  it gets no `onNoTip`, and a trial recording (`drop_record`) holds all it was given,
+  in its order: the PC can repeat it.
+- **Steps.** The work is cut into small steps: one match, one frame for version 2, one
+  size of the check after a drop, one motion. A call begins no new step after 12 ms per
+  camera frame; what is left waits for the next frame.
+- **Decisions do not depend on speed.** Each drop is judged by what was known when its
+  last frame arrived (`Moment`), also when the work is done later. Tests cut the work at
+  random places and get the same answers.
+- **Too far behind.** With 1.5 s of frames waiting it starts afresh and counts that
+  (`restarts`).
+- **Matching** uses whole numbers only (`Correlation`), so every implementation gives
+  the same sums and the followed tips are the same as Python's to the last bit.
+
+On the phone:
+
+```bash
+D=/sdcard/Android/data/org.isabet.app.modern/files
+adb push mobile/core/src/test/resources/track_fixture.json $D/bench/
+adb shell am start -S -n org.isabet.app.modern/org.isabet.app.GoneBenchActivity \
+    --es finder track --ei load 6 --es name track_load
+adb shell cat $D/bench/track_load.gone.txt    # after "bench done" in the log
+
+adb shell am start -S -n org.isabet.app.modern/org.isabet.app.MainActivity \
+    --ez drop_trial true --es drop_finder track
+adb logcat -s IsabetDrop                      # "drop_finder track: it runs"
+```
+
+Here a time is all work on the drop thread from one camera frame to the next. **Target:
+p95 under 16 ms under load and no tip skipped. Not measured on a phone yet.**
+
+Tests: `TrackFixtureTest` against `track_fixture.json` (drawn strips from
+`tools/make_track_fixture.py`), and `TrackRealStripsTest` on real recordings, whose
+answers stay in `$ISABET_DATA/drop_track`; without them it is skipped.

@@ -13,4 +13,7 @@ object DropMode {
      * [asked] for (`--es drop_finder gone`); for automatic DROPs the gone finder.
      */
     fun goneRuns(trial: Boolean, automatic: Boolean, asked: String?): Boolean = if (trial) asked == "gone" else automatic
+
+    /** Version 3 of the gone finder ([TrackedGoneFinder]): only in trial mode, with `--es drop_finder track`. */
+    fun trackRuns(trial: Boolean, asked: String?): Boolean = trial && asked == "track"
 }

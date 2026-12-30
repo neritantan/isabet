@@ -33,7 +33,7 @@ class StripRecorder(val file: File) {
     private val queue = ArrayBlockingQueue<Any>(256)
     private val lost = AtomicInteger()
     private var frame = 0
-    private var gravity: FloatArray? = null // the last one written (camera thread)
+    private var gravity: FloatArray? = null // the last one written
     @Volatile private var open = true
     private val writer = thread(name = "isabet-strip-rec") {
         BufferedOutputStream(FileOutputStream(file), 1 shl 20).use { out ->
@@ -71,9 +71,11 @@ class StripRecorder(val file: File) {
     private class T(val tNs: Long, val tip: Point, val bottle: Box, val given: Boolean)
 
     /**
-     * Camera thread: the strip just given to the finder (not copied: strips are not changed after cut).
+     * The strip just given to the finder, on the thread that gives it, or one it will not get
+     * because the drop thread is behind (not copied: strips are not changed after cut).
      * [g] is the gravity sensor's newest value, x, y, z: a new array for each reading, NaN before the first.
      */
+    @Synchronized
     fun strip(s: GreyStrip, g: FloatArray) {
         if (g !== gravity && !g[0].isNaN()) {
             if (queue.offer(G(s.tNs, g))) gravity = g else lost.incrementAndGet()

@@ -26,6 +26,11 @@ class DropWorker<T : Any>(
         override fun run() = guarded { work(value) }
     }
 
+    /** Work beside the items: it does not make the thread behind, but is skipped with them. */
+    private inner class Beside(val skipped: () -> Unit, val block: () -> Unit) : Runnable {
+        override fun run() = guarded(block)
+    }
+
     /** Work after [close] is dropped. */
     private val executor = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, LinkedBlockingQueue(), ThreadPoolExecutor.DiscardPolicy())
 
@@ -41,12 +46,36 @@ class DropWorker<T : Any>(
             executor.execute(Item(value))
             return true
         }
-        val waiting = ArrayList<Runnable>()
-        executor.queue.drainTo(waiting)
-        for (w in waiting) if (w is DropWorker<*>.Item) @Suppress("UNCHECKED_CAST") skipped(w.value as T)
+        skipWaiting()
         skipped(value)
         reset()
         return false
+    }
+
+    /**
+     * Hands over work that belongs to a camera frame, in order with the items. When the
+     * thread is behind it is skipped with them: [skipped] runs instead, on the thread that
+     * finds that out. False: so much of it waits ([MOST_BESIDE]) that this happened now.
+     */
+    fun beside(skipped: () -> Unit = {}, block: () -> Unit): Boolean {
+        if (!working) return true
+        if (executor.queue.size < MOST_BESIDE) {
+            executor.execute(Beside(skipped, block))
+            return true
+        }
+        skipWaiting()
+        skipped()
+        reset()
+        return false
+    }
+
+    private fun skipWaiting() {
+        val waiting = ArrayList<Runnable>()
+        executor.queue.drainTo(waiting)
+        for (w in waiting) when (w) {
+            is DropWorker<*>.Item -> @Suppress("UNCHECKED_CAST") skipped(w.value as T)
+            is DropWorker<*>.Beside -> w.skipped()
+        }
     }
 
     /** Runs [block] after the work that waits. */
@@ -63,6 +92,11 @@ class DropWorker<T : Any>(
 
     fun close() {
         executor.shutdownNow()
+    }
+
+    companion object {
+        /** Camera frames, 1 s of them: each holds a strip. */
+        const val MOST_BESIDE = 60
     }
 
     private fun guarded(block: () -> Unit) {

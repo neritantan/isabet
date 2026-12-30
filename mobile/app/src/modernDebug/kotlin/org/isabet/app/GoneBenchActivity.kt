@@ -20,7 +20,9 @@ import org.isabet.core.drop.DropTimes
 import org.isabet.core.drop.DropWorker
 import org.isabet.core.drop.GoneFinder
 import org.isabet.core.drop.GoneParams
+import org.isabet.core.drop.GoneSearch
 import org.isabet.core.drop.GreyStrip
+import org.isabet.core.drop.TrackedGoneFinder
 import org.isabet.app.DropBenchActivity.Companion.TAG
 import org.isabet.app.DropBenchActivity.Companion.bottleOf
 import org.isabet.app.DropBenchActivity.Companion.draw
@@ -32,31 +34,40 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /**
- * Modern debug and device builds only: the gone finder ([GoneFinder]) on the
- * phone, without the camera.
+ * Modern debug and device builds only: the gone finder on the phone, without the
+ * camera. `--es finder gone` (the default) is version 2, [GoneFinder], and `track`
+ * version 3, [TrackedGoneFinder].
  *
- *     adb push gone_fixture.json /sdcard/Android/data/org.isabet.app.modern/files/bench/
+ *     adb push track_fixture.json /sdcard/Android/data/org.isabet.app.modern/files/bench/
  *     adb shell am start -n org.isabet.app.modern/org.isabet.app.GoneBenchActivity \
- *         --ei load 6 --es name run1
+ *         --es finder track --ei load 6 --es name run1
  *
  * Plays its sources once each, in real time: strips from one thread as the camera
  * would, tips on a [DropWorker] as GuidanceActivity does.
  *
- * 1. The drawn strips of gone_fixture.json (no person in them). The drops must be
- *    those in the file.
+ * 1. The drawn strips of gone_fixture.json or track_fixture.json (no person in them).
+ *    The drops must be those in the file.
  * 2. Every recording of trial mode (`--ez drop_record true`) that is on the phone,
  *    files/drop_strips and files/bench (NAME.bin or .bin.gz).
  *
  * `load` threads spin meanwhile, standing in for the tip models. Writes to bench/:
  * NAME.gone.txt (times and drops, also in the log under IsabetDrop) and
- * NAME.gone.csv (every tip). A time is ms per camera frame looked at: the work of
- * a tip over its frames, as frame_ms in the trial log. Ends with "bench done".
+ * NAME.gone.csv. Ends with "bench done". A time is ms per camera frame:
+ *
+ * - version 2 works when a tip comes: the work of a tip over the frames it looked at,
+ *   as frame_ms in the trial log;
+ * - version 3 works with every strip: all work on the drop thread from one strip to the
+ *   next, the tips between them included, one by one and not averaged over frames.
  */
 class GoneBenchActivity : ComponentActivity() {
     @Volatile private var stop = false
 
-    /** One call of [GoneFinder.onTip]. */
+    /** The work of one tip (version 2) or of one camera frame (version 3). */
     private class Call(val ms: Double, val frames: Int, val traced: Int, val motions: Int)
+
+    /** Version 3 ([TrackedGoneFinder]) is measured. */
+    private var track = false
+    private val unit get() = if (track) "camera frame" else "tip"
 
     private class Tip(val tNs: Long, val tip: Point, val bottle: Box)
 
@@ -74,6 +85,11 @@ class GoneBenchActivity : ComponentActivity() {
         val text = TextView(this).apply { text = "gone bench running"; textSize = 20f }
         setContentView(text)
         val load = intent.getIntExtra("load", 0)
+        track = when (val f = intent.getStringExtra("finder") ?: "gone") {
+            "gone" -> false
+            "track" -> true
+            else -> throw IllegalArgumentException("--es finder $f: gone or track")
+        }
         val name = intent.getStringExtra("name") ?: "bench"
         val dir = File(getExternalFilesDir(null), "bench")
         thread(name = "isabet-bench") {
@@ -95,7 +111,7 @@ class GoneBenchActivity : ComponentActivity() {
     }
 
     private fun run(dir: File, name: String, load: Int): String {
-        val out = StringBuilder("gone bench $name load=$load\n")
+        val out = StringBuilder("gone bench $name finder=${if (track) "track (version 3)" else "gone (version 2)"} load=$load\n")
         if (background !is OpenCvBackground) out.append("OPENCV DID NOT LOAD: the image step below is the Kotlin code\n")
         repeat(load) {
             thread(name = "isabet-load-$it") {
@@ -105,11 +121,11 @@ class GoneBenchActivity : ComponentActivity() {
             }
         }
 
-        val fixture = Json.parseToJsonElement(File(dir, "gone_fixture.json").readText()).jsonObject
+        val fixture = Json.parseToJsonElement(File(dir, if (track) "track_fixture.json" else "gone_fixture.json").readText()).jsonObject
         out.append("\ndrawn strips\n")
         var wrong = 0
         for (c in fixture.getValue("cases").jsonArray.map { it.jsonObject }) if (!stop) {
-            val params = GoneParams(minFps = c.getValue("min_fps").jsonPrimitive.double)
+            val params = c["min_fps"]?.let { GoneParams(minFps = it.jsonPrimitive.double) } ?: GoneParams()
             val want = c.getValue("calls").jsonArray.flatMap { it.jsonObject["drops"]?.jsonArray.orEmpty() }.map { it.jsonObject }
             val got = play("drawn: " + c.getValue("name").jsonPrimitive.content.replace(',', ' '), params, out) { drawn(c, it) }
             val same = want.size == got.size && want.zip(got).all { (w, g) -> abs(w.getValue("release_ns").jsonPrimitive.long - g.releaseNs) <= 1_000_000 }
@@ -141,20 +157,45 @@ class GoneBenchActivity : ComponentActivity() {
 
     /** Plays [feed] in real time through a new finder and adds a line to [out]; the drops. */
     private fun play(label: String, params: GoneParams, out: StringBuilder, feed: (Sink) -> Unit): List<DropGone> {
-        val finder = GoneFinder(params) { background }
+        val tracked = if (track) TrackedGoneFinder(gone = params, background = { background }) else null
+        val finder: GoneSearch = tracked ?: GoneFinder(params) { background }
         finder.times = times
         finder.prepare() // as the app does before a session
-        val drops = ArrayList<Pair<Long, DropGone>>() // with the tip that decided it
+        val drops = ArrayList<Pair<Long, DropGone>>() // with the tip or strip that decided it
         var last = 0L
         val from = calls.size
         var skipped = 0
         var error: Throwable? = null
+        var tips = 0
+        var mostWaiting = 0
+        val stopped = ArrayList<String>()
+        // version 3: the camera frame being worked on, until the next one comes
+        var frameNs = 0L
+        var frameMs = Double.NaN
+        var traced = 0
+        var motions = 0
+        fun frameDone() {
+            if (frameMs.isNaN()) return
+            calls += Call(frameNs / 1e6, 1, traced, motions)
+            csv.append("%s,%.1f,%d,1,%d,%d\n".format(label, frameMs, frameNs / 1000, traced, motions))
+            frameNs = 0
+            traced = 0
+            motions = 0
+        }
+        fun part(ns: Long) {
+            frameNs += ns
+            traced += finder.framesTraced
+            motions += finder.motions
+            tracked?.stopped?.mapTo(stopped) { "%.1f ms not passed on: %s".format(it.releaseNs / 1e6, it.why) }
+        }
         val worker = DropWorker<Tip>(
             GuidanceActivity.DROP_MAX_WAITING,
             work = { t ->
                 val t0 = System.nanoTime()
                 finder.onTip(t.tNs, t.tip, t.bottle).mapTo(drops) { t.tNs to it }
                 val ns = System.nanoTime() - t0
+                tips++
+                if (tracked != null) return@DropWorker part(ns)
                 calls += Call(ns / 1e6, finder.framesLooked, finder.framesTraced, finder.motions)
                 csv.append("%s,%.1f,%d,%d,%d,%d\n".format(label, t.tNs / 1e6, ns / 1000, finder.framesLooked, finder.framesTraced, finder.motions))
                 last = t.tNs
@@ -174,7 +215,16 @@ class GoneBenchActivity : ComponentActivity() {
                     }
                     val wait = start + (s.tNs - first) - SystemClock.elapsedRealtimeNanos()
                     if (wait > 0 && !stop) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
-                    if (!stop) finder.onStrip(s)
+                    val rest = if (stop) null else finder.offer(s)
+                    if (rest != null) worker.beside {
+                        frameDone()
+                        frameMs = s.tNs / 1e6
+                        val t0 = System.nanoTime()
+                        rest().mapTo(drops) { s.tNs to it }
+                        part(System.nanoTime() - t0)
+                        last = s.tNs
+                        mostWaiting = maxOf(mostWaiting, tracked?.waiting ?: 0)
+                    }
                 },
                 tip = { t, tip, bottle -> if (!stop) worker.offer(Tip(t, tip, bottle)) },
                 reset = worker::reset,
@@ -182,14 +232,18 @@ class GoneBenchActivity : ComponentActivity() {
         )
         val done = CountDownLatch(1)
         worker.run {
+            frameDone()
             finder.flush().mapTo(drops) { last to it }
+            tracked?.stopped?.mapTo(stopped) { "%.1f ms not passed on: %s".format(it.releaseNs / 1e6, it.why) }
             done.countDown()
         }
         done.await(10, TimeUnit.SECONDS)
         worker.close()
         val mine = calls.subList(from, calls.size)
-        out.append("%-52s %s  longest tip %.1f ms  tips skipped %d\n".format(label, perFrame(mine), mine.maxOfOrNull { it.ms } ?: 0.0, skipped))
-        for ((t, d) in drops) out.append("  %.1f ms DROP, change under the tip %.2f, score %.2f, decided with the tip %.0f ms later\n".format(d.releaseNs / 1e6, d.gone, d.score, (t - d.releaseNs) / 1e6))
+        out.append("%-52s %s  longest $unit %.1f ms  tips skipped %d of %d\n".format(label, perFrame(mine), mine.maxOfOrNull { it.ms } ?: 0.0, skipped, tips + skipped))
+        if (tracked != null) out.append("  %d tips followed, at most %d frames waited, %d restarts\n".format(tracked.followed, mostWaiting, tracked.restarts))
+        for ((t, d) in drops) out.append("  %.1f ms DROP, change under the tip %.2f, score %.2f, decided with the ${if (track) "frame" else "tip"} %.0f ms later\n".format(d.releaseNs / 1e6, d.gone, d.score, (t - d.releaseNs) / 1e6))
+        for (s in stopped) out.append("  $s\n")
         error?.let { out.append("  FAILED: $it\n") }
         return drops.map { it.second }
     }
@@ -210,12 +264,12 @@ class GoneBenchActivity : ComponentActivity() {
         }
     }
 
-    /** All tips since the last summary, those with a trace on their own, and the steps. */
+    /** All tips (version 2) or camera frames (version 3) since the last summary, those with a trace on their own, and the steps. */
     private fun summary(): String {
         val seen = calls.filter { it.frames > 0 }
         val slow = seen.count { it.ms / it.frames > 16 }
-        val out = StringBuilder("all tips          %s  over 16 ms: %.1f%%  longest tip %.1f ms\n".format(perFrame(calls), 100.0 * slow / maxOf(1, seen.size), calls.maxOfOrNull { it.ms } ?: 0.0))
-        out.append("tips with a trace %s\n".format(perFrame(calls.filter { it.traced + it.motions > 0 })))
+        val out = StringBuilder("all ${unit}s          %s  over 16 ms: %.1f%%  longest $unit %.1f ms\n".format(perFrame(calls), 100.0 * slow / maxOf(1, seen.size), calls.maxOfOrNull { it.ms } ?: 0.0))
+        out.append("${unit}s with a trace %s\n".format(perFrame(calls.filter { it.traced + it.motions > 0 })))
         val frames = calls.sumOf { it.frames }
         val traced = calls.sumOf { it.traced }
         val motions = calls.sumOf { it.motions }
@@ -224,6 +278,7 @@ class GoneBenchActivity : ComponentActivity() {
         out.append("mean ms per frame: ${mean(DropTimes.GONE, frames)}\n")
         out.append("mean ms per frame looked at for a trace: ${listOf(DropTimes.STILL, DropTimes.NOISE, DropTimes.SUM).joinToString { mean(it, traced) }}\n")
         out.append("mean ms per motion: ${listOf(DropTimes.SMOOTH, DropTimes.FLOW, DropTimes.WARP, DropTimes.MEDIAN).joinToString { mean(it, motions) }}\n")
+        if (track) out.append("mean ms per camera frame: ${mean(DropTimes.MATCH, frames)}\n")
         calls.clear()
         times.clear()
         return out.toString()
@@ -234,6 +289,6 @@ class GoneBenchActivity : ComponentActivity() {
         val s = v.filter { it.frames > 0 }.map { it.ms / it.frames }.sorted()
         if (s.isEmpty()) return "no frames"
         fun at(percent: Int) = s[minOf(s.size - 1, s.size * percent / 100)]
-        return "%.2f / %.2f / %.2f ms per frame (%d tips)".format(at(50), at(95), at(99), s.size)
+        return "%.2f / %.2f / %.2f ms per frame (%d ${unit}s)".format(at(50), at(95), at(99), s.size)
     }
 }

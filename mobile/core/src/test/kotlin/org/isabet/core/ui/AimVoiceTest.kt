@@ -239,7 +239,7 @@ class DropSeenTest {
     }
 }
 
-/** Aligned: no sign on the screen that the place is right, only the glow (and "Squeeze one drop"). */
+/** Aligned: no sign on the screen that the place is right, only the glow (and "Squeeze one drop"); the ring is the same. */
 class AlignedClaimsNothingTest {
     private fun f(t: Long, cause: String?) = FrameFacts(
         t, GuidanceState.AIMING, emptyList(), null, null, true, 1.0, null, 10_000, FrameFacts.Aim('r', if (cause == null) 0.5 else 12.0, 20.0, cause), true, 'r', 8.0,
@@ -258,5 +258,15 @@ class AlignedClaimsNothingTest {
         assertNull(m.arrow)
         assertNull(m.icon)
         assertEquals(before.backdrop, m.backdrop)
+        assertEquals('r', before.targetEye) // the dashed ring: around the same eye
+        assertEquals(before.targetEye, m.targetEye)
+    }
+
+    @Test
+    fun `the ring stays on the eye while the bottle is out of the picture, not on a lost face`() {
+        fun setup(id: String) = FrameFacts(0, GuidanceState.SETUP, listOf(id), id, id, true, 1.0, null, 10_000, null, true, 'l', 8.0)
+        assertEquals('l', ScreenBuilder().update(setup("BOTTLE_NOT_VISIBLE")).targetEye)
+        assertNull(ScreenBuilder().update(setup("FACE_NOT_VISIBLE")).targetEye)
+        assertNull(ScreenBuilder().update(setup("BOTTLE_NOT_VISIBLE").copy(aimSide = null)).targetEye)
     }
 }

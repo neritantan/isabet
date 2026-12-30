@@ -22,7 +22,11 @@ data class ScreenModel(
     val drops: Int = 0,
     /** Preparation and face lost: the face oval is dashed. */
     val ovalDashed: Boolean = false,
-    /** Aiming: the target eye ('l' / 'r', MediaPipe's side), or null. */
+    /**
+     * The target eye ('l' / 'r', MediaPipe's side), which has the dashed ring, or null: in
+     * aiming, and while the bottle that was aimed is out of the picture. Known from the
+     * bottle's own place, so null before the first aim. Never depends on [look].
+     */
     val targetEye: Char? = null,
     val secondsLeft: Int = 0,
     val arcsLeft: Int = 0,
@@ -93,6 +97,7 @@ class ScreenBuilder(holdMs: Long = AimDisplay.HOLD_MS) {
                 ScreenModel(
                     Screen.PLACE, id, Warnings.backdrop(id), icon = id?.let { Warnings.ICON[it] },
                     ovalDashed = id == "FACE_NOT_VISIBLE",
+                    targetEye = if (id == "BOTTLE_NOT_VISIBLE") f.aimSide else null,
                 )
             }
             GuidanceState.AIMING -> aimModel(look, a, f, shown)

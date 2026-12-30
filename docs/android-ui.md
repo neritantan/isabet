@@ -9,7 +9,7 @@ screens are rendered in the gallery (`GalleryActivity`, debug builds).
 These decisions come before the spec below.
 
 - **The app never invents state.**
-  - How far the bottle is in front of the eye is not known. So nothing says that the bottle is in the right place: no "Hizada", no check, no badge, no ring on the eye. When no aim rule trips, the screen's edges glow green and the message is "Damlatabilirsin" ("Squeeze one drop"). It is only written, not spoken.
+  - How far the bottle is in front of the eye is not known. So nothing says that the bottle is in the right place: no "Hizada", no check, no badge, nothing green on the eye. When no aim rule trips, the screen's edges glow green and the message is "Damlatabilirsin" ("Squeeze one drop"). It is only written, not spoken.
   - The glow and that text show only when all of these hold (`AimLook.ALIGNED`):
     - the state is AIMING;
     - the face, the eye and the mm scale are valid;
@@ -181,7 +181,7 @@ The whole bottom block is the DAMLA button.
 | Button | White, 5 dp navy border | White, 5 dp navy border | White, 5 dp navy border |
 | Dial in the button | Small drop outside the dashed ring + arrow | Very large drop covering the ring + up arrow | A plain drop, no ring |
 
-There is no ring on the eye in any state. The arrows have a navy underlay, which keeps them visible on any skin tone or light.
+A dashed ring (white dashes on navy) goes around the target eye. It only says which eye it is: it looks the same in all three states, and it is not in vision mode. The ring and the arrows have a navy underlay, which keeps them visible on any skin tone or light.
 
 **Dial:** view box 320 × 168, drawn at 267 × 140 dp. Ring center (160, 84), radius 66.
 - Compute `offset = tip − target` in mirrored preview coordinates, so the drop is on the same side as the bottle in the picture.

@@ -53,16 +53,38 @@ Only with `AUTOMATIC_DROP`, never in trial mode:
 
 ## Work per frame
 
-- The first check is cheap and runs on every frame with a tip.
-- The motion between frames is the costly step. It is worked out only for frames that a
-  trace looks at, and a trace is only looked for where the first check says yes. Such
-  frames come in runs, so a call works out no more of them than camera frames went by;
-  the rest waits for the next call. This changes when a drop is reported, by some 0.1 s
-  at most, and nothing else.
-- `GoneFinder.prepare()` goes through all of it once on made-up strips before the
-  session, because new code runs slowly at first.
-- Target: p95 under 16 ms per camera frame on the phone under load. **Not measured
-  on a phone yet.**
+In this order, the cheap steps first:
+
+1. **The first check** (`GoneLook`), on every frame with a tip. A trace is only looked
+   for where it says yes.
+2. **A look** at each frame of such a trace (`TraceImages.still`). Where the
+   surroundings of a pixel stand still, the motion makes no difference, and that is
+   cheap to see. For the other pixels it gives the most and the least they can be, and
+   so the most the frame can add to a trace.
+3. **The motion** between a frame and a neighbour, the costly step. It is worked out
+   only while the most a trace can add up to is still enough for a drop, first for the
+   frame that adds most.
+
+On the recordings so far this leaves 2,544 motions of 23,264, with the same decisions.
+
+Traces are looked for in bursts, round each moment the first check says yes. So a call
+begins no new step after 12 ms per camera frame that went by, by the clock, and leaves
+the rest for the next one. **This changes when a drop is reported, and nothing else.**
+Where head and hand move a lot, a report can come some 0.3 s later (an estimate, see
+below); on a slower phone later still.
+
+`GoneFinder.prepare()` goes through all of it once on made-up strips before the session,
+because new code runs slowly at first.
+
+**Target: p95 under 16 ms per camera frame on the phone under load. Not measured on a
+phone yet.** An estimate, from the times on a PC and the 6 times longer that the same
+code took on the phone under load (#67, #69), for the six phone recordings:
+
+| | p95, ms per camera frame | Report later than at best |
+|---|---|---|
+| Recording with the most motion | 13.9 | median 83 ms, at most 333 ms |
+| The other five | 1 to 12.4 | at most 50 ms |
+| The first, on a phone 1.5 times slower | 18.6 | median 0.4 s, at most 1.3 s |
 
 ## On the phone
 
@@ -79,8 +101,8 @@ adb logcat -s IsabetDrop
   the tip against the change round it (more than 1.25), `score` that of the trace (more
   than 4.13).
 - `"kind":"timing"`: one tip. `frame_ms` is its work per camera frame, as for the
-  other finder; `traced` is how many frames of a trace were worked out, `work_ms`
-  the work in all.
+  other finder; `traced` is how many frames it looked at for a trace, `motions` how many
+  motions it worked out for them, `work_ms` the work in all.
 
 `GoneBenchActivity` (modern debug and device builds) does the same without the
 camera: it plays the drawn strips of `gone_fixture.json`, then every recording on
@@ -96,7 +118,9 @@ adb shell cat $D/bench/gone_load.gone.txt    # after "bench done" in the log
 
 What to look for: `the same drops as in the file`, `over 16 ms` under 5% in both
 `all tips` lines, and `tips skipped 0`. The second `all tips` line, the recordings,
-is the one close to real use: in the drawn strips a drop hangs most of the time.
+is the one close to real use: in the drawn strips a drop hangs most of the time. When
+it takes longer than 16 ms, `GoneFinder.WORK_NS` is the number to lower; the drops then
+come later, and `decided with the tip ... ms later` says by how much.
 
 ## Tests
 

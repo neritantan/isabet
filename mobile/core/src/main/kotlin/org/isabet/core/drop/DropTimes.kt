@@ -42,11 +42,12 @@ class DropTimes {
 
         // of GoneFinder, which also has the first four
         const val GONE = 6
-        const val NOISE = 7
-        const val SUM = 8
+        const val STILL = 7
+        const val NOISE = 8
+        const val SUM = 9
 
         /** Step names, by index. */
-        val STEPS = listOf("smooth", "flow", "warp", "median", "threshold", "blobs", "gone", "noise", "sum")
+        val STEPS = listOf("smooth", "flow", "warp", "median", "threshold", "blobs", "gone", "still", "noise", "sum")
     }
 }
 

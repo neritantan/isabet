@@ -21,22 +21,31 @@ import org.junit.jupiter.params.provider.MethodSource
 /**
  * The gone finder against the Python reference on gone_fixture.json: drawn strips
  * written by tools/make_gone_fixture.py. Every frame's change under the tip is the
- * same to the last digit; the same traces are looked at, with scores within 0.01;
- * and the same drops are reported, with the same tip or a little later.
+ * same to the last digit; the same traces are looked at; a score above the limit is
+ * the same within 0.01, and what is left of the others is never below the
+ * reference's and never above the limit; and the same drops are reported.
  */
 class GoneFixtureTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
-    fun `same as Python`(c: JsonObject) = replay(c, timer = false)
+    fun `same as Python, with the same tip`(c: JsonObject) = replay(c) { late -> late == 0.0 }
 
     /** The hardest the timer may be driven: right up to the frame of the next tip. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("cases")
-    fun `the timer changes no decision, only when it is made`(c: JsonObject) = replay(c, timer = true)
+    fun `the timer changes no decision, only makes it earlier`(c: JsonObject) = replay(c, timer = true) { late -> late <= 0 }
 
-    private fun replay(c: JsonObject, timer: Boolean) {
-        val finder = GoneFinder(GoneParams(minFps = c.getValue("min_fps").jsonPrimitive.double))
-        finder.prepare() // leaves nothing behind
+    /** The slowest phone: the time of a call is over after its first step. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cases")
+    fun `too little time changes no decision, only makes it later`(c: JsonObject) {
+        var now = 0L
+        replay(c, clock = { now += 1_000 * MS; now }) { late -> late >= 0 }
+    }
+
+    private fun replay(c: JsonObject, timer: Boolean = false, clock: (() -> Long)? = null, late: (Double) -> Boolean) {
+        val finder = GoneFinder(GoneParams(minFps = c.getValue("min_fps").jsonPrimitive.double), clock ?: { 0L }) // it stands still: time enough
+        if (timer) finder.prepare() // leaves nothing behind
         val gone = HashMap<String, Double>()
         val traces = HashMap<String, Double>()
         finder.onGone = { t, v -> gone[t.toString()] = v }
@@ -44,7 +53,6 @@ class GoneFixtureTest {
         val want = ArrayList<Pair<Long, JsonObject>>() // with the time of the call
         val got = ArrayList<Pair<Long, DropGone>>()
         var now = 0L
-        var before = 0 // camera frames up to the last tip
         for (call in c.getValue("calls").jsonArray.map { it.jsonObject }) {
             if ("reset" in call) finder.reset()
             call["strip"]?.let {
@@ -55,17 +63,10 @@ class GoneFixtureTest {
             }
             call["tip"]?.let { v ->
                 val t = v.jsonArray[0].jsonPrimitive.long
-                var traced = 0
-                if (timer) {
-                    finder.onNoTip(t - 1).mapTo(got) { now to it }
-                    traced = finder.framesTraced
-                }
+                if (timer) finder.onNoTip(t - 1).mapTo(got) { now to it }
                 finder.onTip(t, v.point(), call.bottle()).mapTo(got) { now to it }
                 assertEquals(call.getValue("fps").jsonPrimitive.double, finder.fps, 0.002, "fps at $t")
-                // the phone has about 17 ms per frame, and the drop thread gives up when three tips wait
-                val passed = c.framesUpTo(t) - before
-                before += passed
-                assertTrue(traced + finder.framesTraced <= passed, "${traced + finder.framesTraced} frames of traces for $passed camera frames, at $t")
+                if (clock != null) assertTrue(finder.framesTraced + finder.motions <= 1, "more than a step at $t")
             }
             if ("end" in call) finder.flush().mapTo(got) { now to it }
             call["drops"]?.jsonArray?.mapTo(want) { now to it.jsonObject }
@@ -79,26 +80,25 @@ class GoneFixtureTest {
         } else {
             assertEquals(scores.keys, traces.keys, "traces looked at")
         }
+        val limit = finder.params.score
         for ((t, v) in traces) {
-            assertEquals(scores.getValue(t), v, 0.01, "score of the trace at $t")
-            assertEquals(scores.getValue(t) > finder.params.score, v > finder.params.score, "the trace at $t is over the limit")
+            val score = scores.getValue(t)
+            if (score > limit) assertEquals(score, v, 0.01, "score of the trace at $t")
+            assertEquals(score > limit, v > limit, "the trace at $t is over the limit")
+            assertTrue(v >= score - 0.01, "the most the trace at $t can be: $v, but it is $score")
         }
         assertEquals(want.map { it.second.getValue("release_ns").jsonPrimitive.long }, got.map { it.second.releaseNs }, "drops")
         for ((w, g) in want.zip(got)) {
             assertEquals(w.second.getValue("gone").jsonPrimitive.double, g.second.gone, "change under the tip of the drop")
             assertEquals(w.second.getValue("score").jsonPrimitive.double, g.second.score, 0.01, "score of the drop")
-            val late = (g.first - w.first) / 1e6
-            assertTrue(late <= 120 && (timer || late >= 0), "reported $late ms after Python") // the tips come every 50 ms
+            val by = (g.first - w.first) / 1e6
+            assertTrue(late(by), "reported $by ms after Python")
         }
     }
 
-    /** How many strips of the case are not newer than [t]. */
-    private fun JsonObject.framesUpTo(t: Long) =
-        getValue("calls").jsonArray.count { c -> c.jsonObject["strip"]?.let { it.jsonArray[0].jsonPrimitive.long <= t } == true }
-
     /** The case "falls", let go at 0.3 s: tips every 50 ms until [lastTip] ms, then only frames without one. */
     private fun tipsStop(lastTip: Long): List<Pair<Double, DropGone>> {
-        val finder = GoneFinder()
+        val finder = GoneFinder(clock = { 0L })
         val out = ArrayList<Pair<Double, DropGone>>()
         val start = 7_000_000_000L
         for (call in cases().first { it.name == "falls" }.payload.getValue("calls").jsonArray.map { it.jsonObject }) {
@@ -138,16 +138,16 @@ class GoneFixtureTest {
     }
 
     @Test
-    fun `prepare goes through a trace and makes one background`() {
+    fun `prepare works out motions too, and makes one background`() {
         var made = 0
-        var frames = 0
+        var motions = 0
         val finder = GoneFinder {
             made++
             val real = KotlinBackground()
             object : Background by real {
-                override fun frame(strip: GreyStrip, x: Int, y: Int, area: Area, out: Grey) {
-                    frames++
-                    real.frame(strip, x, y, area, out)
+                override fun neighbour(strip: GreyStrip, x: Int, y: Int, dx: Int, dy: Int, out: Grey) {
+                    motions++
+                    real.neighbour(strip, x, y, dx, dy, out)
                 }
             }
         }
@@ -155,7 +155,7 @@ class GoneFixtureTest {
         finder.prepare()
         finder.prepare()
         assertEquals(1, made)
-        assertTrue(frames >= 2 * 6, "$frames frames")
+        assertTrue(motions in 2 * 10..2 * 30, "$motions motions")
         assertTrue(finder.times!!.frames.isEmpty(), "the warm-up is not timed")
     }
 

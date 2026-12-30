@@ -83,11 +83,11 @@ class Builder:
             self.frames.append(f)
         return self
 
-    def event(self, kind: str, p=None, **frame_over) -> Builder:
-        """One aiming frame carrying an event."""
+    def event(self, kind: str, p=None, make=None) -> Builder:
+        """One frame carrying an event: an aiming frame, or make()."""
         e = {"kind": kind, "t_ms": self.t, "p": p}
-        f = {"t_ms": self.t, "i": len(self.frames), **face(), "tip": tip_above()}
-        f.update(frame_over)
+        body = make() if make else {**face(), "tip": tip_above()}
+        f = {"t_ms": self.t, "i": len(self.frames), **body}
         f["events"] = [e]
         self.frames.append(f)
         return self
@@ -286,6 +286,55 @@ def scenarios() -> dict[str, tuple[str, dict, Builder]]:
         .aim(400)
         .event("DROP", 0.9)
         .drop_window()
+        .eye_closed()
+        .add(500, face),
+    )
+    s["drop_after_face_lost"] = (
+        (
+            "The face is lost while aiming until AIMING falls back to SETUP; then a "
+            "DROP arrives, still without a face. It counts: DROP, the left eye that "
+            "was aimed at, and EYE_CLOSED after the window."
+        ),
+        {},
+        Builder()
+        .calibrate()
+        .wait_for_bottle()
+        .aim()
+        .add(1200, no_face)
+        .event("DROP", 0.9, make=no_face)
+        .add(200, no_face)
+        .add(200, face)
+        .eye_closed()
+        .add(500, face),
+    )
+    s["drop_in_first_setup_ignored"] = (
+        (
+            "A DROP in the first SETUP, before any AIMING, is ignored: no DROP state, "
+            "drop_count 0; the session goes on to AIMING."
+        ),
+        {},
+        Builder()
+        .calibrate()
+        .wait_for_bottle(500)
+        .event("DROP", 0.9, make=face)
+        .wait_for_bottle(500)
+        .aim(500),
+    )
+    s["drop_after_face_lost_eye_closed"] = (
+        (
+            "The face is lost while aiming and comes back with the eye already closed, "
+            "for longer than calibration.ear_window_s; then the DROP arrives. The "
+            "open-eye EAR stays the one from the end of AIMING, so the closed eye is "
+            "measured as closed."
+        ),
+        {},
+        Builder()
+        .calibrate()
+        .wait_for_bottle()
+        .aim()
+        .add(1100, no_face)
+        .eye_closed(1000)
+        .event("DROP", 0.9, make=lambda: face(ear=CLOSED_EAR))
         .eye_closed()
         .add(500, face),
     )

@@ -118,10 +118,10 @@ class DropGateTest {
         t.button(1_300_000_000)
         t.timing(1_400_000_000, 59.94, 2, 9.0)
         t.timing(1_500_000_000, 30.0, 0, 0.1)
-        t.sign(1_600_000_000, Sign(1_032_800_000, 1_000_000_000, 3.456, 0.012, 7.8912, true))
+        t.gone(1_600_000_000, DropGone(1_000_000_000, 3.456, 7.8912))
         t.timing(1_700_000_000, 60.0, 3, 12.0, 2)
         val j = lines.map { Json.parseToJsonElement(it).jsonObject }
-        assertEquals(listOf("found", "found", "button", "timing", "timing", "sign", "timing"), j.map { it.getValue("kind").jsonPrimitive.content })
+        assertEquals(listOf("found", "found", "button", "timing", "timing", "gone", "timing"), j.map { it.getValue("kind").jsonPrimitive.content })
         assertEquals(
             setOf("kind", "t_ms", "release_ms", "spots", "fit_mm", "tip_x", "tip_y", "tip_eye_mm", "fps"), j[0].keys,
         )
@@ -132,9 +132,7 @@ class DropGateTest {
         assertEquals(4.5, j[3].getValue("frame_ms").jsonPrimitive.double)
         assertEquals(JsonNull, j[4].getValue("frame_ms"))
         assertEquals(setOf("kind", "t_ms", "fps", "frames", "frame_ms"), j[4].keys)
-        assertEquals(
-            """{"kind":"sign","t_ms":1600.0,"gone_ms":1032.8,"release_ms":1000.0,"before":3.46,"after":0.01,"score":7.891,"drop":true}""", lines[5],
-        )
+        assertEquals("""{"kind":"gone","t_ms":1600.0,"release_ms":1000.0,"gone":3.46,"score":7.891}""", lines[5])
         assertEquals("""{"kind":"timing","t_ms":1700.0,"fps":60.0,"frames":3,"frame_ms":4.0,"traced":2,"work_ms":12.0}""", lines[6])
     }
 }

@@ -1,7 +1,8 @@
 # The gone finder: a drop was there, is gone, and something falls
 
 A way to find drops without a trained model. It is here to be compared with other
-methods; nothing in the app or the pipeline uses it.
+methods. The app can run the tight form in trial mode, where it only writes to the log
+(`docs/notes/android-drop-gone.md`); nothing else uses it.
 
 ## Which file is which
 

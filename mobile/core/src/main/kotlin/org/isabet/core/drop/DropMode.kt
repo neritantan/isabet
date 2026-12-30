@@ -9,8 +9,8 @@ object DropMode {
     fun finderRuns(trial: Boolean, automatic: Boolean): Boolean = trial || automatic
 
     /**
-     * Which finder it is: [TraceFinder] (true) or [DropFinder]. In trial mode the
-     * one [asked] for (`--es drop_finder trace`); for automatic DROPs the trace finder.
+     * Which finder it is: [GoneFinder] (true) or [DropFinder]. In trial mode the one
+     * [asked] for (`--es drop_finder gone`); for automatic DROPs the gone finder.
      */
-    fun traceRuns(trial: Boolean, automatic: Boolean, asked: String?): Boolean = if (trial) asked == "trace" else automatic
+    fun goneRuns(trial: Boolean, automatic: Boolean, asked: String?): Boolean = if (trial) asked == "gone" else automatic
 }

@@ -6,7 +6,7 @@ import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.sqrt
 
-/** One camera frame up to the newest tip (Python drop_trace._Frame). */
+/** One camera frame up to the newest tip (Python drop_gone._Frame). */
 internal class TraceFrame(val number: Int, val tNs: Long) {
     val tMs = tNs / 1e6
     var mm = 0.0 // mm per px; 0: the tip is not known
@@ -16,8 +16,16 @@ internal class TraceFrame(val number: Int, val tNs: Long) {
     var strip: GreyStrip? = null // null: no tip, or the search strip is cut off
     var judged = false // can be compared with both neighbours
 
-    /** [TraceImages.difference], once worked out. */
-    var difference: IntArray? = null
+    var near: Near? = null // null: the tip is not known or does not point down
+    var gone = 0.0 // see [GoneFinder.gone]
+    var maps: Array<TraceMap?>? = null // see [GoneFinder.trace], once worked out
+
+    /** When its starts were due: the newest frame, which had no next one yet to be judged by. */
+    var newest = NOT_YET
+
+    companion object {
+        const val NOT_YET = Int.MAX_VALUE
+    }
 }
 
 /** What is new in one frame, for one length of streak, inside a window of the area: row by row. */
@@ -28,7 +36,7 @@ internal class TraceMap(val x0: Int, val y0: Int, val x1: Int, val y1: Int) {
 }
 
 /**
- * The image steps of [TraceFinder] (Python TraceFinder._new): what is in a frame
+ * The image steps of [GoneFinder] (Python GoneFinder._new): what is in a frame
  * and in neither neighbour, smoothed over a streak, in units of the noise round
  * it. Coordinates are those of the area ([AREA_W] x [AREA_H] px, the search strip
  * from ([AREA_X], [AREA_Y]) on). Keeps its buffers; use from one thread.
@@ -147,4 +155,12 @@ internal class TraceImages(private val floor: Double, private val background: ()
         /** From the median size of 16 levels per grey level to a standard deviation. */
         private const val NOISE = (1.4826 / 16).toFloat()
     }
+}
+
+/** Index [i] mirrored into 0..<n at the first and last one, which are not repeated (BORDER_REFLECT_101). */
+private fun mirror(i: Int, n: Int): Int {
+    if (i in 0 until n) return i
+    val p = 2 * (n - 1)
+    val k = Math.floorMod(i, p)
+    return if (k < n) k else p - k
 }

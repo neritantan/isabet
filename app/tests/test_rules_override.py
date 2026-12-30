@@ -33,16 +33,20 @@ def test_demo_override_is_applied():
         rules["timers_s"]["second_drug_wait"] == RULES["timers_s"]["second_drug_wait"]
     )
     assert rules["aim"]["tip_too_close_mm"] == RULES["aim"]["tip_too_close_mm"]
-    rest = {k: v for k, v in rules.items() if k not in ("timers_s", "aim")}
-    assert rest == {k: v for k, v in RULES.items() if k not in ("timers_s", "aim")}
+    assert rules["language"] == "en"
+    changed = ("language", "timers_s", "aim")
+    rest = {k: v for k, v in rules.items() if k not in changed}
+    assert rest == {k: v for k, v in RULES.items() if k not in changed}
     assert info == {
         "path": str(DEMO),
         "values": {
+            "language": "en",
             "timers_s": {"close_eye": 10},
             "aim": {"tip_over_eye_tolerance_mm": 8},
         },
     }
     # rules.json itself unchanged
+    assert RULES["language"] == "tr"
     assert RULES["timers_s"]["close_eye"] != 10
     assert RULES["aim"]["tip_over_eye_tolerance_mm"] == 5
 

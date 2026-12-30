@@ -30,6 +30,9 @@ class UiTexts(ctx: Context, val language: String, alerts: List<JsonObject>) {
 
     fun s(id: Int): String = res.getString(id)
 
+    /** The word under the countdown's digit: "second" for 1 where the language has it. */
+    fun seconds(n: Int): String = res.getQuantityString(R.plurals.ui_seconds, n)
+
     val aligned get() = s(R.string.ui_aligned)
     val alignedSub get() = s(R.string.ui_aligned_sub)
 

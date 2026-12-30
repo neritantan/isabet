@@ -38,16 +38,18 @@ These decisions come before the spec below.
   - In aiming and placement it moves up when the centre crop would cut off the bottle tip above the target eye, and the eye stays in (`core/ui/Crop.kt`).
   - The models still get every full frame.
 - **Languages.**
-  - The screen's own texts are in `res/values/strings.xml`. Turkish is the default; another language goes in `res/values-<lang>/`.
+  - The screen's own texts are in `res/values/strings.xml`. Turkish is the default; another language goes in `res/values-<lang>/`. English is in `res/values-en/`.
   - Sentences use `{name}` placeholders, so each language keeps its own word order.
-  - The screen takes the session's language (rules.json `language`), so the screen and the voice always use the same one.
+  - The screen takes the session's language, so the screen and the voice always use the same one. It is `language` in `shared/rules/demo.json`: `en` for the demo, `tr` for Turkish again. The PC demo (`make demo`) reads the same file. The classic app keeps the language of `rules.json`, Turkish (`demoLanguage` in `GuidanceActivity`).
+  - The English sounds are in `shared/audio/en/`, their voice and its licence in `SOURCE.md` there.
+  - The English result says "You squeezed 1 drop over your right eye", "Not sure" and "The app cannot tell this yet.": never that the drop went in.
 - **The technical overlay** (boxes, eye lines, numbers) lives in the classic app, not here.
 
 ---
 
 ## The spec
 
-For the agent implementing the Android UI in Kotlin. All sizes were designed on a 390 × 844 dp portrait screen, so 1 px in the design = 1 dp, and font px = sp. UI strings are Turkish and must be used exactly as written here.
+For the agent implementing the Android UI in Kotlin. All sizes were designed on a 390 × 844 dp portrait screen, so 1 px in the design = 1 dp, and font px = sp. The Turkish UI strings must be used exactly as written here; the English ones are in `res/values-en/strings.xml`.
 
 ### 1. Rules that come before everything else
 

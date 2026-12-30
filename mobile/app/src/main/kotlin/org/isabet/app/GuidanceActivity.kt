@@ -68,7 +68,8 @@ import java.util.concurrent.Executors
  * The session never aims with an old eye position (it only has this frame's)
  * and says so after rules' face_lost tolerance. DAMLA ([pressDrop]) sends DROP
  * (space on PC). At RESULT the result goes to the cloud ([ResultUploader]).
- * Rules: rules.json with shared/rules/demo.json over it, as make demo.
+ * Rules: rules.json with shared/rules/demo.json over it, as make demo; its
+ * language only where the flavor asks for it ([demoLanguage]).
  *
  * The delegate is [DEFAULT_DELEGATE] unless the launch intent says otherwise:
  * `adb shell am start -n org.isabet.app/.MainActivity --es delegate CPU`.
@@ -93,6 +94,9 @@ abstract class GuidanceActivity : ComponentActivity() {
     /** Start a session at once (classic), or wait for the screen to call [startSession] (modern). */
     protected open val autoStartSession: Boolean get() = true
 
+    /** Take the language of demo.json (modern), or keep rules.json's (classic). Read while the class is built: a constant. */
+    protected open val demoLanguage: Boolean get() = false
+
     /** Camera thread: a camera frame arrived (for redrawing what goes stale). */
     protected open fun onCameraFrameUi(tNs: Long) {}
 
@@ -110,7 +114,7 @@ abstract class GuidanceActivity : ComponentActivity() {
 
     protected lateinit var player: AlertPlayer
         private set
-    protected val rules = SharedFiles.rules(RULES_OVERRIDE)
+    protected val rules = if (demoLanguage) SharedFiles.rules(RULES_OVERRIDE) else SharedFiles.rulesInOwnLanguage(RULES_OVERRIDE)
 
     /** When the current session started (result.json started_at). */
     @Volatile private var sessionStartedAt: java.time.Instant = java.time.Instant.now()

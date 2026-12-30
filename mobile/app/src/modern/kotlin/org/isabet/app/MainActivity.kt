@@ -54,6 +54,7 @@ class MainActivity : GuidanceActivity() {
 
     override val previewSurface: Preview.SurfaceProvider get() = preview.surfaceProvider
     override val autoStartSession: Boolean get() = false
+    override val demoLanguage: Boolean get() = true
 
     override fun createUi(): View {
         texts = UiTexts(this, rules.getValue("language").jsonPrimitive.content, alerts)

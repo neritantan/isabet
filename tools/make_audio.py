@@ -2,7 +2,8 @@
 
 Run with `make audio`. The voice is downloaded once into $ISABET_DATA/models/piper/.
 These are drafts; the final audio is a human voice (docs/plan.md WP5). The
-tr_TR-dfki voice is CC BY-NC-SA 4.0 (non-commercial).
+tr_TR-dfki voice is CC BY-NC-SA 4.0 (non-commercial); the en_US-ljspeech voice was
+trained on public domain recordings (shared/audio/en/SOURCE.md).
 """
 
 from __future__ import annotations
@@ -14,12 +15,15 @@ import sys
 import wave
 from pathlib import Path
 
-from piper_tts import PiperVoice
+from piper_tts import PiperVoice, SynthesisConfig
 from piper_tts.download_voices import download_voice
 
 REPO = Path(__file__).resolve().parents[1]
 SHARED = REPO / "shared"
-VOICES = {"tr": "tr_TR-dfki-medium"}
+VOICES = {"tr": "tr_TR-dfki-medium", "en": "en_US-ljspeech-high"}
+# English is spoken slower than the voice does by itself, with a pause between
+# sentences: the listener looks up and cannot read along.
+SPEECH = {"en": SynthesisConfig(length_scale=1.2, sentence_silence=0.25)}
 
 
 def voice_dir() -> Path:
@@ -52,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             path = out / alert["audio"]
             with wave.open(str(path), "wb") as wav:
-                voice.synthesize_wav(text, wav)
+                voice.synthesize_wav(text, wav, syn_config=SPEECH.get(lang))
             print(f"{path.relative_to(REPO)}: {text}")
     return 0
 

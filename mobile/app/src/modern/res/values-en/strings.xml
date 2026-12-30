@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The modern screen's own texts in English: the same names as in
+     res/values/strings.xml, which explains them. The result never says that the
+     drop went into the eye: the app cannot tell that yet. -->
+<resources>
+    <string name="app_name">İsabet</string>
+    <string name="ui_opening">Let\'s do your eye drops together. My voice will guide you.</string>
+    <string name="ui_start">Start</string>
+    <string name="ui_aligned">Aligned</string>
+    <string name="ui_aligned_sub">Squeeze one drop</string>
+    <string name="ui_measuring">Measuring</string>
+    <string name="ui_listen">Listen to my voice</string>
+    <string name="ui_done">Done</string>
+    <plurals name="ui_seconds">
+        <item quantity="one">second</item>
+        <item quantity="other">seconds</item>
+    </plurals>
+    <string name="ui_drop">DROP</string>
+    <string name="ui_drop_description">Drop button. Press it when you squeeze a drop.</string>
+    <string name="ui_restart">Start again</string>
+
+    <string name="result_eye_right">right</string>
+    <string name="result_eye_left">left</string>
+    <string name="result_drops_eye">You squeezed {drops} over your {eye} eye.</string>
+    <string name="result_drops">You squeezed {drops}.</string>
+    <string name="result_closed">Your eye stayed closed for {seconds}.</string>
+    <plurals name="result_drop_count">
+        <item quantity="one">%d drop</item>
+        <item quantity="other">%d drops</item>
+    </plurals>
+    <plurals name="result_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <string name="result_question">Did the drop go into your eye?</string>
+    <string name="result_yes">Yes</string>
+    <string name="result_no">No</string>
+    <string name="result_unsure">Not sure</string>
+    <string name="result_line_in">It looks like it went in.</string>
+    <string name="result_line_not_in">It looks like it did not go in.</string>
+    <string name="result_line_doctor">Ask your doctor or pharmacist what to do.</string>
+    <string name="result_line_cannot_tell">The app cannot tell this yet.</string>
+    <string name="result_line_camera_missed">The camera did not see this moment clearly.</string>
+    <string name="cloud_saved">Saved to the cloud</string>
+    <string name="cloud_queued">Kept on the phone, will be sent later</string>
+    <string name="cloud_rejected">Could not be saved to the cloud</string>
+</resources>

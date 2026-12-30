@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The modern screen's own texts (docs/android-ui.md). Turkish is the default;
      another language goes in res/values-<lang>/strings.xml with the same names.
-     The screen takes the session's language (rules.json "language"), so the
-     screen and the voice always speak the same one. Warning texts are not
+     The screen takes the session's language (shared/rules/demo.json "language"),
+     so the screen and the voice always speak the same one. Warning texts are not
      here: they come from shared/alerts/alerts.json (text.<lang>).
      {name}: filled from the result, highlighted; the word order is the language's. -->
 <resources>
@@ -14,7 +14,10 @@
     <string name="ui_measuring">Ölçü alıyorum</string>
     <string name="ui_listen">Sesimi dinle</string>
     <string name="ui_done">Tamamlandı</string>
-    <string name="ui_seconds">saniye</string>
+    <plurals name="ui_seconds">
+        <item quantity="one">saniye</item>
+        <item quantity="other">saniye</item>
+    </plurals>
     <string name="ui_drop">DAMLA</string>
     <string name="ui_drop_description">Damla düğmesi. Damlatınca bas.</string>
     <string name="ui_restart">Yeniden başla</string>

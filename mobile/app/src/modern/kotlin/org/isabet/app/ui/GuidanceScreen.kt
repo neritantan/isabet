@@ -49,7 +49,7 @@ class GuidanceScreen(ctx: Context, cameraContent: View, private val texts: UiTex
         val clock = m.screen == Screen.COUNTDOWN || m.screen == Screen.TIME_UP
         // the camera keeps running under the countdown (the models need it), only hidden
         countdown.visibility = if (clock) VISIBLE else GONE
-        if (clock) countdown.show(m.secondsLeft, m.arcsLeft, m.screen == Screen.TIME_UP, texts.s(org.isabet.app.R.string.ui_seconds), Theme.backdrop(m.backdrop))
+        if (clock) countdown.show(m.secondsLeft, m.arcsLeft, m.screen == Screen.TIME_UP, texts.seconds(m.secondsLeft), Theme.backdrop(m.backdrop))
         else camera.show(m, g)
         val aiming = m.screen == Screen.AIM
         button.visibility = if (aiming) VISIBLE else GONE

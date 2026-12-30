@@ -40,26 +40,32 @@ both are tested against the same scenarios.
 | Results API on Huawei Cloud | On `main`, deployed |
 | Sending results from the app to that API | On `main`. Off until an API key is put on the phone |
 | Real bottle and tip detection, on the phone and the PC | On `main` (the model files are not public) |
-| Detecting the drop itself | The finder is on `main`, but the app does not use it yet: the user presses the DAMLA ("drop") button |
+| Detecting the drop itself | In the demo build ([PR #79](https://github.com/neritantan/isabet/pull/79), not merged yet) the app detects a falling drop by itself; the DAMLA ("drop") button stays as a backup. On `main` the user presses the button |
 
 **Two Android apps** are built from the same code and can be installed side by side. They differ only in the screen:
 
 - **modern** ("İsabet") is the main app, with the screen made for users.
 - **classic** ("İsabet Test") is the technical screen, with boxes, eye lines and numbers.
 
-### Automatic drop detection (not in the app yet)
+### Automatic drop detection
 
-The drop finder ([PR #66](https://github.com/neritantan/isabet/pull/66)) looks for something
-falling from the bottle tip, without a trained model. We tested it on a PC, on recordings, imitating
-the phone's conditions:
+The demo build ([PR #79](https://github.com/neritantan/isabet/pull/79), not merged yet) detects a
+falling drop by itself, without a trained model: a drop that was under the bottle tip is gone, and
+something starts to fall. The DAMLA ("drop") button stays as a backup; a press and a camera report
+on the same drop count as one drop.
 
-- It found 30 of 34 real drops, all from one person.
-- It gave no false alarm in 4.6 minutes of recordings without drops.
-- In a bright room in front of a light wall, some drops are missed.
-- It needs a 60 fps camera. At 30 fps only the button works.
+| Test | Drops found | False alarms |
+| --- | --- | --- |
+| Recorded test, made after the method was frozen and run once | 20 of 20 | 0 in 2 minutes without drops |
+| Live on the phone | 10 of 10 | 0 in 2 minutes without drops |
+| Full sessions on the phone, start to result | 4 of 4 | nothing reported in a 2-minute session without a drop |
 
-On the phone it still takes too long per frame, and we are making it faster. It sees a drop fall;
-it cannot tell whether the drop went into the eye.
+- A drop is reported about 0.4 s after it lets go of the tip, 0.6 s at most in the live test.
+- An earlier version found 14 of 20 drops, with 1 false alarm. The final version was developed after that test.
+- All tests are from one person and one phone, with the camera at 60 fps and the drops put on the cheek
+  or the closed eyelid.
+
+It sees that a drop fell; it cannot tell whether the drop went into the eye.
 
 ## Huawei technologies
 
@@ -146,7 +152,8 @@ Details and other settings: [docs/notes/android-real-tip.md](docs/notes/android-
 - In one phone trial with strong light behind the user, the tip was found less often. The cause has not been isolated: the bottle model also ran slower at that moment.
 - **Only one bottle:** the test used the same bottle as in training. No other bottle has been tried.
 - Accuracy with the app's settings is not measured. Speed was measured only in short trials on one phone.
-- The app does not detect the drop: the user presses a button. It cannot tell whether the drop went into the eye.
+- Automatic drop detection is only in the demo build (PR #79, not merged yet). All its tests are from one person and one phone, with drops on the cheek or the closed eyelid. Its speed over long use has not been measured.
+- The app sees that a drop fell; it cannot tell whether the drop went into the eye.
 - **Weak spot:** tips pointing sideways or up are found less often than tips pointing down (69.2% and 75.0%, against 98.1%).
 - The tip can be missed when it points straight at the camera (not covered by the final test).
 - The bottle can be missed when it is very close to the camera.
@@ -157,7 +164,7 @@ Details and other settings: [docs/notes/android-real-tip.md](docs/notes/android-
 **Next steps**
 
 1. Measure accuracy on the phone with the app's settings, including the wrong-tip filter.
-2. Make the drop finder fast enough on the phone and connect it to the app.
+2. Review and merge automatic drop detection (PR #79), and measure its speed over long use on the phone.
 3. Test with more people, bottles, phones and lighting.
 4. Replace the synthetic voice with human recordings.
 

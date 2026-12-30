@@ -37,6 +37,8 @@ Only with `AUTOMATIC_DROP`, never in trial mode:
 - `DropGate` counts a drop when the session was in AIMING **at the release**,
   whatever it is in by the time of the report. A button press between the release
   and the report, or within `drop.window_ms` of either, is the same drop.
+  A press before the session's first AIMING is not remembered: the session ignores
+  it, so it must not hide a drop that falls soon after.
 - `GuidanceRun` sends the event with the next frame and gives it that frame's time,
   so the state machine's clock never goes back.
 - When the face was lost for `face_lost.tolerance_ms` before the report, the session

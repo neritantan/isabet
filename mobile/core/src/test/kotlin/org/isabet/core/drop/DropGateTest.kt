@@ -73,6 +73,32 @@ class DropGateTest {
     }
 
     @Test
+    fun `a press before the first AIMING is not remembered`() {
+        for (before in listOf(GuidanceState.CALIBRATION, GuidanceState.SETUP)) {
+            val g = DropGate(1000)
+            g.state(0, before)
+            assertEquals(Event("DROP", 1000), g.button(1000)) // the machine ignores it
+            g.state(1100, aiming)
+            assertEquals(Event("DROP", 2000), g.automatic(1300, 2000), before.name)
+            assertNull(g.button(2100))
+        }
+    }
+
+    @Test
+    fun `a press back in SETUP is remembered`() {
+        val g = aimingGate()
+        g.state(5000, GuidanceState.SETUP)
+        assertEquals(Event("DROP", 5100), g.button(5100))
+        assertNull(g.automatic(4900, 5600))
+        // a new session has seen no AIMING
+        g.reset()
+        g.state(6000, GuidanceState.SETUP)
+        assertEquals(Event("DROP", 6100), g.button(6100))
+        g.state(6200, aiming)
+        assertEquals(Event("DROP", 7000), g.automatic(6300, 7000))
+    }
+
+    @Test
     fun `a report from before the session does not count`() {
         val g = aimingGate()
         g.reset()

@@ -24,7 +24,9 @@ class DropGate:
     release, whatever it is in by now (`state` keeps the history). A button press
     between the release and the report, or within window_ms of either (rules.json
     drop.window_ms), is the same drop. Two camera reports are the same drop when
-    their releases are that close. The event carries the time of the report and
+    their releases are that close. A press before the session's first AIMING is passed
+    on but not remembered: the state machine ignores it, so it must not hide a drop
+    that falls soon after. The event carries the time of the report and
     p=None: a fall does not say it entered the eye.
     """
 
@@ -43,6 +45,8 @@ class DropGate:
             self._states.append((t_ms, state))
 
     def button(self, now_ms: int) -> Event | None:
+        if all(s != "AIMING" for _, s in self._states):
+            return Event("DROP", now_ms, None)
         return self._emit(now_ms, now_ms, False)
 
     def automatic(self, release_ms: int, now_ms: int) -> Event | None:

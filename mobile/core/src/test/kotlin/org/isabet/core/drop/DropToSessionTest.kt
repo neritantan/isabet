@@ -115,6 +115,21 @@ class DropToSessionTest {
     }
 
     @Test
+    fun `a press in the first SETUP does not hide a drop let go in AIMING soon after`() {
+        frames(2000, tip = false)
+        assertEquals(GuidanceState.SETUP, machine.state)
+        button()
+        frames(700)
+        assertEquals(GuidanceState.AIMING, machine.state)
+        assertEquals(0, machine.result().dropCount)
+        camera(300) // let go 400 ms after the press
+        frames(100)
+        assertEquals(GuidanceState.DROP, machine.state)
+        frames(1000)
+        assertEquals(1, machine.result().dropCount)
+    }
+
+    @Test
     fun `a drop let go outside AIMING does not count, whatever the state at the report`() {
         frames(1500, tip = false)
         assertEquals(GuidanceState.SETUP, machine.state)

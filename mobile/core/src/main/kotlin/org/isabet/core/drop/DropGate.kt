@@ -20,7 +20,9 @@ import kotlin.math.max
  * the release, whatever it is in by now ([state] keeps the history). A button
  * press between the release and the report, or within [windowMs] of either
  * (rules.json drop.window_ms), is the same drop. Two camera reports are the same
- * drop when their releases are that close.
+ * drop when their releases are that close. A press before the session's first
+ * AIMING is passed on but not remembered: the state machine ignores it, so it must
+ * not hide a drop that falls soon after.
  *
  * The event carries the time of the report and p = null: a fall does not say that
  * the drop entered the eye. All times are the camera's clock, ms. Use from one
@@ -44,7 +46,8 @@ class DropGate(private val windowMs: Long) {
         if (states.lastOrNull()?.second != s) states.add(tMs to s)
     }
 
-    fun button(nowMs: Long): Event? = emit(Report(nowMs, nowMs, camera = false))
+    fun button(nowMs: Long): Event? =
+        if (states.none { it.second == GuidanceState.AIMING }) Event("DROP", nowMs) else emit(Report(nowMs, nowMs, camera = false))
 
     /** The camera saw a drop that was let go at [releaseMs]. */
     fun automatic(releaseMs: Long, nowMs: Long): Event? {

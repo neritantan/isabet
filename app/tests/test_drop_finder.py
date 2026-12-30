@@ -99,6 +99,29 @@ def test_camera_counts_by_the_state_at_the_release():
     assert g.button(720) == Event("DROP", 720, None)
 
 
+def test_press_before_the_first_aiming_is_not_remembered():
+    for before in (State.CALIBRATION, State.SETUP):
+        g = DropGate(1000)
+        g.state(0, before)
+        assert g.button(1000) == Event("DROP", 1000, None)  # the machine ignores it
+        g.state(1100, State.AIMING)
+        assert g.automatic(1300, 2000) == Event("DROP", 2000, None)
+        assert g.button(2100) is None
+
+
+def test_press_back_in_setup_is_remembered():
+    g = _aiming_gate()
+    g.state(5000, State.SETUP)
+    assert g.button(5100) == Event("DROP", 5100, None)
+    assert g.automatic(4900, 5600) is None
+    # a new session has seen no AIMING
+    g.reset()
+    g.state(6000, State.SETUP)
+    assert g.button(6100) == Event("DROP", 6100, None)
+    g.state(6200, State.AIMING)
+    assert g.automatic(6300, 7000) == Event("DROP", 7000, None)
+
+
 def test_trial_only_writes():
     lines = []
     trial = DropTrial(lines.append)

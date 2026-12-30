@@ -2,7 +2,8 @@
 
 After a session the app can send its `result.json` (counts, times, flags) and a
 random device id to the results API (`shared/contracts/results.openapi.yaml`,
-`POST /results` only). Images and video are never sent. Sending is **off** until a
+`POST /results`). The modern app also reads this device's own results back
+(`GET /results`) for its "Past drops" page. Images and video are never sent. Sending is **off** until a
 settings file with an API key has been put on the phone.
 
 - `:core` `ResultUpload` makes the request body, `ResultSender` sends it and keeps
@@ -49,6 +50,14 @@ that is not valid is deleted too, because it may hold a key; the old settings st
 log says `settings import failed`, the pushed file is still on the phone: delete it with
 `adb shell rm`. To change the key, push a new file. To turn sending off, clear the app's
 data (this also makes a new device id and drops unsent results).
+
+## The list of past results (modern app)
+
+"My eye care" asks for the last 100 results of this device id: one attempt, no retry. The
+answer is kept in `cloud/history.json` in the private storage. Any other answer, a timeout,
+or a body that is no list leaves the kept one as it is, and that one shows. The server is
+not asked during a session, and a request that still waits when one starts is ended. The
+log gets the status code or the error's class name, never the address.
 
 ## What happens to a result
 

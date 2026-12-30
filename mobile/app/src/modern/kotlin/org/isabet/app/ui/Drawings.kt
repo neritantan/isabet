@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import androidx.core.graphics.PathParser
+import org.isabet.core.plan.DayMark
 import org.isabet.core.ui.WarningIcon
 
 /** One SVG path: data, fill (null: none), stroke and its width, dashes (in the view box's units). */
@@ -117,6 +118,17 @@ object Drawings {
         Shape("M42 0A42 42 0 1 1 42 84A42 42 0 1 1 42 0Z", N, null),
         Shape("M23 43L37 57L62 29", null, Theme.WHITE, 9f),
     ))
+
+    /** A day in This week, view box 60: full with a check, half full, crossed out, empty. */
+    private const val DISC = "M30 4A26 26 0 1 1 30 56A26 26 0 1 1 30 4Z"
+    private val MARKS = mapOf(
+        DayMark.Mark.DONE to Drawing(60f, 60f, listOf(Shape(DISC, N, strokeW = 5f), Shape("M18 31L27 40L43 21", null, Theme.WHITE, 6f))),
+        DayMark.Mark.PART to Drawing(60f, 60f, listOf(Shape(DISC, Theme.WHITE, null), Shape("M4 30A26 26 0 0 0 56 30Z", N, null), Shape(DISC, null, strokeW = 5f))),
+        DayMark.Mark.MISSED to Drawing(60f, 60f, listOf(Shape(DISC, Theme.WHITE, strokeW = 5f), Shape("M13 47L47 13", null, strokeW = 5f))),
+        DayMark.Mark.OPEN to Drawing(60f, 60f, listOf(Shape(DISC, Theme.WHITE, strokeW = 5f))),
+    )
+
+    fun mark(m: DayMark.Mark): Drawing = MARKS.getValue(m)
 
     /** Cloud, view box 64 x 48. Queued (no icon in the spec): a cloud with an up arrow. */
     private const val CLOUD = "M18 43A14 14 0 0 1 16 15A18 18 0 0 1 50 19A12 12 0 0 1 49 43Z"

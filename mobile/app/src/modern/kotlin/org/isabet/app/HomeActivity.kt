@@ -16,17 +16,24 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.serialization.json.jsonPrimitive
 import org.isabet.app.ui.AskPage
+import org.isabet.app.ui.CarePage
+import org.isabet.app.ui.CareTopic
 import org.isabet.app.ui.MedicinePage
 import org.isabet.app.ui.MedicinesPage
 import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.Page
+import org.isabet.app.ui.PastPage
 import org.isabet.app.ui.QuestionPage
+import org.isabet.app.ui.TodayDosesPage
 import org.isabet.app.ui.TodayPage
 import org.isabet.app.ui.UiTexts
+import org.isabet.app.ui.WeekPage
 import org.isabet.core.SharedFiles
+import org.isabet.core.plan.DayMark
 import org.isabet.core.plan.Dose
 import org.isabet.core.plan.Medicine
 import org.isabet.core.plan.MedicineText
+import org.isabet.core.plan.PastList
 import org.isabet.core.plan.PlanQuestions
 import org.isabet.core.plan.PlanText
 import org.isabet.core.plan.Today
@@ -57,6 +64,10 @@ class HomeActivity : ComponentActivity() {
     /** Today is what shows. */
     private var today: TodayPage? = null
     private var opening = false
+
+    /** For a page made from the plan and the clock: shows it anew, and what it was made from. */
+    private var again: (() -> Unit)? = null
+    private var madeFrom: Any? = null
 
     private val minute = object : Runnable {
         override fun run() {
@@ -131,11 +142,24 @@ class HomeActivity : ComponentActivity() {
         voice.stop()
         today = v as? TodayPage
         opening = v is OpeningView
+        again = null
         back = onBack
         this.onBack.isEnabled = onBack != null
         root.removeAllViews()
         pad(v)
         root.addView(v)
+    }
+
+    /** [show] for a page of doses: [refresh] makes it anew once they are others. */
+    private fun showDoses(v: View, onBack: () -> Unit, again: () -> Unit) {
+        show(v, onBack)
+        this.again = again
+        madeFrom = doses()
+    }
+
+    /** Today's doses and the week, as they are now. */
+    private fun doses(): Any = Plans.now().let { now ->
+        plans.book.dosesOn(now.toLocalDate(), now.toLocalDateTime()) to DayMark.week(plans.book, now)
     }
 
     // ---- Today ----
@@ -144,12 +168,13 @@ class HomeActivity : ComponentActivity() {
         val now = Plans.now()
         when (val t = Today.of(plans.book, now)) {
             Today.NoPlan -> show(OpeningView(this, texts, onPlan = { ask(PlanQuestions(), null) { showToday() } }) { start(null) }, null)
-            else -> show(TodayPage(this, onStart = { startDue() }, onEarly = { askEarly() }, onMedicines = { showMedicines() }).also { it.show(t, now.toLocalDate()) }, null)
+            else -> show(TodayPage(this, onStart = { startDue() }, onEarly = { askEarly() }, onCare = { showCare() }).also { it.show(t, now.toLocalDate()) }, null)
         }
     }
 
-    /** Works Today out again, if it shows. */
+    /** Works Today, or a page of doses, out again if it shows. */
     private fun refresh() {
+        again?.let { if (doses() != madeFrom) it() }
         val now = Plans.now()
         val t = Today.of(plans.book, now)
         val page = today
@@ -169,6 +194,58 @@ class HomeActivity : ComponentActivity() {
         val dose = t.dose()?.dose
         val question = PlanText.early(dose ?: (t as? Today.Over)?.next?.dose, plans.book.lastDrop, now)
         show(AskPage(this, question, getString(R.string.early_yes), getString(R.string.early_no), onMain = { showToday(); start(dose) }, onOther = { showToday() })) { showToday() }
+    }
+
+    // ---- My eye care ----
+
+    /** The past list as far as it is known, and whether the server is still being asked. */
+    private var past = PastList(emptyList(), fresh = false)
+    private var asking = false
+
+    private fun showCare() {
+        val page = CarePage(this, plans.book, Plans.now()) { topic ->
+            when (topic) {
+                CareTopic.TODAY -> showTodayDoses()
+                CareTopic.MEDICINES -> showMedicines()
+                CareTopic.PAST -> showPast()
+                CareTopic.WEEK -> showWeek()
+            }
+        }
+        page.show(past, asking)
+        showDoses(page, onBack = { showToday() }) { showCare() }
+        askPast()
+    }
+
+    /** Asks for the past list; the page that shows when the answer comes gets it. */
+    private fun askPast() {
+        if (asking) return
+        asking = true
+        var answers = 0
+        ResultUploader.get(this).pastDrops { l ->
+            answers++
+            if (answers == 2) asking = false
+            if (answers == 2 || l.drops.isNotEmpty()) past = l
+            when (val v = root.getChildAt(0)) {
+                is CarePage -> v.show(past, asking)
+                is PastPage -> v.show(past, asking)
+            }
+        }
+    }
+
+    private fun showPast() {
+        val page = PastPage(this, Plans.now()) { showCare() }
+        page.show(past, asking)
+        show(page) { showCare() }
+    }
+
+    private fun showTodayDoses() {
+        val now = Plans.now().toLocalDateTime()
+        showDoses(TodayDosesPage(this, plans.book.dosesOn(now.toLocalDate(), now)) { showCare() }, onBack = { showCare() }) { showTodayDoses() }
+    }
+
+    private fun showWeek() {
+        val now = Plans.now()
+        showDoses(WeekPage(this, DayMark.week(plans.book, now), now.toLocalDate()) { showCare() }, onBack = { showCare() }) { showWeek() }
     }
 
     // ---- the plan ----
@@ -195,7 +272,7 @@ class HomeActivity : ComponentActivity() {
 
     private fun showMedicines() {
         show(MedicinesPage(this, plans.book, Plans.now().toLocalDateTime(), onOpen = { showMedicine(it) },
-            onAdd = { ask(PlanQuestions(), null) { showMedicines() } }, onBack = { showToday() })) { showToday() }
+            onAdd = { ask(PlanQuestions(), null) { showMedicines() } }, onBack = { showCare() })) { showCare() }
     }
 
     private fun showMedicine(m: Medicine) {

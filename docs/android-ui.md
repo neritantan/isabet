@@ -79,6 +79,10 @@ These decisions come before the spec below.
   - It is saved after the last question, before "Add another?".
   - A change is for the future: past days keep the plan they had, and the days of a length that is not changed go on counting. A removed medicine's name is erased from the file. Removing takes two steps, and the large button keeps it.
   - The keyboard is told not to learn the name.
+- **My eye care** (`CarePages.kt`): four cards, and the whole card opens its topic on a screen of its own with a large Back.
+  - Past drops come from `GET /v1/results` (`PastDrops`, `ResultSender.pastDrops`). The last list is kept on the phone and shows without a connection, with a line that says so. A field that is not known is not shown. They are the sessions, not the plan's doses.
+  - This week, Monday to Sunday: every dose done is a full circle with a check, some of them half a circle, none an empty circle with a line through it. A day that is still open, to come or without a dose is an empty circle; the topic's screen says it in words.
+  - No chart, no percent, no blame. A missed dose brings one sentence only: "Check the leaflet or ask your pharmacist."
 - **Pages** (`ui/Page.kt`) are one column that scrolls: with a large system font they grow, and nothing is cut. Every button is at least 64 dp high, with a TalkBack label. Nothing needs a long press or a swipe.
 
 ---

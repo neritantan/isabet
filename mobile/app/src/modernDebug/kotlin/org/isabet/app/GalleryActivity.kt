@@ -15,19 +15,26 @@ import org.isabet.app.ui.FrameGeometry
 import org.isabet.app.ui.GuidanceScreen
 import org.isabet.app.ui.AfterDropPage
 import org.isabet.app.ui.AskPage
+import org.isabet.app.ui.CarePage
 import org.isabet.app.ui.MedicinePage
 import org.isabet.app.ui.MedicinesPage
 import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.Page
+import org.isabet.app.ui.PastPage
 import org.isabet.app.ui.QuestionPage
+import org.isabet.app.ui.TodayDosesPage
 import org.isabet.app.ui.TodayPage
 import org.isabet.app.ui.UiTexts
+import org.isabet.app.ui.WeekPage
 import org.isabet.core.Box
 import org.isabet.core.SharedFiles
+import org.isabet.core.plan.DayMark
 import org.isabet.core.plan.Dose
 import org.isabet.core.plan.Eye
 import org.isabet.core.plan.MedicineAnswers
 import org.isabet.core.plan.MedicineText
+import org.isabet.core.plan.PastDrop
+import org.isabet.core.plan.PastList
 import org.isabet.core.plan.PlanBook
 import org.isabet.core.plan.PlanEye
 import org.isabet.core.plan.PlanQuestions
@@ -155,6 +162,21 @@ class GalleryActivity : ComponentActivity() {
                     else -> ask(voice.text(Spoken.MARK_DONE), "Right eye, 21:00", { next() }, { next() })
                 }
             }
+            "C1", "C2", "C3", "C4" -> {
+                val from = LocalDateTime.parse("2027-01-04T08:00")
+                var b = PlanBook().add(MedicineAnswers("Blue bottle", PlanEye.RIGHT, times = times, length = 11), from, "a")
+                for (t in listOf("04T09:00", "04T15:00", "04T21:00", "05T09:00", "06T09:00", "06T15:00")) b = b.markDone(Dose("a", Eye.RIGHT, LocalDateTime.parse("2027-01-$t")), at("16:00").toInstant())
+                if (name == "C2") b = PlanBook(b.medicines, b.done.filterKeys { it.at.toString() != "2027-01-06T09:00" })
+                val now = at("16:00")
+                fun drop(time: String, eye: Eye?, closed: Long?) = PastDrop(at(time).toInstant(), eye, 1, closed)
+                val past = PastList(listOf(drop("15:02", Eye.RIGHT, 10), drop("09:04", null, null), PastDrop(at("09:04").minusDays(1).toInstant(), Eye.RIGHT, 2, 9)), fresh = false)
+                when (name) {
+                    "C1" -> CarePage(this, b, now) { next() }.apply { show(past, asking = false) }
+                    "C2" -> TodayDosesPage(this, b.dosesOn(now.toLocalDate(), now.toLocalDateTime())) { next() }
+                    "C3" -> PastPage(this, now) { next() }.apply { show(past, asking = false) }
+                    else -> WeekPage(this, DayMark.week(b, now.plusDays(1)), now.plusDays(1).toLocalDate()) { next() }
+                }
+            }
             "M1", "M2", "M3" -> {
                 val now = at("08:30").toLocalDateTime()
                 val b = PlanBook().add(MedicineAnswers("Blue bottle", PlanEye.RIGHT, times = times, length = 9), now, "a").add(MedicineAnswers(eye = PlanEye.BOTH, times = times.take(1)), now, "b")
@@ -239,9 +261,10 @@ class GalleryActivity : ComponentActivity() {
          * T1 a dose is due, T2 late, T3 the wait, T4 the day is done, T5 before its time;
          * P0 the opening screen without a plan, P1..P6 the questions, PA another one;
          * M1 my medicines, M2 one of them, M3 taking it out;
-         * A1, A2 after a drop, A3 when the app cannot say whether the dose was done.
+         * A1, A2 after a drop, A3 when the app cannot say whether the dose was done;
+         * C1 my eye care, C2 today's doses, C3 past drops without a connection, C4 this week.
          */
-        val SHELL = listOf("T1", "T2", "T3", "T4", "T5", "P0") + PLAN + listOf("PA", "M1", "M2", "M3", "A1", "A2", "A3")
+        val SHELL = listOf("T1", "T2", "T3", "T4", "T5", "P0") + PLAN + listOf("PA", "M1", "M2", "M3", "A1", "A2", "A3", "C1", "C2", "C3", "C4")
         val NAMES = listOf("F01", "F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "D1", "V1", "V2", "N1", "N2", "N3") +
             Warnings.ICON.keys.map { "W:$it" } + SHELL
     }

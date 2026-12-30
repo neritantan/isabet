@@ -4,6 +4,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import org.isabet.core.plan.PastDrop
+import org.isabet.core.plan.PastDrops
+import org.isabet.core.plan.PastList
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -65,6 +69,8 @@ class ResultSender(
     private val configFile = dir.resolve("config.json")
     private val deviceIdFile = dir.resolve("device_id")
     private val outbox = dir.resolve("outbox")
+    private val historyFile = dir.resolve("history.json")
+    @Volatile private var listing: HttpURLConnection? = null
 
     /**
      * Takes the settings file pushed over adb, if there is one: a valid one replaces
@@ -124,6 +130,69 @@ class ResultSender(
         }
     }
 
+    /** The list of [pastDrops] as it last came, without asking the server; empty: none yet, or not readable. */
+    fun keptPastDrops(): List<PastDrop> = try {
+        if (historyFile.isFile) PastDrops.parse(historyFile.readText()) else emptyList()
+    } catch (e: Exception) {
+        log("kept list not readable: ${e.javaClass.simpleName}")
+        emptyList()
+    }
+
+    /** This device's results from the server, kept for the next time; without an answer the ones kept. One attempt. */
+    fun pastDrops(): PastList {
+        val body = config()?.let(::list)
+        if (body != null) {
+            try {
+                val drops = PastDrops.parse(body)
+                AtomicFile.write(historyFile, body)
+                return PastList(drops, fresh = true)
+            } catch (e: Exception) { // not a list, or the disk is full: what was kept is still there
+                log("list not usable: ${e.javaClass.simpleName}")
+            }
+        }
+        return PastList(keptPastDrops(), fresh = false)
+    }
+
+    /** Ends a [pastDrops] that is waiting for the server, from any thread: a session begins. */
+    fun stopListing() {
+        listing?.disconnect()
+    }
+
+    /** The body of GET /results, or null. */
+    private fun list(config: CloudConfig): String? {
+        var c: HttpURLConnection? = null
+        return try {
+            c = open(URI("${config.baseUrl}/results?device_id=${deviceId()}&limit=$LIST_LIMIT").toURL())
+            listing = c
+            c.connectTimeout = timeoutMs
+            c.readTimeout = timeoutMs
+            c.instanceFollowRedirects = false // the key goes to this server only
+            c.useCaches = false
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("Authorization", "Bearer ${config.apiKey}")
+            val code = c.responseCode
+            log("GET results: $code")
+            if (code != 200) return null
+            c.inputStream.use { s ->
+                val out = ByteArrayOutputStream()
+                val part = ByteArray(8192)
+                while (true) {
+                    val n = s.read(part)
+                    if (n < 0) break
+                    out.write(part, 0, n)
+                    if (out.size() > LIST_MAX_BYTES) return null
+                }
+                out.toString("UTF-8")
+            }
+        } catch (e: Exception) { // the class name only: a message can hold the address with the device id
+            log("GET results: ${e.javaClass.simpleName}")
+            null
+        } finally {
+            listing = null
+            c?.disconnect()
+        }
+    }
+
     private fun config(): CloudConfig? = if (configFile.isFile) CloudConfig.parse(configFile.readText()) else null
 
     private fun queued(): List<File> = outbox.listFiles { f -> f.extension == "json" }?.sortedBy { it.name }.orEmpty()
@@ -171,6 +240,8 @@ class ResultSender(
     companion object {
         const val TIMEOUT_MS = 5000
         const val MAX_QUEUED = 20
+        const val LIST_LIMIT = 100
+        private const val LIST_MAX_BYTES = 256 * 1024
         private val UUID_V4 = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
         /** The platform's own certificate and host name checks, unchanged; refuses anything but https. */

@@ -9,6 +9,7 @@ import org.isabet.core.ResultSender
 import org.isabet.core.ResultUpload
 import org.isabet.core.SessionResult
 import org.isabet.core.UploadStatus
+import org.isabet.core.plan.PastList
 import java.time.Instant
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -40,6 +41,11 @@ class ResultUploader private constructor(private val app: Context) {
      * leave the same result on the server twice.
      */
     @Volatile var quiet = false
+        set(on) {
+            field = on
+            // not on the main thread: closing a TLS connection writes to the network
+            if (on) Thread({ try { sender.stopListing() } catch (_: Exception) {} }, "result-list-stop").start()
+        }
 
     /** At app start: takes a pushed settings file, makes the device id, tries the kept results once. */
     fun start() {
@@ -48,6 +54,24 @@ class ResultUploader private constructor(private val app: Context) {
             app.getExternalFilesDir(null)?.let { sender.importConfig(it.resolve(CONFIG_FILE)) }
             sender.deviceId()
             sender.retryQueued { quiet }
+        }
+    }
+
+    /**
+     * The device's results: first the list kept on the phone, then, if the server answers,
+     * its own. [onList] runs on the main thread, always twice. During a session the server
+     * is not asked.
+     */
+    fun pastDrops(onList: (PastList) -> Unit) = background {
+        var l = PastList(emptyList(), fresh = false)
+        try {
+            l = l.copy(drops = sender.keptPastDrops())
+            val kept = l
+            main.post { onList(kept) }
+            if (!quiet) l = sender.pastDrops()
+        } finally {
+            val last = l
+            main.post { onList(last) }
         }
     }
 

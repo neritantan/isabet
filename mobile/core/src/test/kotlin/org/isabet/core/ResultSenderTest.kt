@@ -9,6 +9,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.isabet.core.plan.Eye
+import org.isabet.core.plan.PastDrop
+import org.isabet.core.plan.PastList
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -40,6 +43,7 @@ class ResultSenderTest {
     private val requests = CopyOnWriteArrayList<Request>()
     private val log = CopyOnWriteArrayList<String>()
     @Volatile private var answer: (HttpExchange) -> Int = { 201 }
+    @Volatile private var list = """{"items": []}"""
     private val threads = Executors.newCachedThreadPool()
     private val server = start(HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0))
     private val external get() = tmp.resolve("external/cloud.json")
@@ -53,7 +57,9 @@ class ResultSenderTest {
             requests += Request(x.requestMethod, x.requestURI.toString(), h.getFirst("Authorization"), h.getFirst("Content-Type"),
                 x.requestBody.readBytes().decodeToString())
             val code = answer(x)
-            x.sendResponseHeaders(code, -1)
+            val text = if (x.requestMethod == "GET" && code == 200) list.toByteArray() else null
+            x.sendResponseHeaders(code, text?.size?.toLong() ?: -1)
+            text?.let { x.responseBody.write(it) }
             x.close()
         }
         start()
@@ -260,13 +266,77 @@ class ResultSenderTest {
         assertTrue(sender().deviceId() != "damaged")
     }
 
+    private fun item(at: String, eye: String = "right", more: String = """, "drop_count": 1, "eye_closed_s": 9.6""") =
+        """{"id": "x", "received_at": "$at", "started_at": "$at", "eye": "$eye"$more, "calibration_verified": true}"""
+
+    @Test
+    fun `the past list comes from the server and is kept for a time without one`() {
+        val s = configured()
+        answer = { 200 }
+        list = """{"items": [${item("2027-01-06T18:00:00Z")}, ${item("2027-01-06T06:00:00Z", "left")}]}"""
+        val l = s.pastDrops()
+        assertTrue(l.fresh)
+        assertEquals(listOf(Eye.RIGHT, Eye.LEFT), l.drops.map { it.eye })
+        val r = requests.single()
+        assertEquals(listOf("GET", "/v1/results?device_id=${s.deviceId()}&limit=100", "Bearer $KEY", ""), listOf(r.method, r.path, r.auth, r.body))
+
+        // no answer, a refusal, or something that is no list: the kept one, and it stays kept
+        val bad = listOf<Pair<Int, String>>(503 to list, 401 to list, 429 to list, 302 to list, 200 to "", 200 to "<html>", 200 to "[]", 200 to """{"items": 3}""")
+        for ((code, text) in bad) {
+            answer = { code }
+            list = text
+            assertEquals(PastList(l.drops, fresh = false), s.pastDrops(), "$code $text")
+        }
+        server.stop(0)
+        assertEquals(PastList(l.drops, fresh = false), sender().pastDrops())
+        assertEquals(l.drops, sender().keptPastDrops())
+    }
+
+    @Test
+    fun `an empty list is an answer too, and no list at all is an empty one`() {
+        assertEquals(PastList(emptyList(), fresh = false), sender().pastDrops()) // no key: nothing is asked
+        assertTrue(requests.isEmpty())
+        val s = configured()
+        answer = { 503 }
+        assertEquals(PastList(emptyList(), fresh = false), s.pastDrops())
+        answer = { 200 }
+        assertEquals(PastList(emptyList(), fresh = true), s.pastDrops())
+        dir.resolve("history.json").writeText("{half a li")
+        assertEquals(emptyList<PastDrop>(), s.keptPastDrops())
+    }
+
+    @Test
+    fun `slow internet - the kept list after the timeout, or at once when a session begins`() {
+        configured()
+        answer = { Thread.sleep(3000); 200 }
+        val t0 = System.nanoTime()
+        assertFalse(sender(timeoutMs = 200).pastDrops().fresh)
+        assertTrue(System.nanoTime() - t0 < 2_000_000_000)
+
+        val s = sender(timeoutMs = 10_000)
+        val got = threads.submit<PastList> { s.pastDrops() }
+        while (requests.size < 2) Thread.sleep(5)
+        s.stopListing()
+        assertFalse(got.get(2, java.util.concurrent.TimeUnit.SECONDS).fresh)
+    }
+
+    @Test
+    fun `a list that is far too long is not taken`() {
+        val s = configured()
+        answer = { 200 }
+        list = """{"items": [${item("2027-01-06T18:00:00Z")}], "x": "${"y".repeat(300_000)}"}"""
+        assertEquals(PastList(emptyList(), fresh = false), s.pastDrops())
+    }
+
     @Test
     fun `the log and the config never show the key or the device id`() {
         val s = configured()
         for (code in listOf(201, 400, 401, 503)) {
             answer = { code }
             s.sendNo(code)
+            s.pastDrops()
         }
+        sender { throw java.io.IOException("$it") }.pastDrops() // a message with the address in it
         push("not json $KEY")
         s.importConfig(external)
         assertTrue(log.isNotEmpty())

@@ -57,6 +57,8 @@ class TrackRealStripsTest {
         val blocks = ArrayList<List<Any>>()
         finder.onFollowed = { t, p -> followed.add(listOf(t, p.x, p.y)) }
         finder.onBlock = { a, b, why -> blocks.add(listOf(a, b, why)) }
+        val spots = ArrayList<Pair<Double, Double>>()
+        finder.onSpot = { size, far -> spots.add(size to far) }
         val strips = ArrayList<Double>() // time of the strip at or before each call
         val ms = ArrayList<Double>()
         fun note(drops: List<DropGone>) {
@@ -90,6 +92,7 @@ class TrackRealStripsTest {
         same("stopped", want.getValue("dropped").jsonArray.map { it.jsonArray[0].jsonPrimitive.long to it.jsonArray[1].jsonPrimitive.content }, stopped)
         same("followed", want.getValue("followed").jsonArray.map { v -> listOf<Number>(v.jsonArray[0].jsonPrimitive.long, v.jsonArray[1].jsonPrimitive.double, v.jsonArray[2].jsonPrimitive.double) }, followed)
         same("blocks", want.getValue("blocks").jsonArray.map { v -> listOf<Any>(v.jsonArray[0].jsonPrimitive.long, v.jsonArray[1].jsonPrimitive.long, v.jsonArray[2].jsonPrimitive.content) }, blocks)
+        same("sizes and distances", spots(want.getValue("spots"), want.getValue("dropped")), spots)
         val late = got.zip(drops).map { (g, w) -> g.first - strips[w.getValue("call").jsonPrimitive.long.toInt() - 1] }
         return Result(answer.nameWithoutExtension, ms, got.size, followed.size, late, wrong, finder.restarts)
     }

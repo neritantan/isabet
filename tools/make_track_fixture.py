@@ -74,8 +74,14 @@ class Watched(dt.TrackedGoneFinder):
         super()._block(a_ns, b_ns, why)
 
     def _same_spot(self, t0: float) -> str | None:
-        why = super()._same_spot(t0)
-        self.said["spots"].append([round(t0 * MS), why])
+        medians, real = [], dt.median
+        dt.median = lambda v: medians.append(real(v)) or medians[-1]
+        try:
+            why = super()._same_spot(t0)
+        finally:
+            dt.median = real
+        # the size and the distance, when it got that far
+        self.said["spots"].append([round(t0 * MS), why, *medians])
         return why
 
 
@@ -228,6 +234,10 @@ def cases() -> list[dict]:
         case("bigger after the drop", size=lambda t: 1.1 if t > LET_GO else 1.0),
         case(
             "a little bigger after the drop", size=lambda t: 1.02 if t > LET_GO else 1.0
+        ),
+        case(
+            "one frame before the drop looks smaller",
+            size=lambda t: 0.94 if abs(t - 400) < 9 else 1.0,
         ),
         case(
             "the bottle moves across the picture",

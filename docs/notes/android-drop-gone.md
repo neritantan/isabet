@@ -131,8 +131,8 @@ come later, and `decided with the tip ... ms later` says by how much.
 
 ## Version 3: the bottle is followed when there is no tip
 
-`TrackedGoneFinder`, the port of `app/src/isabet/events/drop_gone_track.py`. Version 2
-stays as it is inside it. It also has not passed an exam: trial mode only, and
+`TrackedGoneFinder`, the port of `app/src/isabet/events/drop_gone_track.py`, frozen at
+1126203 (`docs/notes/drop-gone.md`). Version 2 stays as it is inside it. It also has not passed an exam: trial mode only, and
 `AUTOMATIC_DROP` would still use version 2.
 
 - **Threads.** The camera thread only leaves the strip (`offer`). All else runs on the

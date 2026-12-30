@@ -546,59 +546,70 @@ class TrackedGoneFinder(
     // ---- before and after: the same spot, the same size --------------------------------------
 
     /**
-     * In version 2's after frames for a release at [t0] ms, the nozzle patch of a before frame
-     * is found clearly, where the tip says, at the same size and not far away. Returns why not,
-     * or null. By the tips and strips of the moment [at].
+     * In version 2's after frames for a release at [t0] ms, the nozzle patch of every before
+     * frame is found clearly, where the tip says; the median over all of them is the same size
+     * and not far away. Returns why not, or null. By the tips and strips of the moment [at].
      */
     private suspend fun SequenceScope<Unit>.sameSpot(t0: Double, at: Moment): String? {
         val known = fed.filter { it.tNs <= at.fedNs && at.fedNs - it.tNs <= params.keepMs * MS }
         val before = known.filter { it.tMs - t0 >= gone.beforeFromMs && it.tMs - t0 <= gone.beforeToMs }
         val after = known.filter { it.tMs - t0 >= gone.afterFromMs && it.tMs - t0 <= gone.afterToMs }
         if (before.isEmpty() || after.isEmpty()) return "same spot: no tips"
-        val mid = (gone.beforeFromMs + gone.beforeToMs) / 2
-        val ref = before.minBy { abs(it.tMs - t0 - mid) }
-        val mm = mm(ref.bottle)
-        val p = patch(strip(ref.tNs, at.stripNs), ref.tip.x, ref.tip.y, mm) ?: return "same spot: no patch"
-        val rx = ceil(params.agreeSideMm / mm).toInt()
-        val ry = ceil(params.agreeAlongMm / mm).toInt()
-        val ks = List(2 * SIZES + 1) { 1 + params.size * (it - SIZES) / 2 }
-        val scaled = ks.map { resize(p.grey, it) }
         val sizes = ArrayList<Double>()
         val moved = ArrayList<Double>()
-        val q = DoubleArray(ks.size)
-        val x = DoubleArray(ks.size)
-        val y = DoubleArray(ks.size)
-        for (k in after) {
-            val s = strip(k.tNs, at.stripNs) ?: return "same spot: no frame"
-            for ((i, f) in ks.withIndex()) {
-                yield(Unit)
-                // the patch grows round the tip
-                val left = rnd(k.tip.x - (ref.tip.x - p.left) * f)
-                val top = rnd(k.tip.y - (ref.tip.y - p.top) * f)
-                if (!search(s, scaled[i], left, top, rx, ry)) return "same spot: out of strip"
-                val m = like
-                val best = m.peak()
-                val bx = best % m.w
-                val by = best / m.w
-                q[i] = if (bx == 0 || bx == m.w - 1 || by == 0 || by == m.h - 1) -1.0 else m[bx, by]
-                // where this puts the tip of the before frame
-                x[i] = placeX + bx + (ref.tip.x - p.left) * f
-                y[i] = placeY + by + (ref.tip.y - p.top) * f
+        for (ref in before) {
+            val mm = mm(ref.bottle)
+            val p = patch(strip(ref.tNs, at.stripNs), ref.tip.x, ref.tip.y, mm) ?: continue // it cannot be one to compare with
+            val scaled = ks.map { resize(p.grey, it) }
+            for (k in after) {
+                val s = strip(k.tNs, at.stripNs) ?: return "same spot: no frame"
+                compare(ref, p, scaled, k, s, mm, sizes, moved)?.let { return it }
             }
-            var i = 0
-            for (j in 1 until q.size) if (q[j] > q[i]) i = j
-            if (!(q[i] >= params.good)) return "same spot: weak"
-            val d = if (i > 0 && i < q.size - 1) top(q[i - 1], q[i], q[i + 1]) else 0.0
-            sizes.add(ks[i] + d * params.size / 2)
-            val ex = x[i] - ref.tip.x
-            val ey = y[i] - ref.tip.y
-            moved.add(sqrt(ex * ex + ey * ey) * mm)
         }
+        if (sizes.isEmpty()) return "same spot: no patch"
         val size = median(sizes)
         val far = median(moved)
         onSpot?.invoke(size, far)
         if (abs(size - 1.0) > params.size) return "size %.2f".format(java.util.Locale.ROOT, size)
         if (params.stillMm != null && far > params.stillMm) return "moving %.0f mm".format(java.util.Locale.ROOT, far)
+        return null
+    }
+
+    /** The sizes tried. */
+    private val ks = List(2 * SIZES + 1) { 1 + params.size * (it - SIZES) / 2 }
+    private val q = DoubleArray(ks.size)
+    private val tipX = DoubleArray(ks.size)
+    private val tipY = DoubleArray(ks.size)
+
+    /** The patch [p] of [ref] in the strip [s] of [k]: adds its size and how far it moved, or returns what is wrong. */
+    private suspend fun SequenceScope<Unit>.compare(
+        ref: Fed, p: Patch, scaled: List<Piece>, k: Fed, s: GreyStrip, mm: Double, sizes: MutableList<Double>, moved: MutableList<Double>,
+    ): String? {
+        val rx = ceil(params.agreeSideMm / mm).toInt()
+        val ry = ceil(params.agreeAlongMm / mm).toInt()
+        for ((i, f) in ks.withIndex()) {
+            yield(Unit)
+            // the patch grows round the tip
+            val left = rnd(k.tip.x - (ref.tip.x - p.left) * f)
+            val top = rnd(k.tip.y - (ref.tip.y - p.top) * f)
+            if (!search(s, scaled[i], left, top, rx, ry)) return "same spot: out of strip"
+            val m = like
+            val best = m.peak()
+            val bx = best % m.w
+            val by = best / m.w
+            q[i] = if (bx == 0 || bx == m.w - 1 || by == 0 || by == m.h - 1) -1.0 else m[bx, by]
+            // where this puts the tip of the before frame
+            tipX[i] = placeX + bx + (ref.tip.x - p.left) * f
+            tipY[i] = placeY + by + (ref.tip.y - p.top) * f
+        }
+        var i = 0
+        for (j in 1 until q.size) if (q[j] > q[i]) i = j
+        if (!(q[i] >= params.good)) return "same spot: weak"
+        val d = if (i > 0 && i < q.size - 1) top(q[i - 1], q[i], q[i + 1]) else 0.0
+        sizes.add(ks[i] + d * params.size / 2)
+        val ex = tipX[i] - ref.tip.x
+        val ey = tipY[i] - ref.tip.y
+        moved.add(sqrt(ex * ex + ey * ey) * mm)
         return null
     }
 

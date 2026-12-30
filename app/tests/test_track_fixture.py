@@ -48,6 +48,7 @@ def test_fixture_is_up_to_date(fx):
         ("the tip jumps", [], ["jump"]),
         ("bigger after the drop", [], ["size 1.12"]),
         ("a little bigger after the drop", [500], []),
+        ("one frame before the drop looks smaller", [500], []),
         ("the bottle moves across the picture", [], ["moving 13 mm"]),
         ("starts afresh in the gap", [], []),
     ],

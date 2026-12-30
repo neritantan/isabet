@@ -3,6 +3,7 @@ package org.isabet.core.drop
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -29,12 +30,14 @@ class TrackFixtureTest {
         val stopped = ArrayList<Pair<Long, String>>()
         val followed = ArrayList<Triple<Long, Double, Double>>()
         val blocks = ArrayList<Triple<Long, Long, String>>()
+        val spots = ArrayList<Pair<Double, Double>>()
     }
 
     private fun play(finder: TrackedGoneFinder, c: JsonObject): Said {
         val said = Said()
         finder.onFollowed = { t, p -> said.followed.add(Triple(t, p.x, p.y)) }
         finder.onBlock = { a, b, why -> said.blocks.add(Triple(a, b, why)) }
+        finder.onSpot = { size, far -> said.spots.add(size to far) }
         for ((i, call) in c.getValue("calls").jsonArray.map { it.jsonObject }.withIndex()) {
             if ("reset" in call) {
                 finder.reset()
@@ -69,6 +72,7 @@ class TrackFixtureTest {
         else for ((w, g) in want.zip(said.drops)) assertTrue(g.first >= w.first, "reported at call ${g.first}, Python at ${w.first}")
         assertEquals(c.getValue("stopped").jsonArray.map { it.jsonArray[0].jsonPrimitive.long to it.jsonArray[1].jsonPrimitive.content }, said.stopped, "stopped")
         assertEquals(c.getValue("followed").jsonArray.map { v -> v.numbers().let { Triple(v.jsonArray[0].jsonPrimitive.long, it[1], it[2]) } }, said.followed, "followed tips")
+        assertEquals(spots(c.getValue("spots"), c.getValue("stopped")), said.spots, "size and distance after the drop")
         assertEquals(
             c.getValue("blocks").jsonArray.map { v -> v.jsonArray.let { Triple(it[0].jsonPrimitive.long, it[1].jsonPrimitive.long, it[2].jsonPrimitive.content) } },
             said.blocks, "blocks",
@@ -179,4 +183,15 @@ class TrackFixtureTest {
 
         private fun JsonObject.bottle() = getValue("bottle").numbers().let { (x1, y1, x2, y2) -> Box(x1, y1, x2, y2, 1.0, "bottle") }
     }
+}
+
+/**
+ * The size and the distance Python measured after each drop, where it got that far. Not for
+ * the drops in a blocked stretch: there Python measures too and does not use it, Kotlin does not.
+ */
+internal fun spots(spots: JsonElement, stopped: JsonElement): List<Pair<Double, Double>> {
+    val why = stopped.jsonArray.associate { it.jsonArray[0].jsonPrimitive.long to it.jsonArray[1].jsonPrimitive.contentOrNull }
+    return spots.jsonArray.map { it.jsonArray }
+        .filter { it.size == 4 && why[it[0].jsonPrimitive.long] == it[1].jsonPrimitive.contentOrNull }
+        .map { it[2].jsonPrimitive.double to it[3].jsonPrimitive.double }
 }

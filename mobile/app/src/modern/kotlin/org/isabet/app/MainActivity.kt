@@ -102,7 +102,9 @@ class MainActivity : GuidanceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (fromHome) begin()
+        if (!fromHome) return
+        // closed by the phone and opened again: not a new session, its dose may be done already
+        if (savedInstanceState == null) begin() else finish()
     }
 
     override fun createUi(): View {

@@ -9,17 +9,18 @@ screens are rendered in the gallery (`GalleryActivity`, debug builds).
 These decisions come before the spec below.
 
 - **The app never invents state.**
-  - "Hizada" shows only when all of these hold:
+  - How far the bottle is in front of the eye is not known. So nothing says that the bottle is in the right place: no "Hizada", no check, no badge, no ring on the eye. When no aim rule trips, the screen's edges glow green and the message is "Damlatabilirsin" ("Squeeze one drop"). It is only written, not spoken.
+  - The glow and that text show only when all of these hold (`AimLook.ALIGNED`):
     - the state is AIMING;
     - the face, the eye and the mm scale are valid;
     - a tip reached the guidance in the last 100 ms;
     - no aim rule trips;
     - no warning clip is playing.
-  - No tip is not "not aligned". The screen then shows a neutral aim screen: the dashed ring, the bottle in the dial, and the DAMLA button.
+  - No tip is not "not aligned". The screen then shows a neutral aim screen: the bottle in the dial, and the DAMLA button.
   - Timing (`core/ui/AimLook.kt`):
-    - entering "Hizada" and "not aligned" waits 350 ms;
+    - entering "aligned" and "not aligned" waits 350 ms;
     - "too close" shows at once;
-    - leaving "Hizada" happens at once.
+    - leaving "aligned" waits until 250 ms have passed without one aligned frame, so that a hand trembling at the border does not switch the glow. It ends at once when a warning starts to speak or the tip is too close.
 - **The line under "Emin değilim".** No model judges yet whether the drop went in, so the line is "Uygulama bunu henüz anlayamıyor.". "Kamera bu anı net göremedi." is only for when such a model exists.
 - **Result sentence.**
   - It comes from the real result, with the seconds rounded.
@@ -38,24 +39,43 @@ These decisions come before the spec below.
   - In aiming and placement it moves up when the centre crop would cut off the bottle tip above the target eye, and the eye stays in (`core/ui/Crop.kt`).
   - The models still get every full frame.
 - **Languages.**
-  - The screen's own texts are in `res/values/strings.xml`. Turkish is the default; another language goes in `res/values-<lang>/`.
+  - The screen's own texts are in `res/values/strings.xml`. Turkish is the default; another language goes in `res/values-<lang>/`. English is in `res/values-en/`.
   - Sentences use `{name}` placeholders, so each language keeps its own word order.
-  - The screen takes the session's language (rules.json `language`), so the screen and the voice always use the same one.
-- **The technical overlay** (boxes, eye lines, numbers) lives in the classic app, not here.
+  - The screen takes the session's language, so the screen and the voice always use the same one. It is `language` in `shared/rules/demo.json`: `en` for the demo, `tr` for Turkish again. The PC demo (`make demo`) reads the same file. The classic app keeps the language of `rules.json`, Turkish (`demoLanguage` in `GuidanceActivity`).
+  - The English sounds are in `shared/audio/en/`, their voice and its licence in `SOURCE.md` there.
+  - The English result says "You squeezed 1 drop over your right eye", "Not sure" and "The app cannot tell this yet.": never that the drop went in.
+- **Where to move the bottle.**
+  - TIP_NOT_OVER_EYE says it in words: "Move the bottle a little to the left.", "... to the right.", or "Raise the bottle." when the tip is below the eye. The text, the voice and the arrow agree (`TipMove` in `core/ui/AimVoice.kt`).
+  - Left and right are the user's own. The camera's picture is not mirrored, so `dxMm > 0` means the bottle is on the user's left and has to go right.
+  - The alert's id, its wait of 4 s and its place in `alerts.json` are unchanged. Only its clip changes, and the alert manager uses that clip's length.
+  - The texts are in `shared/audio/<lang>/clips.json`, the sounds next to it. Turkish has none, so it keeps the one sentence of `alerts.json`.
+- **The green glow** (`GlowView`) comes from the four edges of the phone's screen, over everything, and fades inwards over 72 dp. It takes 200 ms to come and to go, stays as it is in between, and lets every touch through. Its four gradients are made once; only the view's opacity changes. The background keeps its colour. The window reaches the screen's edges on Android 15 and later. There is no frame around the camera, neither green nor orange.
+- **Sounds that are not alerts** (`CuePlayer`). They play on a stream of their own and never cut or delay an alert; an alert that starts ends them.
+  - The klink, as the glow begins: 1300 and 2000 Hz, 180 ms, soft at the start. Once per glow, never while a warning speaks, and not sooner than 3 s after the last one: a glow that begins earlier is silent (`GlowCue`). No vibration: it would shake the phone and its picture while the drop is awaited.
+  - A drop the camera found: the ding (660 and 880 Hz), a short vibration, a large check and "Drop detected", until "Close your eye gently" starts 1 s later. The words are not spoken: with the ding they take longer than that second. A press of the button alone shows no check.
+- **Vision mode**, to show an audience what the app sees (`VisionView`, `core/ui/Vision.kt`).
+  - A double tap on the camera's top left corner (120 dp, nothing shows it) opens it, another one closes it. It stays open from one session to the next.
+  - Only the camera remains, larger and uncropped. Arrow, glow, texts and the button are hidden; the session, the voice and the klink go on. The result covers it.
+  - It marks the face (points, corners, and MediaPipe's lines for outline, eyebrows and lips), both eyes with `1 - eyeBlink`, the bottle (a box with thick corners), the tip (a small box, the model's own but at least 14 dp), and for 2 s a drop the CAMERA found, at the tip's place when the drop was let go. Left and right are the user's own. The face has no confidence: it is not measured.
+  - Top right: the tip in camera pixels, tip to eye in mm, whether the camera found a drop and how long after its release that was reported, camera frames per second.
+  - Nothing older than 300 ms is drawn. At most 15 drawings a second, without new objects, the points in one call. The face and the bottle's box appear once, then nothing moves by itself.
+  - Marks show as soon as a session runs, also while it still measures.
+  - The classic app keeps its own overlay.
+- **One line in the log at the end of each session** (tag `IsabetDrop`, vision mode or not): `drop finder: frames=… p95_ms=… skipped_tips=… working=… vision_mode=…`. The time is the finder's work per camera frame, counted as `GoneBenchActivity` does (`FinderLoad`). `working=false`: it failed in this session and was off.
 
 ---
 
 ## The spec
 
-For the agent implementing the Android UI in Kotlin. All sizes were designed on a 390 × 844 dp portrait screen, so 1 px in the design = 1 dp, and font px = sp. UI strings are Turkish and must be used exactly as written here.
+For the agent implementing the Android UI in Kotlin. All sizes were designed on a 390 × 844 dp portrait screen, so 1 px in the design = 1 dp, and font px = sp. The Turkish UI strings must be used exactly as written here; the English ones are in `res/values-en/strings.xml`.
 
 ### 1. Rules that come before everything else
 
 1. **Warning texts are fixed.** The voice clips are already recorded. Do not reword, shorten or re-punctuate them.
-2. **State is never shown by color alone.** Every state also changes its shape, icon and text.
-3. **Nothing technical reaches the user.** No confidence values, FPS, model names, boxes, or raw keys such as `eye: right`. Keep them in logs or a debug build.
+2. **State is never shown by color alone.** Every state also changes its shape, icon or text. The glow comes with its text and the klink.
+3. **Nothing technical reaches the user.** No confidence values, FPS, model names, boxes, or raw keys such as `eye: right`. Keep them in logs, a debug build or vision mode, which no user meets by chance.
 4. **No medical claims.** The result says "görünüyor" (it looks like), never that the drop certainly went in.
-5. **Keep drawing cheap.** No blur, no shadows, no gradients, no looping animation. Three models run at the same time.
+5. **Keep drawing cheap.** No blur, no shadows, no looping animation. No gradients, except the glow's, which are made once. Three models run at the same time.
 6. **A thick border or solid navy fill means "you can press this".** White panels without a border are not buttons.
 
 ### 2. Colors
@@ -64,16 +84,16 @@ For the agent implementing the Android UI in Kotlin. All sizes were designed on 
 |---|---|---|
 | `navy` | `#23295E` | All text, icons, borders, filled buttons |
 | `lavender` | `#DDE3FB` | Default screen background |
-| `mint` | `#CDEFDF` | Background when aligned or time is up; "Evet" card |
+| `mint` | `#CDEFDF` | Background when the camera found the drop or time is up; "Evet" card |
 | `peach` | `#FCE6D2` | Background when the tip is too close; "Hayır" card |
 | `white` | `#FFFFFF` | Panels, "Emin değilim" card, unfilled button |
 | `highlight` | `#B9CFF7` | Icon fill, highlighted words in the result sentence |
-| `mintBright` | `#C6F0DB` | Aligned ring and the drop on the navy button |
-| `mintRing` | `#8FD9B6` | Filled segments on the "time is up" ring |
-| `peachBright` | `#FFDDBC` | Too-close ring and the large drop |
+| `glow` | `#14E07A` | The glow from the screen's edges |
+| `mintRing` | `#8FD9B6` | Filled segments on the "time is up" ring, disc behind the found drop's check |
+| `peachBright` | `#FFDDBC` | The large drop when too close |
 | `dialBlue` | `#4450A8` | Dashed ring and center dot of the dial |
 | `dialFill` | `#E4E8FB` | Inside of the dial ring |
-| `dropBlue` | `#A9C8F3` | Drop in the dial when not aligned |
+| `dropBlue` | `#A9C8F3` | Drop in the button, not aligned and aligned |
 
 Use a single light theme. Do not enable dynamic color or automatic dark mode.
 
@@ -82,12 +102,11 @@ Contrast, calculated with the WCAG formula:
 | Pair | Colors | Ratio |
 |---|---|---|
 | Text on normal background | `#23295E` on `#DDE3FB` | 10.6:1 |
-| Text on aligned / yes background | `#23295E` on `#CDEFDF` | 11.0:1 |
+| Text on found drop / time up / yes background | `#23295E` on `#CDEFDF` | 11.0:1 |
 | Text on too-close / no background | `#23295E` on `#FCE6D2` | 11.2:1 |
 | Text on white panel | `#23295E` on `#FFFFFF` | 13.5:1 |
 | Text on highlight | `#23295E` on `#B9CFF7` | 8.6:1 |
 | Text on filled button | `#FFFFFF` on `#23295E` | 13.5:1 |
-| Drop icon on filled button | `#C6F0DB` on `#23295E` | 10.9:1 |
 | Dial dashed ring | `#4450A8` on `#E4E8FB` | 5.8:1 |
 
 ### 3. Type
@@ -99,8 +118,8 @@ Contrast, calculated with the WCAG formula:
 |---|---|---|---|
 | Warning, up to 48 characters | 32 sp | 600 | 1.22 |
 | Warning, over 48 characters | 28 sp | 600 | 1.22 |
-| "Hizada" | 58 sp | 700 | 1.0 |
-| "Damlatabilirsin" | 33 sp | 600 | 1.22 |
+| "Damla algılandı" | 58 sp, smaller until it fits one line | 700 | 1.0 |
+| "Damlatabilirsin" | 32 sp, as a warning | 600 | 1.22 |
 | "DAMLA" | 52 sp | 700 | 1.1 |
 | "Başla" | 64 sp | 700 | 1.2 |
 | "Yeniden başla" | 36 sp | 700 | 1.2 |
@@ -147,28 +166,28 @@ Background `lavender`. Drop illustration 190 × 236 dp, "İsabet", then: "Damlan
 - If the face is not positioned well, replace the message with the warning, make the oval dashed (26 on, 26 off) and show the warning's icon in the panel. Return to the drops when it is fixed, keeping the progress if the measurement is still valid.
 
 #### 5.3 Head and bottle placement
-Message + camera + white panel with the matching icon at 160 dp. When the bottle is missing, also draw the dashed ring on the target eye.
+Message + camera + white panel with the matching icon at 160 dp.
 
 #### 5.4 Aiming (most important screen)
 The whole bottom block is the DAMLA button.
 
 | | Not aligned | Too close | Aligned |
 |---|---|---|---|
-| Background | `lavender` | `peach` | `mint` |
-| Message | Şişenin ucu gözünün tam üstünde değil. | Şişenin ucu gözüne çok yakın. Biraz uzaklaştır. | Hizada / Damlatabilirsin |
-| Ring on the eye | Dashed white (20 on, 16 off) | Thin solid `peachBright` | Thick solid `mintBright` with a check badge |
+| Background | `lavender` | `peach` | `lavender` |
+| Message | Şişenin ucu gözünün tam üstünde değil. (English: where to move it) | Şişenin ucu gözüne çok yakın. Biraz uzaklaştır. | Damlatabilirsin |
+| Screen's edges | – | – | Green glow |
 | Arrow on camera | Toward the eye | Up | None |
-| Button | White, 5 dp navy border | White, 5 dp navy border | Navy fill, white text |
-| Dial in the button | Small drop outside the dashed ring + arrow | Very large drop covering the ring + up arrow | Drop centered in a solid ring, with a check |
+| Button | White, 5 dp navy border | White, 5 dp navy border | White, 5 dp navy border |
+| Dial in the button | Small drop outside the dashed ring + arrow | Very large drop covering the ring + up arrow | A plain drop, no ring |
 
-**Ring on the eye:** radius 46 dp in the design. Scale it with the detected eye width (about 1.6 × the half-width). Strokes: navy 13 dp under white 7 dp; too close, navy 11 under 5; aligned, navy 19 under 12. The navy underlay keeps it visible on any skin tone or light.
+There is no ring on the eye in any state. The arrows have a navy underlay, which keeps them visible on any skin tone or light.
 
 **Dial:** view box 320 × 168, drawn at 267 × 140 dp. Ring center (160, 84), radius 66.
 - Compute `offset = tip − target` in mirrored preview coordinates, so the drop is on the same side as the bottle in the picture.
 - Move the drop along `offset`, clamped so it stays inside the view box. The arrow points from the drop to the center.
 - Round the arrow to 8 directions, so it does not shake with the hand.
 - Smooth the position and redraw the dial about 10 times per second at most, independent of the camera frame rate.
-- Change state only after the new state has held for a short moment (start with 300–400 ms and tune on a device). Without this, background color and text will flicker for a trembling hand.
+- Change state only after the new state has held for a short moment (start with 300–400 ms and tune on a device). Without this, glow and text will flicker for a trembling hand.
 
 **DAMLA button:**
 - Always enabled in this step, in all three states. The user may already have released the drop.
@@ -227,14 +246,14 @@ Message "Yüzün görünmüyor. Kameraya doğru bak.", dashed oval on the camera
 
 Show one warning at a time. Use the app's existing logic to choose which one, and show the text at the moment its voice clip starts.
 
-**Texts added in this design that have no voice clip yet:** "Hizada", "Damlatabilirsin", "Ölçü alıyorum", "Sesimi dinle", "Tamamlandı", the opening sentence, and the result texts. "Hizada" matters most: the user needs to hear it.
+**Texts added in this design that have no voice clip yet:** "Ölçü alıyorum", "Sesimi dinle", "Tamamlandı", "Damlatabilirsin" (the klink comes with it, on purpose without words), the opening sentence, and the result texts.
 
 ### 7. Accessibility
 
 - Give DAMLA the content description "Damla düğmesi. Damlatınca bas."
-- Mark dial, ring and icons as decorative: the message already says the same thing.
+- Mark dial, glow and icons as decorative: the message already says the same thing.
 - If TalkBack is on, do not announce the warning text while the recorded clip is playing.
-- Haptics help when the user cannot look: one short pulse on entering "aligned", one on the DAMLA press, a longer one when time is up.
+- Haptics help when the user cannot look: one short pulse with a drop the camera found, one on the DAMLA press, a longer one when time is up.
 
 ### 8. Icons
 

@@ -14,15 +14,20 @@ import org.isabet.app.ui.GuidanceScreen
 import org.isabet.app.ui.OpeningView
 import org.isabet.app.ui.ResultView
 import org.isabet.app.ui.UiTexts
+import org.isabet.core.AimInfo
 import org.isabet.core.Box
 import org.isabet.core.GuidanceState
 import org.isabet.core.SessionResult
 import org.isabet.core.UploadStatus
+import org.isabet.core.ui.AimLook
+import org.isabet.core.ui.GlowCue
 import org.isabet.core.ui.FrameFacts
 import org.isabet.core.ui.ResultText
 import org.isabet.core.ui.Screen
 import org.isabet.core.ui.ScreenBuilder
 import org.isabet.core.ui.ScreenModel
+import org.isabet.core.ui.TipMove
+import org.isabet.core.ui.VisionState
 import kotlin.math.hypot
 
 /**
@@ -31,7 +36,7 @@ import kotlin.math.hypot
  * DAMLA button, the countdown, time up and the result. Every frame's
  * [ScreenModel] comes from the state machine's own output ([ScreenBuilder]);
  * the screen is redrawn at most [UI_PERIOD_MS] apart, at once when what it
- * says changes. Nothing technical on screen: that is the classic app.
+ * says changes. Nothing technical on screen, except in vision mode ([GuidanceScreen]).
  */
 class MainActivity : GuidanceActivity() {
     private lateinit var preview: PreviewView
@@ -40,8 +45,22 @@ class MainActivity : GuidanceActivity() {
     private lateinit var opening: OpeningView
     private lateinit var texts: UiTexts
 
-    /** Replaced at each start; read by the session thread. */
-    @Volatile private var builder = ScreenBuilder()
+    /** What belongs to one session; the session thread's, replaced at each start. */
+    private class PerSession {
+        val builder = ScreenBuilder()
+        val glow = GlowCue()
+
+        /** The camera found a drop: the next frame has the DROP. */
+        var dropComing = false
+
+        /** The drop of the DROP state now is the camera's. */
+        var cameraDrop = false
+    }
+
+    @Volatile private var session = PerSession()
+    private lateinit var cues: CuePlayer
+    private val language get() = rules.getValue("language").jsonPrimitive.content
+    private val clips by lazy { CuePlayer.clips(this, language) }
     private var lastPostedNs = 0L
     private var lastPosted: ScreenModel? = null
 
@@ -52,17 +71,32 @@ class MainActivity : GuidanceActivity() {
     private var cloud: UploadStatus? = null
     private var resultShown = false
 
+    /** What the models see, for vision mode. */
+    private val seen = VisionState(SESSION_STEP)
+
+    /** Vision mode was on in this session (for the log). */
+    @Volatile private var visionInSession = false
+    override val visionUsed: Boolean get() = visionInSession
+
     override val previewSurface: Preview.SurfaceProvider get() = preview.surfaceProvider
     override val autoStartSession: Boolean get() = false
+    override val demoLanguage: Boolean get() = true
+    override val moreClips: Map<String, String> get() = CuePlayer.moves(clips)
+
+    override fun clipFor(id: String, aim: AimInfo?): String = TipMove.clipFor(id, aim?.cause, aim?.dxMm ?: 0.0, clips.keys)
 
     override fun createUi(): View {
-        texts = UiTexts(this, rules.getValue("language").jsonPrimitive.content, alerts)
+        texts = UiTexts(this, language, alerts)
+        cues = CuePlayer(this)
         preview = PreviewView(this).apply {
             // a TextureView: the only preview that the rounded, moved crop can clip
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
-        screen = GuidanceScreen(this, preview, texts) { pressDrop() }
+        screen = GuidanceScreen(this, preview, texts, seen, onVision = { on ->
+            if (on) visionInSession = true
+            android.util.Log.i(TAG, "vision mode ${if (on) "on" else "off"}")
+        }) { pressDrop() }
         resultView = ResultView(this, texts) { begin() }.apply { visibility = View.GONE }
         opening = OpeningView(this, texts) { begin() }
         val root = FrameLayout(this).also {
@@ -82,7 +116,10 @@ class MainActivity : GuidanceActivity() {
 
     /** "Başla" and "Yeniden başla": a new session, from preparation. */
     private fun begin() {
-        builder = ScreenBuilder()
+        cues.stop()
+        session = PerSession()
+        seen.newSession()
+        visionInSession = screen.vision
         lastPosted = null
         result = null
         cloud = null
@@ -93,35 +130,65 @@ class MainActivity : GuidanceActivity() {
         startSession()
     }
 
+    override fun onCameraFrameUi(tNs: Long) = seen.frame(tNs)
+
     override fun onTipUi(safe: Box?, bottle: Box?, tNs: Long, w: Int, h: Int) {
+        seen.tips(safe, bottle, tNs, w, h)
         val top = safe?.y1 ?: bottle?.y2 ?: return
         lastTipTop = top.toFloat() to tNs
     }
 
+    override fun onCameraDrop(releaseNs: Long, reportedNs: Long) {
+        session.dropComing = true
+        seen.drop(releaseNs, reportedNs)
+    }
+
+    /** The klink as the glow begins. An alert that starts ends a sound of ours. */
+    private fun cues(s: PerSession, tMs: Long, out: GuidanceRun.Out, look: AimLook, voice: String?) {
+        if (out.started != null) cues.stop()
+        if (s.glow.update(tMs, look, voice)) {
+            cues.klink() // no vibration: it would shake the phone and its picture while the drop is awaited
+            android.util.Log.i(TAG, "cue t=$tMs glow")
+        }
+    }
+
     override fun onSessionFrame(f: FaceFrame, run: GuidanceRun, out: GuidanceRun.Out) {
+        val s = session
         val mc = run.machine
+        fun open(blink: Double?) = if (blink == null) Float.NaN else (1 - blink).toFloat()
+        seen.face(f.points, open(out.m.blinkScoreL), open(out.m.blinkScoreR), run.tipEyeMm, f.tNs)
         val t = out.m.tMs
         val a = run.aim
         val side = a?.side ?: mc.targetSide
         val eye = when (side) { 'l' -> out.m.eyeL; 'r' -> out.m.eyeR; else -> null }
+        val foundNow = s.dropComing && out.state == GuidanceState.DROP
+        s.dropComing = false
+        s.cameraDrop = out.state == GuidanceState.DROP && (s.cameraDrop || foundNow)
         val facts = FrameFacts(
             tMs = t, state = out.state, conditions = out.conditions, started = out.started?.id, voice = voiceAt(t),
             face = out.m.face, calibration = mc.calibrationProgress(), eyeClosedMs = mc.eyeClosedElapsedMs(t),
             closeEyeMs = mc.closeEyeMs, aim = a?.let { FrameFacts.Aim(it.side, it.dxMm, it.gapMm, it.cause) },
             eyeAndScale = out.m.face && eye != null && mc.guidanceMmPerPx(out.m) != null,
             aimSide = mc.targetSide, toleranceMm = mc.tipOverEyeToleranceMm,
+            cameraDrop = s.cameraDrop,
         )
-        val model = builder.update(facts)
+        val model = s.builder.update(facts)
+        cues(s, t, out, model.look, facts.voice)
+        if (foundNow) {
+            cues.ding()
+            screen.post { screen.pulse() }
+            android.util.Log.i(TAG, "cue t=$t drop found")
+        }
         val now = SystemClock.elapsedRealtimeNanos()
         val prev = lastPosted
         val changed = prev == null || prev.screen != model.screen || prev.look != model.look ||
             prev.messageId != model.messageId || prev.secondsLeft != model.secondsLeft || prev.drops != model.drops ||
-            prev.icon != model.icon || out.state == GuidanceState.RESULT
+            prev.icon != model.icon || prev.move != model.move || prev.dropSeen != model.dropSeen || out.state == GuidanceState.RESULT
         if (changed) {
             // what the screen says, for checking against the voice and the state in the run log
             android.util.Log.i(TAG, "ui t=%d state=%s screen=%s look=%s msg=%s voice=%s side=%s drops=%d secs=%d".format(
                 t, out.state, model.screen, model.look, model.messageId ?: "-", facts.voice ?: "-",
-                model.ringEye ?: "-", model.drops, model.secondsLeft))
+                model.targetEye ?: "-", model.drops, model.secondsLeft))
         }
         if (!changed && now - lastPostedNs < UI_PERIOD_MS * 1_000_000) return
         lastPosted = model
@@ -130,7 +197,7 @@ class MainActivity : GuidanceActivity() {
         screen.post { if (!resultShown) screen.show(model, g) }
     }
 
-    /** The ring's eye, its half width (eye corners) and the tip, in the session frame's px. */
+    /** The target eye, its half width (eye corners) and the tip, in the session frame's px. */
     private fun geometry(f: FaceFrame, eye: org.isabet.core.Point?, side: Char?, tip: Box?, now: Long): FrameGeometry {
         val p = f.points
         var half = 0f
@@ -155,6 +222,12 @@ class MainActivity : GuidanceActivity() {
             result = res
             screen.postDelayed({ showResult() }, wait + 300)
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        cues.stop()
+        cues.release()
     }
 
     private fun showResult() {

@@ -42,10 +42,12 @@ class Session(
     mirrored: Boolean? = false,
     secondDrugEnabled: Boolean = false,
     eventsAvailable: Boolean = false,
+    /** The length of the clip that plays for an alert starting on this frame ([AlertManager]). */
+    clipMs: (String) -> Long = { durationsMs.getValue(it) },
 ) {
     val machine = GuidanceMachine(GuidanceRules.from(rules), secondDrugEnabled, mirrored, eventsAvailable)
     private val manager = AlertManager(
-        AlertSpec.from(alerts, rules), durationsMs, rules.obj("alerts").num("preempt_min_priority").toInt(),
+        AlertSpec.from(alerts, rules), durationsMs, rules.obj("alerts").num("preempt_min_priority").toInt(), clipMs,
     )
     val irisMm: Double = rules.obj("measures").num("iris_diameter_mm")
     val language: String = rules.getValue("language").jsonPrimitive.content

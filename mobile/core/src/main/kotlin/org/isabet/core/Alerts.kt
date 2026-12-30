@@ -38,6 +38,8 @@ data class Started(val tMs: Long, val id: String, val interrupted: String? = nul
  *   waiting is dropped;
  * - cues (one-shot) are due at once, wait while a sound plays and are never dropped;
  * - cooldown counts from the alert's last start;
+ * - a sound's length is asked for when it starts ([clipMs]): an alert can have more
+ *   than one clip (TIP_NOT_OVER_EYE says where to move the bottle);
  * - one sound at a time: a due alert with priority >= preemptMinPriority
  *   interrupts the one playing (never itself), any other waits;
  * - the highest priority starts, ties in catalogue order; at most one start per frame.
@@ -46,9 +48,10 @@ class AlertManager(
     specs: Map<String, AlertSpec>,
     durationsMs: Map<String, Long>,
     private val preemptMinPriority: Int,
+    /** The length of the clip that plays for an alert starting now. */
+    private val clipMs: (String) -> Long = { durationsMs.getValue(it) },
 ) {
     private val specs = specs.toMap()
-    private val durationsMs = durationsMs.toMap()
     private var t: Long? = null
     private var since = LinkedHashMap<String, Long>() // condition -> first t_ms of its run
     private val pending = mutableListOf<String>() // cues waiting, in arrival order
@@ -95,7 +98,7 @@ class AlertManager(
     private fun start(alert: String, tMs: Long) {
         lastStart[alert] = tMs
         playingId = alert
-        playingEnds = tMs + durationsMs.getValue(alert)
+        playingEnds = tMs + clipMs(alert)
         pending.remove(alert)
     }
 }

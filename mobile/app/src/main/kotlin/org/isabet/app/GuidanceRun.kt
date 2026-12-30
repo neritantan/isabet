@@ -33,8 +33,22 @@ class GuidanceRun(
     private val durationsMs: Map<String, Long>,
     /** The model tip's eye-region rule ([EyeGate]). */
     private val eyeMaxDistanceMm: Double = TipFilterSettings().eyeMaxDistanceMm,
+    /** Which clip an alert plays, from the aim on the frame where it starts; [durationsMs] has its length. */
+    private val clipFor: (String, AimInfo?) -> String = { id, _ -> id },
 ) {
-    private val session = Session(rules, alerts, durationsMs, mirrored = false)
+    private val session = Session(rules, alerts, durationsMs, mirrored = false, clipMs = ::startClip)
+
+    /** This frame's measures and tip, for [startClip]. */
+    private var now: Pair<FrameMeasures, Box?>? = null
+
+    /** The clip of the alert that started last. */
+    private var clip = ""
+
+    /** The alert manager starts [id] on this frame: chooses its clip and says how long that is. */
+    private fun startClip(id: String): Long {
+        clip = clipFor(id, now?.let { (m, tip) -> session.machine.aimInfo(m, tip) })
+        return durationsMs.getValue(clip)
+    }
     private var t0: Long? = null
     private var i = 0
     private val drops = AtomicInteger() // not sent yet
@@ -60,6 +74,8 @@ class GuidanceRun(
         val tipMs: Double,
         /** The state machine's conditions on this frame (alert ids). */
         val conditions: List<String> = emptyList(),
+        /** The clip of [started]: the alert's id, or one of its own ([clipFor]). */
+        val clip: String? = null,
     )
 
     /** The session's state machine, for the screen's read-only getters. */
@@ -88,9 +104,10 @@ class GuidanceRun(
         val tipMs = (System.nanoTime() - c0) / 1e6
         // With this frame's time: a drop reported late never turns the machine's clock back.
         val events = List(drops.getAndSet(0)) { Event("DROP", t) }
+        now = m to tip
         val out = session.process(m, tip, events)
         aim = tip?.let { session.machine.aimInfo(m, it) }
-        return Out(m, tip, out.step.state, out.started, events, tipMs, out.step.conditions)
+        return Out(m, tip, out.step.state, out.started, events, tipMs, out.step.conditions, out.started?.let { clip })
     }
 
     fun result(): SessionResult = session.result()

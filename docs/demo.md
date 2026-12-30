@@ -14,7 +14,7 @@ runs these commands; agents do not (AGENTS.md rule 2).
       Check that the background behind the user has no large red or orange object
       near the face.
 - [ ] Even light on the face, no strong light behind the user.
-- [ ] Speaker on and loud enough: play one alert sound from `shared/audio/tr/`
+- [ ] Speaker on and loud enough: play one alert sound from `shared/audio/en/`
       before the audience arrives.
 - [ ] No network needed: the app works offline.
 - [ ] Backups ready on the desktop (plan WP8): a rehearsal live run with its

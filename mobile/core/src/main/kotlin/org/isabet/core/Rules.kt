@@ -15,6 +15,10 @@ object SharedFiles {
     /** rules.json with shared/rules/<name>.json applied over it (e.g. "demo", as --rules-override). */
     fun rules(overrideName: String): JsonObject = mergeOverrides(rules(), resource("rules/$overrideName.json").jsonObject)
 
+    /** The same, but in rules.json's own language, whatever the override says (the classic app). */
+    fun rulesInOwnLanguage(overrideName: String): JsonObject =
+        JsonObject(rules(overrideName) + ("language" to rules().getValue("language")))
+
     /** The items of alerts.json `alerts`, in catalogue order. */
     fun alerts(): List<JsonObject> = resource("alerts/alerts.json").jsonObject.getValue("alerts").jsonArray.map { it.jsonObject }
 
